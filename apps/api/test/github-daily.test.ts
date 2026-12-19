@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 import { buildApp } from '../src/app.js';
 import { VYNTRIX_BOT_BLUEPRINTS } from '../src/engine/bot-publisher.js';
+import { runNpmCommand } from '../src/engine/daily-engineering.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -99,5 +100,10 @@ describe('VYNTRIX GitHub Ecosystem, 12 Bot Repos & Job Queue', () => {
       await app.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('executes npm commands cleanly across platforms without Windows spawn EINVAL', async () => {
+    const res = await runNpmCommand(['--version'], process.cwd(), 15000);
+    assert.match(res.stdout.trim(), /^\d+\.\d+\.\d+/);
   });
 });

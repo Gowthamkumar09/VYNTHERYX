@@ -15,6 +15,36 @@ import { getIstParts } from './scheduler.js';
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * Executes an npm subcommand safely across Windows and POSIX without hitting
+ * Windows Node 20+/24 CVE-2024-27980 `spawn EINVAL` on `.cmd` batch wrappers.
+ */
+export async function runNpmCommand(
+  args: string[],
+  cwd: string,
+  timeout = 90000,
+): Promise<{ stdout: string; stderr: string }> {
+  const bundledNpmCli = path.join(
+    path.dirname(process.execPath),
+    'node_modules',
+    'npm',
+    'bin',
+    'npm-cli.js',
+  );
+  if (fs.existsSync(bundledNpmCli)) {
+    return execFileAsync(process.execPath, [bundledNpmCli, ...args], {
+      cwd,
+      timeout,
+    });
+  }
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  return execFileAsync(npmCmd, args, {
+    cwd,
+    timeout,
+    shell: process.platform === 'win32',
+  });
+}
+
 interface ProposedImprovement {
   repoFullName: string;
   title: string;
@@ -138,12 +168,7 @@ export class DailyEngineeringEngine {
         let testStatus = 'unknown';
         try {
           if (info.isMain) {
-            const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-            await execFileAsync(
-              npmCmd,
-              ['test'],
-              { cwd: info.path, timeout: 60000 },
-            );
+            await runNpmCommand(['test'], info.path, 90000);
           } else {
             await execFileAsync(
               process.execPath,
@@ -413,23 +438,12 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           testsExecuted++;
           let verifyOut = '';
           if (targetRepoInfo.isMain) {
-            const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-            const tc = await execFileAsync(
-              npmCmd,
+            const tc = await runNpmCommand(
               ['run', 'typecheck'],
-              {
-                cwd: targetRepoInfo.path,
-                timeout: 45000,
-              },
+              targetRepoInfo.path,
+              60000,
             );
-            const tr = await execFileAsync(
-              npmCmd,
-              ['test'],
-              {
-                cwd: targetRepoInfo.path,
-                timeout: 60000,
-              },
-            );
+            const tr = await runNpmCommand(['test'], targetRepoInfo.path, 90000);
             verifyOut = `${tc.stdout}\n${tr.stdout}`.trim();
           } else {
             const tr = await execFileAsync(
