@@ -8,8 +8,8 @@
 ## Security Findings
 No leaked secrets or security blocks detected.
 ## Pending / Unmet Target
-- Skipped duplicate proposal "Add strict validation for CLI arguments in shared CLI module" (duplicate of recent/open work (shared memory)).
-- Skipped duplicate proposal "Validate agent manifest JSON against schema on load" (duplicate of recent/open work (shared memory)).
 - 10 of 10 daily target commits remain unmet (only verified, legitimate improvements are committed).
 ## Agent Evaluations
 No agent evaluations recorded this run.
+## Failed Operations
+- AI analysis failed: OpenAI-compatible API (400): {"error":{"message":"Failed to validate JSON. Please adjust your prompt. See 'failed_generation' for more details.","type":"invalid_request_error","code":"json_validate_failed","failed_generation":""}}
