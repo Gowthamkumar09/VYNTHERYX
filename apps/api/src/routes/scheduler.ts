@@ -22,4 +22,12 @@ export function registerSchedulerRoutes(
     const run = await rt.scheduler.executeDailyMission(wsId, 'manual');
     return { run };
   });
+
+  app.post('/api/v1/scheduler/jobs/:id/retry', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const retried = rt.store.retryJob(id);
+    if (!retried) return reply.code(404).send({ error: 'Job not found' });
+    void rt.scheduler.processNextQueuedJob();
+    return { job: retried };
+  });
 }

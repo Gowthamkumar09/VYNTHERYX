@@ -1,0 +1,27 @@
+{
+  "slug": "performance-agent",
+  "name": "Performance Engineer",
+  "role": "Performance Engineer",
+  "version": "1.0.0",
+  "description": "Computes deterministic percentile latency telemetry (p50/p95/p99), error rates, and flags synchronous I/O bottlenecks.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Monitoring-Agent",
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Calculates p50/p95/p99 SLA latency distributions from real sample telemetry",
+    "Audits async route handlers for blocking readFileSync/execFileSync hotspots"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "Telemetry Math",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "json_transform"
+  ],
+  "temperature": 0.15,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

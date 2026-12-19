@@ -1,0 +1,26 @@
+{
+  "slug": "debugging-agent",
+  "name": "Debugging Engineer Agent",
+  "role": "Debugging Engineer Agent",
+  "version": "1.0.0",
+  "description": "Parses error stack traces across V8/Python/Java, executes static syntax checks, and isolates root causes.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Debugging-Agent",
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Executes node --check over target scripts to isolate syntax defects",
+    "Parses stack trace file paths and line/column numbers deterministically"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "node:child_process",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "calculator_eval"
+  ],
+  "temperature": 0.1,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

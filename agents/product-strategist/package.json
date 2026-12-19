@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/product-strategist",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Evaluates market reach, solution type fitness (agent vs CLI vs web app vs OSS patch), and weighted opportunity priority.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

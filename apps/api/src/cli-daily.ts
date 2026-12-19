@@ -18,10 +18,17 @@ async function runCliDaily() {
       process.exit(0);
     }
 
+    const globalResult = await rt.globalIntel
+      .discoverAndEvaluate(ws.id, { forceScan: true, executeTop: true })
+      .catch((err) => ({
+        error: err instanceof Error ? err.message : String(err),
+      }));
+
     const report = await rt.dailyEngineering.runDailyWorkflow(ws.id, 'cli', 10);
     console.log(
       JSON.stringify(
         {
+          globalDiscovery: globalResult,
           reportId: report.id,
           status: report.status,
           runDateIst: report.runDateIst,

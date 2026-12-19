@@ -1,0 +1,27 @@
+{
+  "slug": "dependency-management-agent",
+  "name": "Dependency Management Engineer",
+  "role": "Dependency Management Engineer",
+  "version": "1.0.0",
+  "description": "Audits package.json & requirements manifests for unpinned wildcard ranges, duplicate dependencies, and lockfile coverage.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Detects \"*\" or \"latest\" unpinned dependency specifiers in JS & Python manifests",
+    "Checks lockfile alignment alongside package declarations"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "npm/PyPI Manifests",
+    "ESM",
+    "node:test"
+  ],
+  "enabledTools": [
+    "json_transform",
+    "memory_search"
+  ],
+  "temperature": 0.15,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

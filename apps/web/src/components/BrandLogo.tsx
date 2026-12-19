@@ -1,5 +1,6 @@
 export type NavSection =
   | 'overview'
+  | 'global_intel'
   | 'cognitive'
   | 'thinkspace'
   | 'create_app'

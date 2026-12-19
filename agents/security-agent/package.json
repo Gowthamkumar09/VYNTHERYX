@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/security-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Performs credential leak detection, unsafe eval/exec scanning, SSRF checks, and repository security posture auditing.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

@@ -471,6 +471,102 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_job_queue_status ON job_queue(status, next_run_at ASC);
     `,
   },
+  {
+    version: 4,
+    name: 'vyntrix_global_autonomy_v4',
+    sql: `
+      ALTER TABLE generated_applications ADD COLUMN language TEXT NOT NULL DEFAULT 'nodejs';
+      ALTER TABLE generated_applications ADD COLUMN repo_url TEXT;
+
+      CREATE TABLE IF NOT EXISTS research_sources (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        endpoint_url TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_scanned_at TEXT,
+        scan_status TEXT NOT NULL DEFAULT 'never',
+        last_error TEXT,
+        items_discovered INTEGER NOT NULL DEFAULT 0,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0,
+        retry_after TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(workspace_id, name)
+      );
+      CREATE INDEX IF NOT EXISTS idx_res_sources_ws ON research_sources(workspace_id, last_scanned_at ASC);
+
+      CREATE TABLE IF NOT EXISTS discovered_problems (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        source_id TEXT REFERENCES research_sources(id) ON DELETE SET NULL,
+        source_name TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        domain TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        evidence_summary TEXT NOT NULL DEFAULT '',
+        classification TEXT NOT NULL,
+        affected_users TEXT NOT NULL DEFAULT '',
+        target_audience TEXT NOT NULL DEFAULT '',
+        existing_solutions TEXT NOT NULL DEFAULT '',
+        limitations TEXT NOT NULL DEFAULT '',
+        required_technologies_json TEXT NOT NULL DEFAULT '[]',
+        feasibility_score INTEGER NOT NULL DEFAULT 0,
+        impact_score INTEGER NOT NULL DEFAULT 0,
+        complexity_score INTEGER NOT NULL DEFAULT 0,
+        security_risk_score INTEGER NOT NULL DEFAULT 0,
+        overall_score INTEGER NOT NULL DEFAULT 0,
+        decision TEXT NOT NULL DEFAULT 'reject',
+        recommended_language TEXT NOT NULL DEFAULT 'nodejs',
+        decision_rationale TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'discovered',
+        linked_app_id TEXT,
+        linked_issue_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_disc_prob_ws ON discovered_problems(workspace_id, overall_score DESC, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS pull_request_records (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        repo_full_name TEXT NOT NULL,
+        pr_number INTEGER NOT NULL,
+        branch_name TEXT NOT NULL,
+        head_sha TEXT NOT NULL,
+        title TEXT NOT NULL,
+        html_url TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'open',
+        checks_passed INTEGER NOT NULL DEFAULT 0,
+        merged INTEGER NOT NULL DEFAULT 0,
+        merge_commit_sha TEXT,
+        issue_number INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(repo_full_name, pr_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_pr_records_ws ON pull_request_records(workspace_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS deployment_targets (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        application_id TEXT NOT NULL REFERENCES generated_applications(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'not_configured',
+        live_url TEXT,
+        health_http_status INTEGER,
+        health_latency_ms INTEGER,
+        note TEXT NOT NULL DEFAULT '',
+        last_checked_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(application_id, provider)
+      );
+      CREATE INDEX IF NOT EXISTS idx_deploy_targets_ws ON deployment_targets(workspace_id, updated_at DESC);
+    `,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

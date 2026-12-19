@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/release-management-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Computes deterministic SemVer releases from conventional commits, validates changelogs, and prepares verified release notes.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

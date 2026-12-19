@@ -11,3 +11,8 @@ data/
 *.log
 coverage/
 bots-staging/
+*.exe
+*.class
+__pycache__/
+applications/*/build/
+applications/*/out/

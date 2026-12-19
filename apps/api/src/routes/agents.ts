@@ -34,4 +34,22 @@ export function registerAgentRoutes(
     if (!deleted) return reply.code(404).send({ error: 'Agent not found' });
     return { deleted: true };
   });
+
+  app.get('/api/v1/agents/registry', async () => {
+    return {
+      agents: rt.agentRegistry.discoverModularAgents(),
+    };
+  });
+
+  app.post('/api/v1/agents/registry/verify', async () => {
+    const verification = await rt.agentRegistry.verifyAllModularAgents();
+    return { verification };
+  });
+
+  app.post('/api/v1/agents/registry/:slug/run', async (req) => {
+    const { slug } = req.params as { slug: string };
+    const input = (req.body || {}) as Record<string, unknown>;
+    const outcome = await rt.agentRegistry.executeModularAgent(slug, input);
+    return { outcome };
+  });
 }

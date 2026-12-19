@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: vyntrix-core
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PORT
+        value: "4310"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: VYNTRIX_MASTER_KEY
+        generateValue: true

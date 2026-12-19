@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/java-engineer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Validates Java class/file alignment, Runtime.exec hazards, and invokes JDK 24 javac verification when requested.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

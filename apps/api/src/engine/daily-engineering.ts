@@ -127,7 +127,7 @@ export class DailyEngineeringEngine {
         isMain: true,
       });
       for (const b of overview.botRepositories) {
-        if (fs.existsSync(b.localPath)) {
+        if (b.devStatus !== 'archived' && fs.existsSync(b.localPath)) {
           repoMap.set(b.fullName, { path: b.localPath, isMain: false });
         }
       }
@@ -563,6 +563,13 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         .join('\n');
 
       fs.mkdirSync(this.config.reportsDir, { recursive: true });
+      const dailyDir = path.join(this.config.reportsDir, 'daily');
+      fs.mkdirSync(dailyDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dailyDir, `${ist.dateIst}.md`),
+        summaryMd,
+        'utf8',
+      );
       fs.writeFileSync(
         path.join(this.config.reportsDir, `daily-engineering-${ist.dateIst}.md`),
         summaryMd,

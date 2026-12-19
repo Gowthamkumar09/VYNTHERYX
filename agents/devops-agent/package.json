@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/devops-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Validates CI/CD GitHub Actions workflows, Asia/Kolkata UTC cron alignment, and environment config parity.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

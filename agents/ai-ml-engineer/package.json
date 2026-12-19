@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/ai-ml-engineer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Computes deterministic statistical dataset telemetry, detects train/test leakage risks, and validates ML experiment configs.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

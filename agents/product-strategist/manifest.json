@@ -1,0 +1,27 @@
+{
+  "slug": "product-strategist",
+  "name": "Product Strategist",
+  "role": "Product Strategist",
+  "version": "1.0.0",
+  "description": "Evaluates market reach, solution type fitness (agent vs CLI vs web app vs OSS patch), and weighted opportunity priority.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Weighted opportunity scoring across impact, severity, feasibility, and complexity",
+    "Autonomously classifies whether an opportunity warrants a new build or OSS PR"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "calculator_eval",
+    "thinkspace_add_node"
+  ],
+  "temperature": 0.3,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

@@ -11,6 +11,7 @@ import {
   Cpu,
   Database,
   GitBranch,
+  Globe,
   Hammer,
   History,
   Megaphone,
@@ -44,38 +45,44 @@ const NAV_GROUPS: Array<{
   }>;
 }> = [
   {
-    group: 'Intelligence Core',
+    group: 'Autonomous Intelligence',
     items: [
-      { id: 'overview', label: 'Overview', icon: Activity },
-      { id: 'cognitive', label: 'AI Workspace', icon: BrainCircuit },
-      { id: 'thinkspace', label: 'ThinkSpace', icon: Network },
-      { id: 'memory', label: 'Memory Vault', icon: Database },
+      { id: 'overview', label: 'System Overview', icon: Activity },
+      { id: 'global_intel', label: 'Global Intelligence', icon: Globe },
     ],
   },
   {
     group: 'Engineering Org',
     items: [
-      { id: 'create_app', label: 'Create Application', icon: Hammer },
-      { id: 'library', label: 'Application Library', icon: AppWindow },
-      { id: 'workforce', label: 'AI Workforce (12)', icon: Bot },
+      { id: 'workforce', label: 'Agent Workforce (25)', icon: Bot },
       { id: 'missions', label: 'Active Missions', icon: Cpu },
+      { id: 'library', label: 'Application Library', icon: AppWindow },
     ],
   },
   {
-    group: 'Autonomous Ops',
+    group: 'GitHub & Growth',
     items: [
-      { id: 'automation', label: 'Automation Center', icon: CalendarClock },
-      { id: 'bugs', label: 'Bug Intelligence', icon: Bug },
       { id: 'ecosystem', label: 'GitHub Ecosystem', icon: GitBranch },
+      { id: 'growth', label: 'Open-Source Growth', icon: Megaphone },
       { id: 'github', label: 'App Repo Control', icon: GitBranch },
+    ],
+  },
+  {
+    group: 'Infrastructure & Ops',
+    items: [
+      { id: 'automation', label: 'Scheduler & Queue', icon: CalendarClock },
       { id: 'deployment', label: 'Deployment Center', icon: Rocket },
+      { id: 'bugs', label: 'Bug & Security Repair', icon: Bug },
       { id: 'history', label: 'Execution History', icon: History },
     ],
   },
   {
-    group: 'Growth & System',
+    group: 'Diagnostics & System',
     items: [
-      { id: 'growth', label: 'Growth & Publicity', icon: Megaphone },
+      { id: 'cognitive', label: 'Cognitive Console', icon: BrainCircuit },
+      { id: 'thinkspace', label: 'ThinkSpace Lab', icon: Network },
+      { id: 'create_app', label: 'Factory Override', icon: Hammer },
+      { id: 'memory', label: 'Memory Vault', icon: Database },
       { id: 'settings', label: 'Intelligence Settings', icon: Settings },
     ],
   },

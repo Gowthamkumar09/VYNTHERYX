@@ -1,0 +1,27 @@
+{
+  "slug": "devops-agent",
+  "name": "DevOps Engineer",
+  "role": "DevOps Engineer",
+  "version": "1.0.0",
+  "description": "Validates CI/CD GitHub Actions workflows, Asia/Kolkata UTC cron alignment, and environment config parity.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Verifies cron expressions against UTC/IST offsets and CI step hygiene",
+    "Checks .env.example vs referenced environment variables"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "GitHub Actions",
+    "Docker Compose",
+    "node:test"
+  ],
+  "enabledTools": [
+    "json_transform",
+    "calculator_eval"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/idea-intelligence-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Discovers high-utility software opportunities, runs semantic/Jaccard duplicate checks, and scores problem uniqueness.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

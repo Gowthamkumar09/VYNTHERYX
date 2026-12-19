@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/quality-monitoring-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Consolidates secret-leak quality gates, SLA telemetry checks, and monolithic file threshold checks.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

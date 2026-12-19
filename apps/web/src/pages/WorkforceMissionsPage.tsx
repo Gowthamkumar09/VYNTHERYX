@@ -1,6 +1,7 @@
 import type {
   AgentDefinitionDTO,
   AgentTaskDTO,
+  ModularAgentManifestDTO,
   OrchestrationRunDTO,
   OrchestrationStrategy,
   ProviderDTO,
@@ -54,6 +55,13 @@ export function WorkforceMissionsPage({
   onNavigate,
 }: WorkforceMissionsPageProps) {
   const [agents, setAgents] = useState<AgentDefinitionDTO[]>([]);
+  const [modularAgents, setModularAgents] = useState<ModularAgentManifestDTO[]>([]);
+  const [verifySummary, setVerifySummary] = useState<{
+    total: number;
+    passed: number;
+    failed: number;
+  } | null>(null);
+  const [verifyingModules, setVerifyingModules] = useState(false);
   const [runs, setRuns] = useState<OrchestrationRunDTO[]>([]);
   const [thinkspaces, setThinkspaces] = useState<ThinkSpaceDTO[]>([]);
   const [activeRun, setActiveRun] = useState<OrchestrationRunDTO | null>(null);
@@ -91,12 +99,14 @@ export function WorkforceMissionsPage({
   }, [prefillGoal, prefillThinkSpaceId]);
 
   const loadAll = async () => {
-    const [agtRes, runRes, tsRes] = await Promise.all([
+    const [agtRes, regRes, runRes, tsRes] = await Promise.all([
       api.listAgents(workspaceId),
+      api.getModularAgentsRegistry().catch(() => ({ agents: [] })),
       api.listOrchestrations(workspaceId),
       api.listThinkSpaces(workspaceId),
     ]);
     setAgents(agtRes.agents);
+    setModularAgents(regRes.agents);
     setRuns(runRes.runs);
     setThinkspaces(tsRes.thinkspaces);
     if (selectedAgentIds.length === 0) {
@@ -240,6 +250,32 @@ export function WorkforceMissionsPage({
           </div>
           <div className="flex items-center gap-2">
             <button
+              disabled={verifyingModules}
+              onClick={async () => {
+                setVerifyingModules(true);
+                try {
+                  const res = await api.verifyModularAgentsRegistry();
+                  setVerifySummary({
+                    total: res.verification.total,
+                    passed: res.verification.passed,
+                    failed: res.verification.failed,
+                  });
+                } finally {
+                  setVerifyingModules(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 cursor-pointer disabled:opacity-50"
+            >
+              {verifyingModules ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Wrench className="w-3.5 h-3.5" />
+              )}
+              {verifySummary
+                ? `Verified ${verifySummary.passed}/${verifySummary.total} Agents`
+                : `Run All ${modularAgents.length || agents.length} Agent Tests`}
+            </button>
+            <button
               onClick={() => setShowAgentModal(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
             >
@@ -257,7 +293,11 @@ export function WorkforceMissionsPage({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {agents.map((a) => (
+          {agents.map((a) => {
+            const mod = modularAgents.find(
+              (m) => m.name.toLowerCase() === a.name.toLowerCase(),
+            );
+            return (
             <div
               key={a.id}
               className="rounded-2xl border border-slate-800 bg-[#0C1018] p-4 space-y-3 flex flex-col justify-between"
@@ -290,6 +330,13 @@ export function WorkforceMissionsPage({
                 <p className="text-xs text-slate-300 leading-relaxed">
                   {a.description}
                 </p>
+
+                {mod && (
+                  <div className="text-[10px] font-mono text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-lg">
+                    Monorepo: {mod.relativeDirectory}
+                    {mod.legacyStandaloneRepo ? ' (Consolidated)' : ''}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap gap-1">
                   {a.enabledTools.map((t) => (
@@ -324,7 +371,8 @@ export function WorkforceMissionsPage({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {showAgentModal && (

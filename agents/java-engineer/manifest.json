@@ -1,0 +1,27 @@
+{
+  "slug": "java-engineer",
+  "name": "Java Engineer",
+  "role": "Java Engineer",
+  "version": "1.0.0",
+  "description": "Validates Java class/file alignment, Runtime.exec hazards, and invokes JDK 24 javac verification when requested.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Verifies public class declarations and detects Runtime.getRuntime().exec hazards",
+    "Compiles Java sources with javac when JDK is available"
+  ],
+  "technologies": [
+    "Java 24",
+    "JDK",
+    "Node.js 24",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "json_transform"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

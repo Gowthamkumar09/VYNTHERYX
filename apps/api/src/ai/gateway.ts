@@ -35,8 +35,52 @@ export function extractJsonObject<T>(raw: string): T {
   }
 }
 
+export interface ProviderUsageMetrics {
+  requests: number;
+  failures: number;
+  rateLimits: number;
+  tokensIn: number;
+  tokensOut: number;
+  estimatedCostUsd: number;
+  avgLatencyMs: number;
+  byProvider: Record<
+    string,
+    {
+      requests: number;
+      failures: number;
+      tokensIn: number;
+      tokensOut: number;
+      estimatedCostUsd: number;
+      lastModel: string;
+    }
+  >;
+}
+
+function estimateCallCostUsd(
+  providerType: ProviderType,
+  tokensIn: number,
+  tokensOut: number,
+): number {
+  if (providerType === 'ollama') return 0;
+  // Conservative indicative blend ($0.15/1M in, $0.60/1M out for flash/mini tiers; adjusted for larger tiers)
+  const inRate = providerType === 'gemini' ? 0.00000025 : 0.0000015;
+  const outRate = providerType === 'gemini' ? 0.000001 : 0.000005;
+  return Number((tokensIn * inRate + tokensOut * outRate).toFixed(6));
+}
+
 export class ModelGateway {
   private readonly adapters: Record<ProviderType, ProviderAdapter>;
+  private readonly telemetry: ProviderUsageMetrics = {
+    requests: 0,
+    failures: 0,
+    rateLimits: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    estimatedCostUsd: 0,
+    avgLatencyMs: 0,
+    byProvider: {},
+  };
+  private totalLatencyMs = 0;
 
   constructor(
     private readonly store: VyntrixStore,
@@ -162,16 +206,67 @@ export class ModelGateway {
     options: Omit<GenerateOptions, 'model'> & {
       providerId?: string | null;
       model?: string | null;
+      taskComplexity?: 'low' | 'medium' | 'high';
     },
   ): Promise<GenerateResult & { provider: ResolvedProvider }> {
     const provider = this.resolveProvider(options.providerId);
     const adapter = this.adapters[provider.type];
     const model = options.model || provider.defaultModel;
-    const result = await adapter.generate(provider, {
-      ...options,
-      model,
-    });
-    return { ...result, provider };
+    this.telemetry.requests++;
+    const pBucket =
+      this.telemetry.byProvider[provider.name] ??
+      (this.telemetry.byProvider[provider.name] = {
+        requests: 0,
+        failures: 0,
+        tokensIn: 0,
+        tokensOut: 0,
+        estimatedCostUsd: 0,
+        lastModel: model,
+      });
+    pBucket.requests++;
+    pBucket.lastModel = model;
+
+    try {
+      const result = await adapter.generate(provider, {
+        ...options,
+        model,
+      });
+      this.telemetry.tokensIn += result.tokensIn;
+      this.telemetry.tokensOut += result.tokensOut;
+      this.totalLatencyMs += result.latencyMs;
+      this.telemetry.avgLatencyMs = Math.round(
+        this.totalLatencyMs / Math.max(1, this.telemetry.requests),
+      );
+      const cost = estimateCallCostUsd(
+        provider.type,
+        result.tokensIn,
+        result.tokensOut,
+      );
+      this.telemetry.estimatedCostUsd = Number(
+        (this.telemetry.estimatedCostUsd + cost).toFixed(6),
+      );
+      pBucket.tokensIn += result.tokensIn;
+      pBucket.tokensOut += result.tokensOut;
+      pBucket.estimatedCostUsd = Number(
+        (pBucket.estimatedCostUsd + cost).toFixed(6),
+      );
+      return { ...result, provider };
+    } catch (err) {
+      this.telemetry.failures++;
+      pBucket.failures++;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/429|rate limit|quota/i.test(msg)) {
+        this.telemetry.rateLimits++;
+      }
+      throw err;
+    }
+  }
+
+  getUsageMetrics(): ProviderUsageMetrics {
+    return {
+      ...this.telemetry,
+      byProvider: structuredClone(this.telemetry.byProvider),
+    };
   }
 
   async generateJson<T>(

@@ -1,0 +1,174 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import type { ModularAgentManifestDTO } from '@vyntrix/shared';
+import type { AppConfig } from '../config.js';
+import type { VyntrixStore } from '../db/repositories.js';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Discovers, synchronizes, executes, and verifies the 25+ modular VYNTRIX agents
+ * stored under `VYNTRIX/agents/<slug>/`.
+ */
+export class AgentRegistryService {
+  constructor(
+    private readonly store: VyntrixStore,
+    private readonly config: AppConfig,
+  ) {}
+
+  agentsRoot(): string {
+    return path.join(this.config.rootDir, 'agents');
+  }
+
+  discoverModularAgents(): ModularAgentManifestDTO[] {
+    const root = this.agentsRoot();
+    if (!fs.existsSync(root)) return [];
+    const list: ModularAgentManifestDTO[] = [];
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      if (
+        !entry.isDirectory() ||
+        entry.name.startsWith('_') ||
+        entry.name.startsWith('.')
+      ) {
+        continue;
+      }
+      const manifestPath = path.join(root, entry.name, 'manifest.json');
+      if (!fs.existsSync(manifestPath)) continue;
+      try {
+        const raw = JSON.parse(
+          fs.readFileSync(manifestPath, 'utf8'),
+        ) as Record<string, unknown>;
+        list.push({
+          slug: String(raw.slug || entry.name),
+          name: String(raw.name || entry.name),
+          role: String(raw.role || raw.name || entry.name),
+          version: String(raw.version || '1.0.0'),
+          description: String(raw.description || ''),
+          legacyStandaloneRepo: raw.legacyStandaloneRepo
+            ? String(raw.legacyStandaloneRepo)
+            : null,
+          relativeDirectory: `agents/${entry.name}`,
+          capabilities: Array.isArray(raw.capabilities)
+            ? raw.capabilities.map(String)
+            : [],
+          technologies: Array.isArray(raw.technologies)
+            ? raw.technologies.map(String)
+            : [],
+          monorepo: String(raw.monorepo || 'Gowthamkumar09/VYNTRIX'),
+        });
+      } catch {
+        // Skip invalid manifest JSON
+      }
+    }
+    return list.sort((a, b) => a.slug.localeCompare(b.slug));
+  }
+
+  syncWorkspaceFromDisk(workspaceId: string): number {
+    const manifests = this.discoverModularAgents();
+    if (manifests.length === 0) return 0;
+    const existing = new Set(
+      this.store.listAgents(workspaceId).map((a) => a.name),
+    );
+    let added = 0;
+    for (const m of manifests) {
+      if (!existing.has(m.name)) {
+        this.store.createAgent(
+          {
+            workspaceId,
+            name: m.name,
+            role: m.role,
+            description: m.description,
+            systemPrompt: `You are VYNTRIX ${m.name} (${m.role}). ${m.description}`,
+            inputSchemaJson: { type: 'object' },
+            outputSchemaJson: { type: 'object' },
+            enabledTools: ['memory_search', 'json_transform'],
+            temperature: 0.25,
+          },
+          true,
+        );
+        added++;
+      }
+    }
+    return added;
+  }
+
+  async executeModularAgent(
+    slug: string,
+    input: Record<string, unknown> = {},
+  ): Promise<{
+    slug: string;
+    latencyMs: number;
+    result: unknown;
+  }> {
+    const safeSlug = slug.replace(/[^a-z0-9\-_]/gi, '');
+    const dir = path.join(this.agentsRoot(), safeSlug);
+    const entryPath = path.join(dir, 'src', 'agent.mjs');
+    if (!fs.existsSync(entryPath)) {
+      throw new Error(`Modular agent entrypoint not found: agents/${safeSlug}`);
+    }
+    const mod = (await import(pathToFileURL(entryPath).href)) as {
+      runAgent?: (inp: Record<string, unknown>) => Promise<unknown>;
+    };
+    if (typeof mod.runAgent !== 'function') {
+      throw new Error(`Modular agent "${safeSlug}" does not export runAgent()`);
+    }
+    const startedAt = Date.now();
+    const result = await mod.runAgent(input);
+    return {
+      slug: safeSlug,
+      latencyMs: Date.now() - startedAt,
+      result,
+    };
+  }
+
+  async verifyAllModularAgents(): Promise<{
+    total: number;
+    passed: number;
+    failed: number;
+    results: Array<{ slug: string; name: string; ok: boolean; output: string }>;
+  }> {
+    const manifests = this.discoverModularAgents();
+    const results: Array<{
+      slug: string;
+      name: string;
+      ok: boolean;
+      output: string;
+    }> = [];
+
+    for (const m of manifests) {
+      const dir = path.join(this.config.rootDir, m.relativeDirectory);
+      let ok = true;
+      let output = '';
+      try {
+        await execFileAsync(process.execPath, ['--check', 'src/agent.mjs'], {
+          cwd: dir,
+          timeout: 15000,
+        });
+        const cleanEnv = { ...process.env };
+        delete cleanEnv.NODE_TEST_CONTEXT;
+        const res = await execFileAsync(
+          process.execPath,
+          ['--test', 'test/agent.test.mjs'],
+          { cwd: dir, env: cleanEnv, timeout: 30000 },
+        );
+        output = `${res.stdout}\n${res.stderr}`.trim();
+      } catch (err) {
+        ok = false;
+        const e = err as { stdout?: string; stderr?: string; message?: string };
+        output = `${e.stdout || ''}\n${e.stderr || e.message || ''}`.trim();
+      }
+      results.push({ slug: m.slug, name: m.name, ok, output });
+    }
+
+    const failed = results.filter((r) => !r.ok).length;
+    return {
+      total: results.length,
+      passed: results.length - failed,
+      failed,
+      results,
+    };
+  }
+}

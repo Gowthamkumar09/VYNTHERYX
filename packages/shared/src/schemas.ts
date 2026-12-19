@@ -476,17 +476,29 @@ export const AppCategorySchema = z.enum([
 ]);
 export type AppCategory = z.infer<typeof AppCategorySchema>;
 
+export const SupportedLanguageSchema = z.enum([
+  'auto',
+  'nodejs',
+  'python',
+  'c',
+  'cpp',
+  'java',
+  'typescript',
+]);
+export type SupportedLanguage = z.infer<typeof SupportedLanguageSchema>;
+
 export const CreateApplicationSchema = z.object({
   workspaceId: z.string().min(1),
   prompt: z.string().min(5).max(16000),
   category: AppCategorySchema.optional().default('SaaS Platform'),
+  language: SupportedLanguageSchema.optional().default('auto'),
   appName: z.string().max(80).optional(),
   providerId: z.string().optional(),
   model: z.string().optional(),
   autoStartPreview: z.boolean().optional().default(true),
   thinkspaceLabId: z.string().optional(),
 });
-export type CreateApplicationInput = z.infer<typeof CreateApplicationSchema>;
+export type CreateApplicationInput = z.input<typeof CreateApplicationSchema>;
 
 export interface GeneratedApplicationDTO {
   id: string;
@@ -495,6 +507,7 @@ export interface GeneratedApplicationDTO {
   slug: string;
   description: string;
   category: string;
+  language: string;
   techStack: string[];
   rootPath: string;
   buildStatus: 'pending' | 'building' | 'passed' | 'failed';
@@ -682,7 +695,7 @@ export interface BotRepositoryDTO {
   defaultBranch: string;
   latestCommitSha: string | null;
   openIssuesCount: number;
-  devStatus: 'planned' | 'published' | 'active' | 'error';
+  devStatus: 'planned' | 'published' | 'active' | 'archived' | 'error';
   technologies: string[];
   lastVerifiedAt: string | null;
   createdAt: string;
@@ -771,12 +784,128 @@ export interface JobQueueItemDTO {
   workspaceId: string;
   jobType: string;
   payload: Record<string, unknown>;
-  status: 'queued' | 'running' | 'completed' | 'failed';
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'dead_letter';
   attempts: number;
   maxAttempts: number;
   nextRunAt: string;
   lockedBy: string | null;
   error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ── Global Problem Discovery, PR Workflow, Deployment & Registry ───────────
+export interface ModularAgentManifestDTO {
+  slug: string;
+  name: string;
+  role: string;
+  version: string;
+  description: string;
+  legacyStandaloneRepo: string | null;
+  relativeDirectory: string;
+  capabilities: string[];
+  technologies: string[];
+  monorepo: string;
+}
+
+export interface ResearchSourceDTO {
+  id: string;
+  workspaceId: string;
+  name: string;
+  sourceType: 'github_api' | 'github_issues' | 'hn_algolia' | 'arxiv_atom' | 'devto_api' | 'stackexchange_api';
+  endpointUrl: string;
+  enabled: boolean;
+  lastScannedAt: string | null;
+  scanStatus: 'never' | 'ok' | 'rate_limited' | 'failed';
+  lastError: string | null;
+  itemsDiscovered: number;
+  consecutiveFailures: number;
+  retryAfter: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ProblemClassification =
+  | 'confirmed_problem'
+  | 'reported_problem'
+  | 'emerging_opportunity'
+  | 'research_hypothesis'
+  | 'duplicate_discovery'
+  | 'unverified_claim';
+
+export type SolutionDecisionType =
+  | 'specialised_ai_agent'
+  | 'standalone_app'
+  | 'fullstack_web_app'
+  | 'mobile_app'
+  | 'developer_tool'
+  | 'cli_utility'
+  | 'api_sdk'
+  | 'improve_agent'
+  | 'improve_app'
+  | 'oss_contribution'
+  | 'reject';
+
+export interface DiscoveredProblemDTO {
+  id: string;
+  workspaceId: string;
+  sourceId: string | null;
+  sourceName: string;
+  sourceUrl: string;
+  domain: string;
+  title: string;
+  description: string;
+  evidenceSummary: string;
+  classification: ProblemClassification;
+  affectedUsers: string;
+  targetAudience: string;
+  existingSolutions: string;
+  limitations: string;
+  requiredTechnologies: string[];
+  feasibilityScore: number;
+  impactScore: number;
+  complexityScore: number;
+  securityRiskScore: number;
+  overallScore: number;
+  decision: SolutionDecisionType;
+  recommendedLanguage: 'nodejs' | 'python' | 'c' | 'cpp' | 'java' | 'typescript';
+  decisionRationale: string;
+  status: 'discovered' | 'evaluated' | 'selected' | 'in_progress' | 'built' | 'published' | 'rejected' | 'duplicate';
+  linkedAppId: string | null;
+  linkedIssueUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PullRequestRecordDTO {
+  id: string;
+  workspaceId: string;
+  repoFullName: string;
+  prNumber: number;
+  branchName: string;
+  headSha: string;
+  title: string;
+  htmlUrl: string;
+  state: 'open' | 'closed' | 'merged';
+  checksPassed: boolean;
+  merged: boolean;
+  mergeCommitSha: string | null;
+  issueNumber: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeploymentTargetDTO {
+  id: string;
+  workspaceId: string;
+  applicationId: string;
+  provider: 'local_isolated' | 'vercel' | 'netlify' | 'cloudflare_pages' | 'render';
+  status: 'not_configured' | 'ready' | 'deploying' | 'deployed' | 'failed';
+  liveUrl: string | null;
+  healthHttpStatus: number | null;
+  healthLatencyMs: number | null;
+  note: string;
+  lastCheckedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -794,7 +923,9 @@ export interface ExecutionEventDTO {
     | 'bug_repair'
     | 'scheduler'
     | 'github'
-    | 'growth';
+    | 'growth'
+    | 'global_intel'
+    | 'deployment';
   sourceId: string;
   eventType: string;
   payload: Record<string, unknown>;

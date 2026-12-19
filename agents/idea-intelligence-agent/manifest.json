@@ -1,0 +1,27 @@
+{
+  "slug": "idea-intelligence-agent",
+  "name": "Idea Intelligence Agent",
+  "role": "Idea Intelligence Agent",
+  "version": "1.0.0",
+  "description": "Discovers high-utility software opportunities, runs semantic/Jaccard duplicate checks, and scores problem uniqueness.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Jaccard token similarity comparison against existing portfolio applications",
+    "Weighted uniqueness, pain severity, and feasibility scoring"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "memory_store",
+    "thinkspace_add_node"
+  ],
+  "temperature": 0.45,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

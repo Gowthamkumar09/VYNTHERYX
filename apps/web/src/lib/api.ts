@@ -13,6 +13,8 @@ import type {
   CreateOrchestrationInput,
   CreateProviderInput,
   DailyEngineeringReportDTO,
+  DeploymentTargetDTO,
+  DiscoveredProblemDTO,
   EngineeringReportDTO,
   ExecutionEventDTO,
   GeneratedApplicationDTO,
@@ -22,8 +24,11 @@ import type {
   GrowthCampaignItemDTO,
   GrowthProfileDTO,
   MemoryNodeDTO,
+  ModularAgentManifestDTO,
   OrchestrationRunDTO,
   ProviderDTO,
+  PullRequestRecordDTO,
+  ResearchSourceDTO,
   SchedulerRunDTO,
   ThinkSpaceDTO,
   ThinkSpaceEdgeDTO,
@@ -102,6 +107,11 @@ export interface WorkspaceMetricsResponse {
     deployedApplications: number;
     detectedBugs: number;
     resolvedBugs: number;
+    discoveredProblems?: number;
+    verifiedOpportunities?: number;
+    openPullRequests?: number;
+    deadLetterJobs?: number;
+    languageDistribution?: Record<string, number>;
     totalTokens: number;
   };
   events: ExecutionEventDTO[];
@@ -543,6 +553,12 @@ export const api = {
           openIssues: number;
           closedIssues: number;
           openPullRequests: number;
+          stars?: number;
+          forks?: number;
+          watchers?: number;
+          views14d?: number | null;
+          clones14d?: number | null;
+          topics?: string[];
           latestWorkflow: {
             name: string;
             status: string;
@@ -553,6 +569,7 @@ export const api = {
         };
         botRepositories: BotRepositoryDTO[];
         issues: GithubIssueRecordDTO[];
+        pullRequests?: PullRequestRecordDTO[];
         recentCommits: Array<{
           repo: string;
           sha: string;
@@ -639,5 +656,140 @@ export const api = {
     request<{ item: GrowthCampaignItemDTO }>(`/api/v1/growth/campaigns/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ approvalStatus, scheduledFor }),
+    }),
+  getOrgGrowth: (workspaceId: string) =>
+    request<{
+      summary: {
+        repoFullName: string;
+        connected: boolean;
+        stars: number;
+        forks: number;
+        watchers: number;
+        openIssues: number;
+        openPullRequests: number;
+        views14d: number | null;
+        clones14d: number | null;
+        releasesCount: number;
+        contributorsCount: number;
+        topics: string[];
+        recommendations: string[];
+        latestAnnouncementMarkdown: string;
+        note: string;
+      } | null;
+    }>(`/api/v1/growth/org?workspaceId=${encodeURIComponent(workspaceId)}`),
+
+  // Global Autonomous Problem Discovery
+  getGlobalOverview: (workspaceId: string) =>
+    request<{
+      sources: ResearchSourceDTO[];
+      problems: DiscoveredProblemDTO[];
+      stats: {
+        sourcesMonitored: number;
+        sourcesScannedOk: number;
+        sourcesFailed: number;
+        totalDiscovered: number;
+        verifiedProblems: number;
+        emergingOpportunities: number;
+        duplicatesBlocked: number;
+        rejectedOpportunities: number;
+        solutionsBuilt: number;
+      } | null;
+    }>(`/api/v1/global/overview?workspaceId=${encodeURIComponent(workspaceId)}`),
+  runGlobalDiscovery: (workspaceId: string, forceScan = true, executeTop = false) =>
+    request<{
+      result: {
+        sourcesScanned: number;
+        sourcesFailed: number;
+        discovered: DiscoveredProblemDTO[];
+        executedAppId: string | null;
+      };
+    }>('/api/v1/global/discover', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId, forceScan, executeTop }),
+    }),
+  executeTopOpportunity: (workspaceId: string) =>
+    request<{
+      outcome: {
+        problem: DiscoveredProblemDTO;
+        application: GeneratedApplicationDTO;
+      } | null;
+    }>('/api/v1/global/execute-top', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    }),
+
+  // Modular Agent Registry & Ecosystem Consolidation
+  getModularAgentsRegistry: () =>
+    request<{ agents: ModularAgentManifestDTO[] }>('/api/v1/agents/registry'),
+  verifyModularAgentsRegistry: () =>
+    request<{
+      verification: {
+        total: number;
+        passed: number;
+        failed: number;
+        results: Array<{ slug: string; name: string; ok: boolean; output: string }>;
+      };
+    }>('/api/v1/agents/registry/verify', { method: 'POST' }),
+  updateEcosystemTopics: (workspaceId: string) =>
+    request<{ result: { ok: boolean; topics: string[] } }>('/api/v1/ecosystem/topics', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    }),
+  consolidateLegacyBots: (workspaceId: string) =>
+    request<{
+      result: {
+        archived: Array<{ repoName: string; agentSlug: string; url: string }>;
+        skipped: Array<{ repoName: string; reason: string }>;
+      };
+    }>('/api/v1/ecosystem/consolidate', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    }),
+
+  // Deployment Adapters, Provider Usage & Job Retry
+  getDeploymentOverview: (workspaceId: string) =>
+    request<{
+      providers: Array<{
+        provider: DeploymentTargetDTO['provider'];
+        configured: boolean;
+        requiredConfig: string;
+        note: string;
+      }>;
+      targets: DeploymentTargetDTO[];
+      usage: {
+        requests: number;
+        failures: number;
+        rateLimits: number;
+        tokensIn: number;
+        tokensOut: number;
+        estimatedCostUsd: number;
+        avgLatencyMs: number;
+        byProvider: Record<string, unknown>;
+      };
+    }>(`/api/v1/deployment/overview?workspaceId=${encodeURIComponent(workspaceId)}`),
+  deployToTarget: (
+    workspaceId: string,
+    applicationId: string,
+    provider: DeploymentTargetDTO['provider'],
+  ) =>
+    request<{ target: DeploymentTargetDTO }>('/api/v1/deployment/deploy', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId, applicationId, provider }),
+    }),
+  getProviderUsage: () =>
+    request<{
+      usage: {
+        requests: number;
+        failures: number;
+        rateLimits: number;
+        tokensIn: number;
+        tokensOut: number;
+        estimatedCostUsd: number;
+        avgLatencyMs: number;
+      };
+    }>('/api/v1/providers/usage'),
+  retryQueueJob: (jobId: string) =>
+    request<{ job: unknown }>(`/api/v1/scheduler/jobs/${jobId}/retry`, {
+      method: 'POST',
     }),
 };

@@ -1,0 +1,26 @@
+{
+  "slug": "testing-agent",
+  "name": "Testing Engineer Agent",
+  "role": "Testing Engineer Agent",
+  "version": "1.0.0",
+  "description": "Discovers and executes automated test suites in isolated child processes and reports exact pass/fail evidence.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Testing-Agent",
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Recursively discovers *.test.mjs / *.test.js test files",
+    "Runs isolated test commands without blocking or fabricating results"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "node:test",
+    "node:child_process"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "json_transform"
+  ],
+  "temperature": 0.15,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

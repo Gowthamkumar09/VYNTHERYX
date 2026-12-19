@@ -4,7 +4,7 @@ import type { BugReportDTO } from '@vyntrix/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
-import { verifyNodeApplication } from './app-factory.js';
+import { verifyMultiLanguageApplication } from './app-factory.js';
 
 interface RepairPatchPlan {
   rootCause: string;
@@ -31,7 +31,10 @@ export class BugIntelligenceEngine {
     const app = this.store.getApplication(appId);
     if (!app) throw new Error(`Application "${appId}" not found.`);
 
-    const verification = await verifyNodeApplication(app.rootPath);
+    const verification = await verifyMultiLanguageApplication(
+      app.rootPath,
+      app.language || 'nodejs',
+    );
     this.store.updateApplication(appId, {
       buildStatus: verification.buildOk ? 'passed' : 'failed',
       buildLog: verification.buildLog,
@@ -225,7 +228,10 @@ export class BugIntelligenceEngine {
         fs.writeFileSync(target, p.content, 'utf8');
       }
 
-      const verify = await verifyNodeApplication(app.rootPath);
+      const verify = await verifyMultiLanguageApplication(
+        app.rootPath,
+        app.language || 'nodejs',
+      );
       const log = `${verify.buildLog}\n\n${verify.testLog}`.trim();
 
       if (verify.buildOk && verify.testOk) {

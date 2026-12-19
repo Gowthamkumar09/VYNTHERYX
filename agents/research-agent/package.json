@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/research-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Conducts SSRF-guarded technical research from public sources, extracts keywords, and compares supporting evidence.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

@@ -9,6 +9,7 @@ import { AppFactoryLibraryPage } from './pages/AppFactoryLibraryPage';
 import { CognitiveEnginePage } from './pages/CognitiveEnginePage';
 import { CommandCenterPage } from './pages/CommandCenterPage';
 import { GithubEcosystemPage } from './pages/GithubEcosystemPage';
+import { GlobalIntelligencePage } from './pages/GlobalIntelligencePage';
 import { GrowthPublicityPage } from './pages/GrowthPublicityPage';
 import { MemoryPage } from './pages/MemoryPage';
 import { OperationsCenterPage } from './pages/OperationsCenterPage';
@@ -124,6 +125,11 @@ export function App() {
             <CommandCenterPage
               workspaceId={activeWorkspaceId}
               providers={providers}
+              onNavigate={setSection}
+            />
+          ) : section === 'global_intel' ? (
+            <GlobalIntelligencePage
+              workspaceId={activeWorkspaceId}
               onNavigate={setSection}
             />
           ) : section === 'cognitive' ? (

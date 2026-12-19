@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/database-engineer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Inspects SQLite/SQL databases and migrations for WAL mode, foreign key integrity, and indexed lookup hygiene.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

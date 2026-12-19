@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/github-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Enforces conventional commits, branch naming hygiene, PR verification, and safe zero-force-push Git automation.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

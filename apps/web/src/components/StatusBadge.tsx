@@ -9,7 +9,7 @@ export function StatusBadge({
   let classes =
     'bg-slate-800/80 text-slate-300 border-slate-700/70';
 
-  if (s === 'completed' || s === 'ok' || s === 'ready' || s === 'connected') {
+  if (s === 'completed' || s === 'ok' || s === 'ready' || s === 'connected' || s === 'passed' || s === 'deployed' || s === 'active') {
     classes =
       'bg-emerald-500/12 text-emerald-300 border-emerald-500/30';
   } else if (
@@ -20,9 +20,9 @@ export function StatusBadge({
   ) {
     classes =
       'bg-cyan-500/15 text-cyan-300 border-cyan-500/35';
-  } else if (s === 'failed' || s === 'error') {
+  } else if (s === 'failed' || s === 'error' || s === 'dead_letter') {
     classes = 'bg-rose-500/15 text-rose-300 border-rose-500/35';
-  } else if (s === 'cancelled' || s === 'blocked') {
+  } else if (s === 'cancelled' || s === 'blocked' || s === 'archived') {
     classes = 'bg-amber-500/15 text-amber-300 border-amber-500/35';
   }
 

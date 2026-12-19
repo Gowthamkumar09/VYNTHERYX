@@ -30,7 +30,7 @@ describe('SecretVault & SQLite Persistence', () => {
 
     assert.equal(ws.name, 'VYNTRIX Core');
     const agents = store.listAgents(ws.id);
-    assert.equal(agents.length, 12);
+    assert.equal(agents.length, 25);
 
     const created = store.createProvider({
       name: 'Gemini Test',

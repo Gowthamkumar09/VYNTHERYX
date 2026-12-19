@@ -56,6 +56,23 @@ export function GrowthPublicityPage({
   const [assets, setAssets] = useState<GrowthAssetDTO[]>([]);
   const [analytics, setAnalytics] = useState<GrowthAnalyticsSnapshotDTO[]>([]);
   const [recommendations, setRecommendations] = useState<string[]>([]);
+  const [orgGrowth, setOrgGrowth] = useState<{
+    repoFullName: string;
+    connected: boolean;
+    stars: number;
+    forks: number;
+    watchers: number;
+    openIssues: number;
+    openPullRequests: number;
+    views14d: number | null;
+    clones14d: number | null;
+    releasesCount: number;
+    contributorsCount: number;
+    topics: string[];
+    recommendations: string[];
+    latestAnnouncementMarkdown: string;
+    note: string;
+  } | null>(null);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -70,12 +87,16 @@ export function GrowthPublicityPage({
         : appsRes.applications[0]?.id || '');
     setSelectedAppId(activeId);
 
-    const ov = await api.getGrowthOverview(workspaceId, activeId || undefined);
+    const [ov, orgRes] = await Promise.all([
+      api.getGrowthOverview(workspaceId, activeId || undefined),
+      api.getOrgGrowth(workspaceId).catch(() => ({ summary: null })),
+    ]);
     setProfiles(ov.profiles);
     setCampaigns(ov.campaigns);
     setAssets(ov.assets);
     setAnalytics(ov.analytics);
     setRecommendations(ov.recommendations);
+    setOrgGrowth(orgRes.summary);
   };
 
   useEffect(() => {
@@ -160,6 +181,48 @@ export function GrowthPublicityPage({
         <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-200 flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Organisation Open-Source Growth Metrics (Gowthamkumar09/VYNTRIX) */}
+      {orgGrowth && (
+        <div className="rounded-2xl border border-cyan-500/25 bg-[#0C1018] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold text-white">
+                Organisation Growth Telemetry — {orgGrowth.repoFullName}
+              </h2>
+              <p className="text-xs text-slate-400">{orgGrowth.note}</p>
+            </div>
+            <StatusBadge
+              status={orgGrowth.connected ? 'connected' : 'error'}
+              size="xs"
+            />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs font-mono">
+            {[
+              ['Stars', orgGrowth.stars],
+              ['Forks', orgGrowth.forks],
+              ['Watchers', orgGrowth.watchers],
+              ['Views (14d)', orgGrowth.views14d ?? '—'],
+              ['Clones (14d)', orgGrowth.clones14d ?? '—'],
+              ['Releases', orgGrowth.releasesCount],
+              ['Contributors', orgGrowth.contributorsCount],
+            ].map(([lbl, val]) => (
+              <div
+                key={String(lbl)}
+                className="rounded-xl bg-[#07090F] border border-slate-800 p-3"
+              >
+                <div className="text-[10px] text-slate-500">{lbl}</div>
+                <div className="text-base font-bold text-white mt-0.5">{val}</div>
+              </div>
+            ))}
+          </div>
+          {orgGrowth.latestAnnouncementMarkdown && (
+            <div className="rounded-xl bg-[#07090F] border border-slate-800/80 p-3.5 text-xs">
+              <MarkdownView content={orgGrowth.latestAnnouncementMarkdown} />
+            </div>
+          )}
         </div>
       )}
 

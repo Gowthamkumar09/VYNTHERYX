@@ -460,4 +460,185 @@ Every draft must explain: what the project does, what problem it solves, why it 
       });
     }
   }
+
+  async getOrganizationGrowthSummary(workspaceId: string): Promise<{
+    repoFullName: string;
+    connected: boolean;
+    stars: number;
+    forks: number;
+    watchers: number;
+    openIssues: number;
+    openPullRequests: number;
+    views14d: number | null;
+    clones14d: number | null;
+    releasesCount: number;
+    contributorsCount: number;
+    topics: string[];
+    recommendations: string[];
+    latestAnnouncementMarkdown: string;
+    note: string;
+  }> {
+    const settings = this.store.getWorkspaceSettings(workspaceId);
+    const fullRepo = `${settings.githubOwner}/${settings.githubRepo}`;
+    const token = this.store.getGithubToken(workspaceId, this.config.githubToken);
+
+    if (!token) {
+      return {
+        repoFullName: fullRepo,
+        connected: false,
+        stars: 0,
+        forks: 0,
+        watchers: 0,
+        openIssues: 0,
+        openPullRequests: 0,
+        views14d: null,
+        clones14d: null,
+        releasesCount: 0,
+        contributorsCount: 0,
+        topics: [],
+        recommendations: [
+          'Connect a GitHub PAT in Intelligence Settings to retrieve real repository traffic, clones, stars, and release metrics.',
+        ],
+        latestAnnouncementMarkdown: '',
+        note: 'GITHUB_TOKEN not configured.',
+      };
+    }
+
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'VYNTRIX-OrgGrowth/1.0',
+    };
+
+    try {
+      const repoRes = await fetch(`https://api.github.com/repos/${fullRepo}`, {
+        headers,
+      });
+      if (!repoRes.ok) {
+        throw new Error(`GitHub HTTP ${repoRes.status} for ${fullRepo}`);
+      }
+      const rj = (await repoRes.json()) as {
+        stargazers_count?: number;
+        forks_count?: number;
+        subscribers_count?: number;
+        open_issues_count?: number;
+        topics?: string[];
+      };
+
+      const [viewsRes, clonesRes, pullsRes, relRes, contribRes, commitsRes] =
+        await Promise.all([
+          fetch(`https://api.github.com/repos/${fullRepo}/traffic/views`, {
+            headers,
+          }).catch(() => null),
+          fetch(`https://api.github.com/repos/${fullRepo}/traffic/clones`, {
+            headers,
+          }).catch(() => null),
+          fetch(`https://api.github.com/repos/${fullRepo}/pulls?state=open&per_page=100`, {
+            headers,
+          }).catch(() => null),
+          fetch(`https://api.github.com/repos/${fullRepo}/releases?per_page=10`, {
+            headers,
+          }).catch(() => null),
+          fetch(`https://api.github.com/repos/${fullRepo}/contributors?per_page=20`, {
+            headers,
+          }).catch(() => null),
+          fetch(`https://api.github.com/repos/${fullRepo}/commits?per_page=5`, {
+            headers,
+          }).catch(() => null),
+        ]);
+
+      const views =
+        viewsRes && viewsRes.ok
+          ? ((await viewsRes.json()) as { count?: number }).count ?? 0
+          : null;
+      const clones =
+        clonesRes && clonesRes.ok
+          ? ((await clonesRes.json()) as { count?: number }).count ?? 0
+          : null;
+      const pulls =
+        pullsRes && pullsRes.ok ? ((await pullsRes.json()) as unknown[]).length : 0;
+      const releases =
+        relRes && relRes.ok ? ((await relRes.json()) as unknown[]).length : 0;
+      const contributors =
+        contribRes && contribRes.ok
+          ? ((await contribRes.json()) as unknown[]).length
+          : 0;
+      const recentCommits =
+        commitsRes && commitsRes.ok
+          ? ((await commitsRes.json()) as Array<{
+              sha: string;
+              commit: { message: string };
+            }>)
+          : [];
+
+      const topics = Array.isArray(rj.topics) ? rj.topics : [];
+      const recommendations: string[] = [];
+      if (topics.length < 5) {
+        recommendations.push(
+          'Apply curated GitHub topics (autonomous-ai, multi-agent-system, ai-agents) via Ecosystem Control to improve organic discoverability.',
+        );
+      }
+      if (releases === 0) {
+        recommendations.push(
+          'Tag an initial verified v1.0.0 release matching CHANGELOG.md so developers can track milestone stability.',
+        );
+      }
+      recommendations.push(
+        'Publish technical case studies grounded in verified Global Intelligence discoveries and tested builds.',
+      );
+
+      const commitBullets = recentCommits
+        .slice(0, 4)
+        .map((c) => `- \`${c.sha.slice(0, 7)}\` ${c.commit.message.split('\n')[0]}`)
+        .join('\n');
+
+      const latestAnnouncementMarkdown = [
+        `### VYNTRIX Engineering & Open-Source Update (${fullRepo})`,
+        '',
+        'VYNTRIX operates as an open-source autonomous software engineering monorepo integrating 25 modular agents, Global Problem Intelligence, and verified multi-language generation.',
+        '',
+        commitBullets ? `**Latest Verified Commits:**\n${commitBullets}` : '',
+        '',
+        `**Explore & Contribute:** https://github.com/${fullRepo}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      return {
+        repoFullName: fullRepo,
+        connected: true,
+        stars: rj.stargazers_count ?? 0,
+        forks: rj.forks_count ?? 0,
+        watchers: rj.subscribers_count ?? 0,
+        openIssues: rj.open_issues_count ?? 0,
+        openPullRequests: pulls,
+        views14d: views,
+        clones14d: clones,
+        releasesCount: releases,
+        contributorsCount: contributors,
+        topics,
+        recommendations,
+        latestAnnouncementMarkdown,
+        note: `Verified GitHub repository growth & traffic telemetry from ${fullRepo}.`,
+      };
+    } catch (err) {
+      return {
+        repoFullName: fullRepo,
+        connected: false,
+        stars: 0,
+        forks: 0,
+        watchers: 0,
+        openIssues: 0,
+        openPullRequests: 0,
+        views14d: null,
+        clones14d: null,
+        releasesCount: 0,
+        contributorsCount: 0,
+        topics: [],
+        recommendations: ['Inspect GitHub API connectivity or rate limits.'],
+        latestAnnouncementMarkdown: '',
+        note: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
 }

@@ -1,0 +1,27 @@
+{
+  "slug": "documentation-agent",
+  "name": "Documentation Agent",
+  "role": "Documentation Agent",
+  "version": "1.0.0",
+  "description": "Validates README completeness against VYNTRIX 21-section engineering documentation standards and checks relative file links.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Documentation-Agent",
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Verifies all 21 mandatory README sections (problem, architecture, env vars, API, security, license)",
+    "Scores documentation readiness deterministically"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "Markdown",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "thinkspace_add_node"
+  ],
+  "temperature": 0.25,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

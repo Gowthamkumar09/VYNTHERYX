@@ -1,0 +1,27 @@
+{
+  "slug": "security-agent",
+  "name": "Security Engineer",
+  "role": "Security Engineer",
+  "version": "1.0.0",
+  "description": "Performs credential leak detection, unsafe eval/exec scanning, SSRF checks, and repository security posture auditing.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Scans source trees for Gemini/OpenAI/Anthropic/GitHub tokens & private keys",
+    "Flags dynamic shell execution patterns and missing validation controls"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "Regex CWE Rules",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "json_transform"
+  ],
+  "temperature": 0.1,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

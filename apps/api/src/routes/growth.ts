@@ -83,6 +83,14 @@ export function registerGrowthRoutes(
     return { snapshot };
   });
 
+  app.get('/api/v1/growth/org', async (req) => {
+    const { workspaceId } = req.query as { workspaceId?: string };
+    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    if (!wsId) return { summary: null };
+    const summary = await rt.growth.getOrganizationGrowthSummary(wsId);
+    return { summary };
+  });
+
   app.patch('/api/v1/growth/campaigns/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const { approvalStatus, scheduledFor } = (req.body || {}) as {

@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/software-architect",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Analyzes repository module graphs, enforces clean layer boundaries, and detects circular dependencies.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

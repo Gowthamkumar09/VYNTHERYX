@@ -1,0 +1,28 @@
+{
+  "slug": "research-agent",
+  "name": "Research Agent",
+  "role": "Research Agent",
+  "version": "1.0.0",
+  "description": "Conducts SSRF-guarded technical research from public sources, extracts keywords, and compares supporting evidence.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Research-Agent",
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "SSRF-safe public HTTP/HTTPS document retrieval and HTML stripping",
+    "Deterministic term-frequency extraction and uncertainty reporting"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "node:net",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "web_fetch",
+    "memory_store"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

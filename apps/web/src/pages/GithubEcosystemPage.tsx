@@ -172,21 +172,36 @@ export function GithubEcosystemPage({
           <button
             disabled={busyAction !== null}
             onClick={() =>
-              void runAction('bots', async () => {
-                const res = await api.publishAllBots(workspaceId);
+              void runAction('topics', async () => {
+                const res = await api.updateEcosystemTopics(workspaceId);
                 setBanner(
-                  `Published & verified ${res.published.length} bot repositories (${res.errors.length} error(s)).`,
+                  `Updated repository description and ${res.result.topics.length} GitHub topics on Gowthamkumar09/VYNTRIX.`,
+                );
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 text-xs text-slate-200 hover:border-emerald-500/50 cursor-pointer disabled:opacity-40"
+          >
+            Apply Topics
+          </button>
+
+          <button
+            disabled={busyAction !== null}
+            onClick={() =>
+              void runAction('consolidate', async () => {
+                const res = await api.consolidateLegacyBots(workspaceId);
+                setBanner(
+                  `Consolidated & archived ${res.result.archived.length} standalone repos (${res.result.skipped.length} skipped).`,
                 );
               })
             }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-500/20 border border-violet-500/40 text-violet-200 text-xs font-semibold hover:bg-violet-500/30 cursor-pointer disabled:opacity-40"
           >
-            {busyAction === 'bots' ? (
+            {busyAction === 'consolidate' ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Rocket className="w-3.5 h-3.5" />
             )}
-            Publish 12 Bot Repos
+            Consolidate & Archive Legacy Bots
           </button>
 
           <button
@@ -283,6 +298,22 @@ export function GithubEcosystemPage({
                   {ov?.mainRepo.closedIssues ?? 0} closed · PRs:{' '}
                   {ov?.mainRepo.openPullRequests ?? 0}
                 </div>
+                <div>
+                  Stars: {ov?.mainRepo.stars ?? 0} · Forks: {ov?.mainRepo.forks ?? 0} ·
+                  14d Views: {ov?.mainRepo.views14d ?? '—'} · Clones: {ov?.mainRepo.clones14d ?? '—'}
+                </div>
+                {(ov?.mainRepo.topics?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {ov!.mainRepo.topics!.slice(0, 6).map((t) => (
+                      <span
+                        key={t}
+                        className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-cyan-300"
+                      >
+                        #{t}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div>
                   CI Workflow:{' '}
                   {ov?.mainRepo.latestWorkflow ? (

@@ -1,0 +1,43 @@
+name: VYNTRIX Autonomous Global Discovery & Daily Engineering
+
+on:
+  schedule:
+    # 06:00 AM IST daily -> 00:30 UTC
+    - cron: '30 0 * * *'
+    # Autonomous Global Discovery pass every 6 hours
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  autonomous-discovery-and-engineering:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout VYNTRIX Monorepo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install Dependencies & Build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Verify All 25 Modular Agents
+        run: node agents/registry.mjs test
+
+      - name: Run Autonomous Global Discovery & Daily Engineering CLI
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.VYNTRIX_PAT || secrets.GITHUB_TOKEN }}
+        run: node apps/api/dist/cli-daily.js

@@ -7,6 +7,7 @@ import type {
   CreateGithubIssueInput,
   GithubIssueRecordDTO,
   IssueCategory,
+  PullRequestRecordDTO,
 } from '@vyntrix/shared';
 import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
@@ -65,6 +66,12 @@ export interface GithubEcosystemOverview {
     openIssues: number;
     closedIssues: number;
     openPullRequests: number;
+    stars: number;
+    forks: number;
+    watchers: number;
+    views14d: number | null;
+    clones14d: number | null;
+    topics: string[];
     latestWorkflow: {
       name: string;
       status: string;
@@ -75,6 +82,7 @@ export interface GithubEcosystemOverview {
   };
   botRepositories: BotRepositoryDTO[];
   issues: GithubIssueRecordDTO[];
+  pullRequests: PullRequestRecordDTO[];
   recentCommits: Array<{
     repo: string;
     sha: string;
@@ -387,6 +395,287 @@ export class GithubEcosystemEngine {
     }
   }
 
+  /**
+   * Updates repository description and verified GitHub discovery topics.
+   */
+  async updateRepoMetadataAndTopics(params: {
+    workspaceId: string;
+    repoFullName?: string;
+    description: string;
+    topics: string[];
+  }): Promise<{ ok: boolean; topics: string[] }> {
+    const token = this.getToken(params.workspaceId);
+    if (!token) throw new Error('GITHUB_TOKEN not configured');
+    const fullName = params.repoFullName || this.getMainRepoFullName(params.workspaceId);
+
+    const patchRes = await fetch(`https://api.github.com/repos/${fullName}`, {
+      method: 'PATCH',
+      headers: this.headers(token),
+      body: JSON.stringify({ description: params.description.slice(0, 340) }),
+    });
+    if (!patchRes.ok) {
+      throw new Error(`Failed updating repo metadata: HTTP ${patchRes.status}`);
+    }
+
+    const cleanTopics = params.topics
+      .map((t) => t.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 50))
+      .filter(Boolean)
+      .slice(0, 20);
+
+    const topicsRes = await fetch(`https://api.github.com/repos/${fullName}/topics`, {
+      method: 'PUT',
+      headers: {
+        ...this.headers(token),
+        Accept: 'application/vnd.github+json',
+      },
+      body: JSON.stringify({ names: cleanTopics }),
+    });
+    if (!topicsRes.ok) {
+      throw new Error(`Failed updating repo topics: HTTP ${topicsRes.status}`);
+    }
+    return { ok: true, topics: cleanTopics };
+  }
+
+  /**
+   * Creates an isolated feature/fix branch, pushes verified changes, opens a Pull Request,
+   * and optionally merges it only after checksPassed === true.
+   */
+  async createBranchAndPullRequest(params: {
+    workspaceId: string;
+    repoPath: string;
+    repoFullName: string;
+    branchName: string;
+    baseBranch?: string;
+    filesToStage: string[];
+    title: string;
+    body: string;
+    issueNumber?: number;
+    checksPassed: boolean;
+    autoMerge?: boolean;
+  }): Promise<PullRequestRecordDTO> {
+    const token = this.getToken(params.workspaceId);
+    if (!token) throw new Error('GITHUB_TOKEN not configured');
+
+    const safeBranch = params.branchName.replace(/[^a-zA-Z0-9\-_/]/g, '-');
+    const baseBranch = params.baseBranch || 'main';
+    const curBranch = await this.runGit(params.repoPath, [
+      'rev-parse',
+      '--abbrev-ref',
+      'HEAD',
+    ]).catch(() => baseBranch);
+
+    await this.runGit(params.repoPath, ['checkout', '-B', safeBranch]);
+    try {
+      const commitRes = await this.commitPushAndVerify({
+        workspaceId: params.workspaceId,
+        repoPath: params.repoPath,
+        repoFullName: params.repoFullName,
+        filesToStage: params.filesToStage,
+        commitMessage: params.issueNumber
+          ? `${params.title} (#${params.issueNumber})`
+          : params.title,
+        branch: safeBranch,
+      });
+
+      const prRes = await fetch(
+        `https://api.github.com/repos/${params.repoFullName}/pulls`,
+        {
+          method: 'POST',
+          headers: this.headers(token),
+          body: JSON.stringify({
+            title: params.title,
+            head: safeBranch,
+            base: baseBranch,
+            body: params.body,
+          }),
+        },
+      );
+      if (!prRes.ok) {
+        throw new Error(`Failed creating PR: ${prRes.status} ${await prRes.text()}`);
+      }
+      const prJson = (await prRes.json()) as {
+        number: number;
+        html_url: string;
+        state: string;
+      };
+
+      let merged = false;
+      let mergeCommitSha: string | null = null;
+      let state: PullRequestRecordDTO['state'] = 'open';
+      if (params.autoMerge && params.checksPassed) {
+        const mergeRes = await fetch(
+          `https://api.github.com/repos/${params.repoFullName}/pulls/${prJson.number}/merge`,
+          {
+            method: 'PUT',
+            headers: this.headers(token),
+            body: JSON.stringify({
+              commit_title: params.title,
+              merge_method: 'squash',
+            }),
+          },
+        );
+        if (mergeRes.ok) {
+          const mJson = (await mergeRes.json()) as {
+            merged?: boolean;
+            sha?: string;
+          };
+          merged = Boolean(mJson.merged);
+          mergeCommitSha = mJson.sha || null;
+          if (merged) state = 'merged';
+        }
+      }
+
+      const record = this.store.upsertPullRequestRecord({
+        workspaceId: params.workspaceId,
+        repoFullName: params.repoFullName,
+        prNumber: prJson.number,
+        branchName: safeBranch,
+        headSha: commitRes.commitSha,
+        title: params.title,
+        htmlUrl: prJson.html_url,
+        state,
+        checksPassed: params.checksPassed,
+        merged,
+        mergeCommitSha,
+        issueNumber: params.issueNumber ?? null,
+      });
+      return record;
+    } finally {
+      await this.runGit(params.repoPath, ['checkout', curBranch]).catch(() => '');
+    }
+  }
+
+  /**
+   * Consolidates legacy standalone bot repositories into Gowthamkumar09/VYNTRIX/agents/<slug>:
+   * verifies destination files on GitHub, updates standalone README/description to point to monorepo,
+   * and archives the standalone repository cleanly without deleting anything.
+   */
+  async consolidateAndArchiveLegacyBotRepos(
+    workspaceId: string,
+    mapping: Array<{ repoName: string; agentSlug: string; role: string }>,
+  ): Promise<{
+    archived: Array<{ repoName: string; agentSlug: string; url: string }>;
+    skipped: Array<{ repoName: string; reason: string }>;
+  }> {
+    const archived: Array<{ repoName: string; agentSlug: string; url: string }> = [];
+    const skipped: Array<{ repoName: string; reason: string }> = [];
+    const token = this.getToken(workspaceId);
+    if (!token) throw new Error('GITHUB_TOKEN not configured');
+    const mainFullName = this.getMainRepoFullName(workspaceId);
+    const owner = this.store.getWorkspaceSettings(workspaceId).githubOwner;
+
+    for (const item of mapping) {
+      const fullName = `${owner}/${item.repoName}`;
+      const destCheck = await fetch(
+        `https://api.github.com/repos/${mainFullName}/contents/agents/${item.agentSlug}/manifest.json`,
+        { headers: this.headers(token) },
+      );
+      if (!destCheck.ok) {
+        skipped.push({
+          repoName: item.repoName,
+          reason: `Migration destination agents/${item.agentSlug}/manifest.json not yet verified on GitHub (${destCheck.status})`,
+        });
+        continue;
+      }
+
+      const repoRes = await fetch(`https://api.github.com/repos/${fullName}`, {
+        headers: this.headers(token),
+      });
+      if (!repoRes.ok) {
+        skipped.push({
+          repoName: item.repoName,
+          reason: `Standalone repo HTTP ${repoRes.status}`,
+        });
+        continue;
+      }
+      const repoJson = (await repoRes.json()) as {
+        archived?: boolean;
+        html_url?: string;
+        default_branch?: string;
+      };
+
+      if (!repoJson.archived) {
+        const readmeRes = await fetch(
+          `https://api.github.com/repos/${fullName}/contents/README.md`,
+          { headers: this.headers(token) },
+        );
+        const targetLink = `https://github.com/${mainFullName}/tree/main/agents/${item.agentSlug}`;
+        const noticeMd = [
+          `# ${item.repoName} (Consolidated into VYNTRIX Monorepo)`,
+          '',
+          `> **Notice:** This specialist agent has been consolidated and is now actively maintained inside the unified **VYNTRIX Autonomous AI Engineering Organisation** monorepo:`,
+          `> **Canonical Location:** [${mainFullName}/agents/${item.agentSlug}](${targetLink})`,
+          '',
+          `## Migration Verification`,
+          `- **Role:** ${item.role}`,
+          `- **Main Repository:** https://github.com/${mainFullName}`,
+          `- **Status:** Consolidated & Archived cleanly (read-only historical reference).`,
+          '',
+        ].join('\n');
+
+        let sha: string | undefined;
+        if (readmeRes.ok) {
+          const rj = (await readmeRes.json()) as { sha?: string };
+          sha = rj.sha;
+        }
+        await fetch(`https://api.github.com/repos/${fullName}/contents/README.md`, {
+          method: 'PUT',
+          headers: this.headers(token),
+          body: JSON.stringify({
+            message: `docs: consolidate ${item.repoName} into ${mainFullName}/agents/${item.agentSlug}`,
+            content: Buffer.from(noticeMd, 'utf8').toString('base64'),
+            ...(sha ? { sha } : {}),
+          }),
+        }).catch(() => null);
+
+        const archiveRes = await fetch(`https://api.github.com/repos/${fullName}`, {
+          method: 'PATCH',
+          headers: this.headers(token),
+          body: JSON.stringify({
+            description: `[Consolidated into ${mainFullName}/agents/${item.agentSlug}] ${item.role} maintained in main VYNTRIX monorepo.`,
+            archived: true,
+          }),
+        });
+        if (!archiveRes.ok) {
+          skipped.push({
+            repoName: item.repoName,
+            reason: `Archive PATCH failed: HTTP ${archiveRes.status}`,
+          });
+          continue;
+        }
+      }
+
+      const existing = this.store
+        .listBotRepositories(workspaceId)
+        .find((b) => b.repoName === item.repoName);
+      if (existing) {
+        this.store.upsertBotRepository({
+          workspaceId,
+          repoOwner: owner,
+          repoName: item.repoName,
+          agentRole: item.role,
+          description: `Consolidated into ${mainFullName}/agents/${item.agentSlug}`,
+          localPath: existing.localPath,
+          htmlUrl: repoJson.html_url || existing.htmlUrl,
+          defaultBranch: repoJson.default_branch || 'main',
+          latestCommitSha: existing.latestCommitSha,
+          openIssuesCount: 0,
+          devStatus: 'archived',
+          technologies: existing.technologies,
+          lastVerifiedAt: new Date().toISOString(),
+        });
+      }
+
+      archived.push({
+        repoName: item.repoName,
+        agentSlug: item.agentSlug,
+        url: repoJson.html_url || `https://github.com/${fullName}`,
+      });
+    }
+
+    return { archived, skipped };
+  }
+
   scanRepoFilesForSecrets(repoPath: string, relPaths: string[]): void {
     for (const rel of relPaths) {
       const lower = rel.toLowerCase();
@@ -544,10 +833,17 @@ export class GithubEcosystemEngine {
         openIssues: 0,
         closedIssues: 0,
         openPullRequests: 0,
+        stars: 0,
+        forks: 0,
+        watchers: 0,
+        views14d: null,
+        clones14d: null,
+        topics: [],
         latestWorkflow: null,
       },
       botRepositories: botRepos,
       issues: this.store.listGithubIssues(workspaceId),
+      pullRequests: this.store.listPullRequestRecords(workspaceId),
       recentCommits: [],
       recentPullRequests: [],
     };
@@ -567,11 +863,38 @@ export class GithubEcosystemEngine {
       const repoJson = (await repoRes.json()) as {
         html_url: string;
         default_branch: string;
+        stargazers_count?: number;
+        forks_count?: number;
+        subscribers_count?: number;
+        topics?: string[];
       };
       overview.connected = true;
       overview.message = `Connected to ${mainFullName}`;
       overview.mainRepo.htmlUrl = repoJson.html_url;
       overview.mainRepo.defaultBranch = repoJson.default_branch || 'main';
+      overview.mainRepo.stars = Number(repoJson.stargazers_count ?? 0);
+      overview.mainRepo.forks = Number(repoJson.forks_count ?? 0);
+      overview.mainRepo.watchers = Number(repoJson.subscribers_count ?? 0);
+      overview.mainRepo.topics = Array.isArray(repoJson.topics)
+        ? repoJson.topics
+        : [];
+
+      const [viewsRes, clonesRes] = await Promise.all([
+        fetch(`https://api.github.com/repos/${mainFullName}/traffic/views`, {
+          headers,
+        }).catch(() => null),
+        fetch(`https://api.github.com/repos/${mainFullName}/traffic/clones`, {
+          headers,
+        }).catch(() => null),
+      ]);
+      if (viewsRes && viewsRes.ok) {
+        const vj = (await viewsRes.json()) as { count?: number };
+        overview.mainRepo.views14d = Number(vj.count ?? 0);
+      }
+      if (clonesRes && clonesRes.ok) {
+        const cj = (await clonesRes.json()) as { count?: number };
+        overview.mainRepo.clones14d = Number(cj.count ?? 0);
+      }
 
       // Commits
       const commitsRes = await fetch(
@@ -696,6 +1019,7 @@ export class GithubEcosystemEngine {
             open_issues_count?: number;
             default_branch?: string;
             html_url?: string;
+            archived?: boolean;
           };
           const bcRes = await fetch(
             `https://api.github.com/repos/${bot.fullName}/commits?per_page=1`,
@@ -735,7 +1059,7 @@ export class GithubEcosystemEngine {
             defaultBranch: bJson.default_branch || 'main',
             latestCommitSha: bcJson[0]?.sha.slice(0, 8) || bot.latestCommitSha,
             openIssuesCount: bJson.open_issues_count ?? bot.openIssuesCount,
-            devStatus: 'active',
+            devStatus: bJson.archived ? 'archived' : 'active',
             technologies: bot.technologies,
             lastVerifiedAt: new Date().toISOString(),
           });

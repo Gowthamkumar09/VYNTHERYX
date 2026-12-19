@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/performance-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Computes deterministic percentile latency telemetry (p50/p95/p99), error rates, and flags synchronous I/O bottlenecks.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

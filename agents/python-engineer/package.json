@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/python-engineer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audits Python modules for unsafe eval/pickle usage, syntax compilation via py_compile, and unittest verification.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

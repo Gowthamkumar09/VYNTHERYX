@@ -1,0 +1,26 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+export function auditPythonCode(code) {
+  const findings = [];
+  if (/\beval\s*\(|\bexec\s*\(/.test(code)) findings.push('Avoid dynamic eval()/exec() on untrusted strings.');
+  if (/pickle\.loads?\s*\(/.test(code)) findings.push('Avoid unsafe pickle deserialization; prefer json.');
+  const hasTests = /import\s+unittest|def\s+test_/.test(code);
+  return { ok: findings.length === 0, findings, hasTests };
+}
+
+export async function runAgent(input = {}) {
+  if (input.file && fs.existsSync(input.file)) {
+    const audit = auditPythonCode(fs.readFileSync(input.file, 'utf8'));
+    try {
+      await execFileAsync('python', ['-m', 'py_compile', input.file], { timeout: 15000 });
+      return { status: 'completed', audit, compiled: true };
+    } catch (err) {
+      return { status: 'failed', audit, compiled: false, error: err.stderr || err.message };
+    }
+  }
+  return { status: 'completed', audit: auditPythonCode(input.code || 'def add(a: int, b: int) -> int:\n    return a + b\n') };
+}

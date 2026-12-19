@@ -1,0 +1,24 @@
+name: Defect / Engineering Issue
+description: Report a verified bug, test regression, security issue, or infrastructure failure in VYNTRIX.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Description
+      description: Evidence, stack trace, or reproduction steps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Automated checks or test assertions required to verify resolution.
+    validations:
+      required: true

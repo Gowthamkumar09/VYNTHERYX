@@ -41,6 +41,12 @@ export function registerProviderRoutes(
     return { result };
   });
 
+  app.get('/api/v1/providers/usage', async () => {
+    return {
+      usage: rt.gateway.getUsageMetrics(),
+    };
+  });
+
   app.delete('/api/v1/providers/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const deleted = rt.store.deleteProvider(id);

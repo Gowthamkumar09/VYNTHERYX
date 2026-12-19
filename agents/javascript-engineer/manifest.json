@@ -1,0 +1,27 @@
+{
+  "slug": "javascript-engineer",
+  "name": "JavaScript/Node.js Engineer",
+  "role": "JavaScript/Node.js Engineer",
+  "version": "1.0.0",
+  "description": "Audits Node.js 24 ESM modules, package manifests, TypeScript strictness, and executes syntax checks.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Checks Node.js ESM module manifests and validates JS syntax via node --check",
+    "Detects unhandled promise patterns in service code"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "TypeScript",
+    "ESM",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "json_transform"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

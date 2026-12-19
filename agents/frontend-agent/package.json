@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/frontend-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audits HTML/JSX/TSX frontend views for responsive viewport metadata, accessibility semantics, and interactive hygiene.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

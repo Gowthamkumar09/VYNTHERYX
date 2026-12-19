@@ -1,0 +1,28 @@
+{
+  "slug": "backend-agent",
+  "name": "Backend Developer Agent",
+  "role": "Backend Developer Agent",
+  "version": "1.0.0",
+  "description": "Validates HTTP/REST API route contracts, mandatory /health endpoints, and server service readiness.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Backend-Agent",
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Audits route handlers for explicit /health readiness and schema validation",
+    "Supports multi-runtime backend verification specs"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "node:http",
+    "ESM",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "calculator_eval",
+    "json_transform"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

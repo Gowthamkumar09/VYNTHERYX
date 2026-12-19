@@ -3,6 +3,7 @@ import type {
   EngineeringReportDTO,
   ExecutionEventDTO,
   GeneratedApplicationDTO,
+  JobQueueItemDTO,
   ProviderDTO,
 } from '@vyntrix/shared';
 import {
@@ -55,6 +56,15 @@ export function OperationsCenterPage({
   const [events, setEvents] = useState<ExecutionEventDTO[]>([]);
 
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [providerUsage, setProviderUsage] = useState<{
+    requests: number;
+    failures: number;
+    rateLimits: number;
+    tokensIn: number;
+    tokensOut: number;
+    estimatedCostUsd: number;
+    avgLatencyMs: number;
+  } | null>(null);
   const [triggering, setTriggering] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -62,12 +72,13 @@ export function OperationsCenterPage({
     useState<EngineeringReportDTO | null>(null);
 
   const loadData = async () => {
-    const [schedRes, bugRes, appRes, ghRes, metricsRes] = await Promise.all([
+    const [schedRes, bugRes, appRes, ghRes, metricsRes, usageRes] = await Promise.all([
       api.getSchedulerOverview(workspaceId),
       api.listBugs(workspaceId),
       api.listApplications(workspaceId),
       api.getGithubStatus(workspaceId),
       api.getWorkspaceMetrics(workspaceId),
+      api.getProviderUsage().catch(() => ({ usage: null })),
     ]);
     setSchedule(schedRes.overview);
     setReports(schedRes.reports);
@@ -78,6 +89,7 @@ export function OperationsCenterPage({
     setApps(appRes.applications);
     setGhStatus(ghRes.status);
     setEvents(metricsRes.events);
+    setProviderUsage(usageRes.usage);
   };
 
   useEffect(() => {
@@ -269,6 +281,93 @@ export function OperationsCenterPage({
                     </span>
                   </div>
                 ))
+              )}
+            </div>
+          </div>
+
+          {/* Background Job Queue, Dead-Letter Recovery & AI Provider Telemetry */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 rounded-2xl border border-slate-800 bg-[#0C1018] overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-800 font-display text-sm font-semibold text-white">
+                SQLite Job Queue & Dead-Letter Recovery ({(schedule?.jobs ?? []).length})
+              </div>
+              <div className="divide-y divide-slate-800/70 max-h-72 overflow-y-auto">
+                {(schedule?.jobs as JobQueueItemDTO[] | undefined)?.length ? (
+                  (schedule!.jobs as JobQueueItemDTO[]).map((j) => (
+                    <div
+                      key={j.id}
+                      className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <StatusBadge status={j.status} size="xs" />
+                          <span className="font-mono text-white">{j.jobType}</span>
+                          <span className="font-mono text-[10px] text-slate-500">
+                            attempt {j.attempts}/{j.maxAttempts}
+                          </span>
+                        </div>
+                        {j.error && (
+                          <div className="text-[11px] text-rose-300 truncate max-w-md">
+                            {j.error}
+                          </div>
+                        )}
+                      </div>
+                      {(j.status === 'failed' || j.status === 'dead_letter') && (
+                        <button
+                          onClick={async () => {
+                            await api.retryQueueJob(j.id);
+                            await loadData();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-[11px] font-mono text-amber-200 hover:bg-amber-500/30 cursor-pointer"
+                        >
+                          Retry Job
+                        </button>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="p-6 text-center text-xs text-slate-500">
+                    Queue idle — jobs enqueue automatically on cron or discovery schedules.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl border border-slate-800 bg-[#0C1018] p-4 space-y-3">
+              <div className="font-display text-sm font-semibold text-white">
+                AI Provider Gateway Telemetry
+              </div>
+              {providerUsage ? (
+                <div className="grid grid-cols-2 gap-2.5 text-xs font-mono">
+                  <div className="rounded-xl bg-[#07090F] border border-slate-800 p-2.5">
+                    <div className="text-slate-500 text-[10px]">Requests / Fails</div>
+                    <div className="text-white font-semibold mt-0.5">
+                      {providerUsage.requests} / {providerUsage.failures}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#07090F] border border-slate-800 p-2.5">
+                    <div className="text-slate-500 text-[10px]">Avg Latency</div>
+                    <div className="text-cyan-300 font-semibold mt-0.5">
+                      {providerUsage.avgLatencyMs} ms
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#07090F] border border-slate-800 p-2.5">
+                    <div className="text-slate-500 text-[10px]">Tokens (In / Out)</div>
+                    <div className="text-white font-semibold mt-0.5">
+                      {providerUsage.tokensIn.toLocaleString()} / {providerUsage.tokensOut.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#07090F] border border-slate-800 p-2.5">
+                    <div className="text-slate-500 text-[10px]">Est. Cost (USD)</div>
+                    <div className="text-emerald-300 font-semibold mt-0.5">
+                      ${providerUsage.estimatedCostUsd.toFixed(4)}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs text-slate-500">
+                  No runtime calls recorded in current process yet.
+                </div>
               )}
             </div>
           </div>

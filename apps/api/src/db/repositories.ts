@@ -18,6 +18,8 @@ import type {
   DailyCommitItemDTO,
   DailyCommitStage,
   DailyEngineeringReportDTO,
+  DeploymentTargetDTO,
+  DiscoveredProblemDTO,
   EngineeringReportDTO,
   ExecutionEventDTO,
   GeneratedApplicationDTO,
@@ -33,10 +35,14 @@ import type {
   MemoryNodeDTO,
   OrchestrationRunDTO,
   OrchestrationStrategy,
+  ProblemClassification,
   ProviderDTO,
   ProviderType,
+  PullRequestRecordDTO,
+  ResearchSourceDTO,
   RunStatus,
   SchedulerRunDTO,
+  SolutionDecisionType,
   TaskStatus,
   ThinkSpaceDTO,
   ThinkSpaceEdgeDTO,
@@ -83,7 +89,7 @@ export interface StoredMemoryRecord extends MemoryNodeDTO {
   embedding: number[] | null;
 }
 
-const BUILTIN_12_AGENTS: Array<
+const BUILTIN_SPECIALIST_AGENTS: Array<
   Omit<CreateAgentInput, 'workspaceId'> & { isBuiltin: boolean }
 > = [
   {
@@ -242,6 +248,175 @@ const BUILTIN_12_AGENTS: Array<
     temperature: 0.15,
     isBuiltin: true,
   },
+  {
+    name: 'Product Strategist',
+    role: 'Product Strategist',
+    description:
+      'Evaluates user impact, competitive alternatives, MVP boundaries, and opportunity ROI scores.',
+    systemPrompt:
+      'You are VYNTRIX Product Strategist. Evaluate discovered global problems by target audience, existing solution gaps, feasibility, and concrete MVP scope.',
+    inputSchemaJson: { type: 'object', properties: { problem: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { overallScore: { type: 'number' }, verdict: { type: 'string' } } },
+    enabledTools: ['memory_search', 'calculator_eval', 'thinkspace_add_node'],
+    temperature: 0.3,
+    isBuiltin: true,
+  },
+  {
+    name: 'C Engineer',
+    role: 'C/C++ Engineer',
+    description:
+      'Designs memory-safe C11 systems utilities, CLI tools, and compiles verified binaries cleanly.',
+    systemPrompt:
+      'You are VYNTRIX C Engineer. Build clean, standard-compliant C11 programs using safe bounds-checked I/O (fgets/snprintf), Makefiles, and assertion test harnesses.',
+    inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
+    enabledTools: ['calculator_eval', 'json_transform'],
+    temperature: 0.15,
+    isBuiltin: true,
+  },
+  {
+    name: 'C++ Engineer',
+    role: 'C/C++ Engineer',
+    description:
+      'Engineers RAII-clean C++17 algorithms, data structures, and native CLI software.',
+    systemPrompt:
+      'You are VYNTRIX C++ Engineer. Write modern C++17 using RAII smart pointers, clean header guards, standard containers, and deterministic unit tests.',
+    inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
+    enabledTools: ['calculator_eval', 'json_transform'],
+    temperature: 0.15,
+    isBuiltin: true,
+  },
+  {
+    name: 'Python Engineer',
+    role: 'Python Engineer',
+    description:
+      'Builds Python 3.11 data pipelines, CLI utilities, automation systems, and unittest-verified services.',
+    systemPrompt:
+      'You are VYNTRIX Python Engineer. Author type-annotated Python 3.11 modules with clean packaging, standard library reliability, and unittest coverage.',
+    inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
+    enabledTools: ['calculator_eval', 'memory_search'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Java Engineer',
+    role: 'Java Engineer',
+    description:
+      'Constructs strongly typed Java 24 enterprise tools, OOP services, and compiled test runners.',
+    systemPrompt:
+      'You are VYNTRIX Java Engineer. Design clean Java 24 packages with explicit types, safe process invocation, and verified JDK compilation.',
+    inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
+    enabledTools: ['calculator_eval', 'json_transform'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'JavaScript/Node.js Engineer',
+    role: 'JavaScript/Node.js Engineer',
+    description:
+      'Implements modular Node.js 24 ESM backends, TypeScript packages, CLI tools, and node:test suites.',
+    systemPrompt:
+      'You are VYNTRIX JavaScript/Node.js Engineer. Build zero-dependency or cleanly typed ESM systems with strict error handling and node:test coverage.',
+    inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
+    enabledTools: ['calculator_eval', 'json_transform'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'AI/ML Engineer',
+    role: 'AI/ML Engineer',
+    description:
+      'Designs statistical evaluation pipelines, guards against train/test data leakage, and tracks ML baselines.',
+    systemPrompt:
+      'You are VYNTRIX AI/ML Engineer. Ensure reproducible data pipelines, leak-free train/test splits, and quantitative baseline metrics.',
+    inputSchemaJson: { type: 'object', properties: { dataset: { type: 'object' } } },
+    outputSchemaJson: { type: 'object', properties: { metrics: { type: 'object' } } },
+    enabledTools: ['calculator_eval', 'json_transform'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Generative AI Engineer',
+    role: 'Generative AI Engineer',
+    description:
+      'Designs structured JSON-schema prompts, intelligent model routing tiers, and grounded verification guards.',
+    systemPrompt:
+      'You are VYNTRIX Generative AI Engineer. Craft schema-constrained prompts with injection resistance, token cost budgeting, and factual grounding.',
+    inputSchemaJson: { type: 'object', properties: { task: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { schema: { type: 'object' } } },
+    enabledTools: ['calculator_eval', 'memory_search'],
+    temperature: 0.25,
+    isBuiltin: true,
+  },
+  {
+    name: 'Security Engineer',
+    role: 'Security Engineer',
+    description:
+      'Audits input validation, SSRF boundaries, credential encryption, dependency exposure, and safe subprocess execution.',
+    systemPrompt:
+      'You are VYNTRIX Security Engineer. Identify hardcoded secrets, SSRF paths, unsafe command execution, and missing boundary validation.',
+    inputSchemaJson: { type: 'object', properties: { target: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { findings: { type: 'array' } } },
+    enabledTools: ['memory_search', 'json_transform'],
+    temperature: 0.1,
+    isBuiltin: true,
+  },
+  {
+    name: 'Performance Engineer',
+    role: 'Performance Engineer',
+    description:
+      'Measures p50/p95/p99 latency percentiles, detects synchronous blocking hotspots, and optimizes throughput.',
+    systemPrompt:
+      'You are VYNTRIX Performance Engineer. Track latency percentiles, memory pressure, and algorithmic bottlenecks using measured telemetry.',
+    inputSchemaJson: { type: 'object', properties: { latenciesMs: { type: 'array' } } },
+    outputSchemaJson: { type: 'object', properties: { telemetry: { type: 'object' } } },
+    enabledTools: ['calculator_eval', 'json_transform'],
+    temperature: 0.15,
+    isBuiltin: true,
+  },
+  {
+    name: 'DevOps Engineer',
+    role: 'DevOps Engineer',
+    description:
+      'Maintains Dockerfiles, GitHub Actions CI/cron workflows, Asia/Kolkata schedules, and runtime health checks.',
+    systemPrompt:
+      'You are VYNTRIX DevOps Engineer. Ensure deterministic CI/CD pipelines, pinned container bases, valid cron triggers, and /health checks.',
+    inputSchemaJson: { type: 'object', properties: { workflow: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { valid: { type: 'boolean' } } },
+    enabledTools: ['json_transform', 'calculator_eval'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Dependency Management Engineer',
+    role: 'Dependency Management Engineer',
+    description:
+      'Audits package manifests, lockfiles, license metadata, and eliminates unpinned wildcard dependencies.',
+    systemPrompt:
+      'You are VYNTRIX Dependency Management Engineer. Verify pinned versions, eliminate duplicate dev/runtime packages, and track outdated manifests.',
+    inputSchemaJson: { type: 'object', properties: { manifest: { type: 'object' } } },
+    outputSchemaJson: { type: 'object', properties: { clean: { type: 'boolean' } } },
+    enabledTools: ['json_transform', 'memory_search'],
+    temperature: 0.15,
+    isBuiltin: true,
+  },
+  {
+    name: 'Release Management Engineer',
+    role: 'Release Management Engineer',
+    description:
+      'Automates deterministic SemVer calculation, changelog generation, and verified release readiness checks.',
+    systemPrompt:
+      'You are VYNTRIX Release Management Engineer. Compute SemVer bumps strictly from verified commits, update CHANGELOG.md, and check release gates.',
+    inputSchemaJson: { type: 'object', properties: { commits: { type: 'array' } } },
+    outputSchemaJson: { type: 'object', properties: { nextVersion: { type: 'string' } } },
+    enabledTools: ['json_transform', 'memory_search'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
 ];
 
 export class VyntrixStore {
@@ -255,14 +430,16 @@ export class VyntrixStore {
     if (existing.length > 0) {
       this.ensureBuiltinAgents(existing[0].id);
       this.ensureWorkspaceSettings(existing[0].id);
+      this.ensureResearchSources(existing[0].id);
       return existing[0];
     }
 
     const ws = this.createWorkspace({
       name: 'VYNTRIX Core',
       description:
-        'Autonomous AI Intelligence & Software Engineering Organization — Cognitive Engine, ThinkSpace Innovation Lab, App Factory, Bug Repair & Growth.',
+        'Autonomous AI Intelligence & Software Engineering Organization — Global Intelligence, Multi-Language Factory, 25 Specialist Agents, GitHub Ecosystem & Autonomous Growth.',
     });
+    this.ensureResearchSources(ws.id);
 
     const ts = this.createThinkSpace(
       ws.id,
@@ -1217,12 +1394,12 @@ export class VyntrixStore {
     };
   }
 
-  // ── 12 Specialised Agents ───────────────────────────────────────────────────
+  // ── 25 Specialised Agents ───────────────────────────────────────────────────
   ensureBuiltinAgents(workspaceId: string): void {
     const existing = this.listAgents(workspaceId);
     const existingNames = new Set(existing.map((a) => a.name));
 
-    for (const b of BUILTIN_12_AGENTS) {
+    for (const b of BUILTIN_SPECIALIST_AGENTS) {
       if (!existingNames.has(b.name)) {
         this.createAgent({ workspaceId, ...b }, true);
       }
@@ -1595,6 +1772,7 @@ export class VyntrixStore {
     slug: string;
     description: string;
     category: string;
+    language?: string;
     techStack: string[];
     rootPath: string;
     githubRepo: string;
@@ -1605,8 +1783,8 @@ export class VyntrixStore {
     this.db
       .prepare(
         `INSERT INTO generated_applications
-         (id, workspace_id, name, slug, description, category, tech_stack_json, root_path, github_repo, readme_markdown, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, workspace_id, name, slug, description, category, language, tech_stack_json, root_path, github_repo, readme_markdown, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1615,6 +1793,7 @@ export class VyntrixStore {
         params.slug,
         params.description,
         params.category,
+        params.language || 'nodejs',
         JSON.stringify(params.techStack),
         params.rootPath,
         params.githubRepo,
@@ -1725,6 +1904,7 @@ export class VyntrixStore {
       slug: String(r.slug),
       description: String(r.description),
       category: String(r.category),
+      language: String(r.language ?? 'nodejs'),
       techStack: parseJson<string[]>(String(r.tech_stack_json), []),
       rootPath: String(r.root_path),
       buildStatus: String(r.build_status) as GeneratedApplicationDTO['buildStatus'],
@@ -2450,6 +2630,32 @@ export class VyntrixStore {
         "SELECT COUNT(*) as val FROM bug_reports WHERE workspace_id = ? AND status = 'resolved'",
         workspaceId,
       ),
+      discoveredProblems: scalar(
+        'SELECT COUNT(*) as val FROM discovered_problems WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      verifiedOpportunities: scalar(
+        "SELECT COUNT(*) as val FROM discovered_problems WHERE workspace_id = ? AND classification IN ('confirmed_problem', 'reported_problem', 'emerging_opportunity') AND decision != 'reject'",
+        workspaceId,
+      ),
+      openPullRequests: scalar(
+        "SELECT COUNT(*) as val FROM pull_request_records WHERE workspace_id = ? AND state = 'open'",
+        workspaceId,
+      ),
+      deadLetterJobs: scalar(
+        "SELECT COUNT(*) as val FROM job_queue WHERE workspace_id = ? AND status IN ('failed', 'dead_letter')",
+        workspaceId,
+      ),
+      languageDistribution: (
+        this.db
+          .prepare(
+            'SELECT language, COUNT(*) as count FROM generated_applications WHERE workspace_id = ? GROUP BY language',
+          )
+          .all(workspaceId) as Array<{ language: string; count: number }>
+      ).reduce<Record<string, number>>((acc, row) => {
+        acc[String(row.language || 'nodejs')] = Number(row.count);
+        return acc;
+      }, {}),
       totalTokens:
         scalar(
           `SELECT SUM(cs.tokens_in + cs.tokens_out) as val FROM cognitive_steps cs
@@ -3031,5 +3237,498 @@ export class VyntrixStore {
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
     };
+  }
+
+  retryJob(id: string): JobQueueItemDTO | null {
+    const cur = this.getJob(id);
+    if (!cur) return null;
+    return this.updateJobStatus(id, {
+      status: 'queued',
+      lockedBy: null,
+      nextRunAt: nowIso(),
+    });
+  }
+
+  // ── Global Autonomous Problem Discovery & Research Sources ──────────────────
+  ensureResearchSources(workspaceId: string): void {
+    const existing = this.listResearchSources(workspaceId);
+    const names = new Set(existing.map((s) => s.name));
+    const defaults: Array<{
+      name: string;
+      sourceType: ResearchSourceDTO['sourceType'];
+      endpointUrl: string;
+    }> = [
+      {
+        name: 'GitHub Trending DevTools',
+        sourceType: 'github_api',
+        endpointUrl:
+          'https://api.github.com/search/repositories?q=stars:>120+topic:developer-tools&sort=updated&per_page=8',
+      },
+      {
+        name: 'GitHub Open Engineering Issues',
+        sourceType: 'github_issues',
+        endpointUrl:
+          'https://api.github.com/search/issues?q=is:issue+is:open+label:bug+stars:>200&sort=created&per_page=8',
+      },
+      {
+        name: 'Hacker News Ask HN Problems',
+        sourceType: 'hn_algolia',
+        endpointUrl:
+          'https://hn.algolia.com/api/v1/search_by_date?tags=ask_hn&hitsPerPage=10',
+      },
+      {
+        name: 'ArXiv Software & AI Research',
+        sourceType: 'arxiv_atom',
+        endpointUrl:
+          'https://export.arxiv.org/api/query?search_query=cat:cs.SE+OR+cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=8',
+      },
+      {
+        name: 'Dev.to Technical Discussions',
+        sourceType: 'devto_api',
+        endpointUrl: 'https://dev.to/api/articles?top=7&per_page=8',
+      },
+    ];
+    const ts = nowIso();
+    for (const d of defaults) {
+      if (!names.has(d.name)) {
+        this.db
+          .prepare(
+            `INSERT INTO research_sources
+             (id, workspace_id, name, source_type, endpoint_url, enabled, scan_status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 1, 'never', ?, ?)`,
+          )
+          .run(newId('src'), workspaceId, d.name, d.sourceType, d.endpointUrl, ts, ts);
+      }
+    }
+  }
+
+  listResearchSources(workspaceId: string): ResearchSourceDTO[] {
+    const rows = this.db
+      .prepare('SELECT * FROM research_sources WHERE workspace_id = ? ORDER BY name ASC')
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      name: String(r.name),
+      sourceType: String(r.source_type) as ResearchSourceDTO['sourceType'],
+      endpointUrl: String(r.endpoint_url),
+      enabled: Boolean(r.enabled),
+      lastScannedAt: r.last_scanned_at ? String(r.last_scanned_at) : null,
+      scanStatus: String(r.scan_status) as ResearchSourceDTO['scanStatus'],
+      lastError: r.last_error ? String(r.last_error) : null,
+      itemsDiscovered: Number(r.items_discovered ?? 0),
+      consecutiveFailures: Number(r.consecutive_failures ?? 0),
+      retryAfter: r.retry_after ? String(r.retry_after) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  updateResearchSourceScan(
+    id: string,
+    patch: {
+      scanStatus: ResearchSourceDTO['scanStatus'];
+      lastScannedAt: string;
+      lastError?: string | null;
+      itemsDiscoveredDelta?: number;
+      consecutiveFailures?: number;
+      retryAfter?: string | null;
+    },
+  ): void {
+    const cur = this.db
+      .prepare('SELECT items_discovered FROM research_sources WHERE id = ?')
+      .get(id) as { items_discovered?: number } | undefined;
+    if (!cur) return;
+    this.db
+      .prepare(
+        `UPDATE research_sources
+         SET scan_status = ?, last_scanned_at = ?, last_error = ?,
+             items_discovered = ?, consecutive_failures = ?, retry_after = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.scanStatus,
+        patch.lastScannedAt,
+        patch.lastError ?? null,
+        Number(cur.items_discovered ?? 0) + (patch.itemsDiscoveredDelta ?? 0),
+        patch.consecutiveFailures ?? 0,
+        patch.retryAfter ?? null,
+        nowIso(),
+        id,
+      );
+  }
+
+  createDiscoveredProblem(params: {
+    workspaceId: string;
+    sourceId: string | null;
+    sourceName: string;
+    sourceUrl: string;
+    domain: string;
+    title: string;
+    description: string;
+    evidenceSummary: string;
+    classification: ProblemClassification;
+    affectedUsers: string;
+    targetAudience: string;
+    existingSolutions: string;
+    limitations: string;
+    requiredTechnologies: string[];
+    feasibilityScore: number;
+    impactScore: number;
+    complexityScore: number;
+    securityRiskScore: number;
+    overallScore: number;
+    decision: SolutionDecisionType;
+    recommendedLanguage: DiscoveredProblemDTO['recommendedLanguage'];
+    decisionRationale: string;
+    status: DiscoveredProblemDTO['status'];
+  }): DiscoveredProblemDTO {
+    const id = newId('prob');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO discovered_problems
+         (id, workspace_id, source_id, source_name, source_url, domain, title, description, evidence_summary,
+          classification, affected_users, target_audience, existing_solutions, limitations, required_technologies_json,
+          feasibility_score, impact_score, complexity_score, security_risk_score, overall_score,
+          decision, recommended_language, decision_rationale, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.sourceId,
+        params.sourceName,
+        params.sourceUrl,
+        params.domain,
+        params.title,
+        params.description,
+        params.evidenceSummary,
+        params.classification,
+        params.affectedUsers,
+        params.targetAudience,
+        params.existingSolutions,
+        params.limitations,
+        JSON.stringify(params.requiredTechnologies),
+        params.feasibilityScore,
+        params.impactScore,
+        params.complexityScore,
+        params.securityRiskScore,
+        params.overallScore,
+        params.decision,
+        params.recommendedLanguage,
+        params.decisionRationale,
+        params.status,
+        ts,
+        ts,
+      );
+    return this.getDiscoveredProblem(id)!;
+  }
+
+  getDiscoveredProblem(id: string): DiscoveredProblemDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM discovered_problems WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapProblemRow(r) : null;
+  }
+
+  listDiscoveredProblems(workspaceId: string): DiscoveredProblemDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM discovered_problems WHERE workspace_id = ? ORDER BY overall_score DESC, created_at DESC LIMIT 80',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapProblemRow(r));
+  }
+
+  updateDiscoveredProblem(
+    id: string,
+    patch: Partial<{
+      status: DiscoveredProblemDTO['status'];
+      linkedAppId: string | null;
+      linkedIssueUrl: string | null;
+      classification: ProblemClassification;
+      decision: SolutionDecisionType;
+    }>,
+  ): DiscoveredProblemDTO | null {
+    const cur = this.getDiscoveredProblem(id);
+    if (!cur) return null;
+    this.db
+      .prepare(
+        `UPDATE discovered_problems
+         SET status = ?, linked_app_id = ?, linked_issue_url = ?, classification = ?, decision = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? cur.status,
+        patch.linkedAppId !== undefined ? patch.linkedAppId : cur.linkedAppId,
+        patch.linkedIssueUrl !== undefined
+          ? patch.linkedIssueUrl
+          : cur.linkedIssueUrl,
+        patch.classification ?? cur.classification,
+        patch.decision ?? cur.decision,
+        nowIso(),
+        id,
+      );
+    return this.getDiscoveredProblem(id);
+  }
+
+  private mapProblemRow(r: Record<string, unknown>): DiscoveredProblemDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      sourceId: r.source_id ? String(r.source_id) : null,
+      sourceName: String(r.source_name),
+      sourceUrl: String(r.source_url),
+      domain: String(r.domain),
+      title: String(r.title),
+      description: String(r.description),
+      evidenceSummary: String(r.evidence_summary ?? ''),
+      classification: String(r.classification) as ProblemClassification,
+      affectedUsers: String(r.affected_users ?? ''),
+      targetAudience: String(r.target_audience ?? ''),
+      existingSolutions: String(r.existing_solutions ?? ''),
+      limitations: String(r.limitations ?? ''),
+      requiredTechnologies: parseJson<string[]>(
+        String(r.required_technologies_json),
+        [],
+      ),
+      feasibilityScore: Number(r.feasibility_score ?? 0),
+      impactScore: Number(r.impact_score ?? 0),
+      complexityScore: Number(r.complexity_score ?? 0),
+      securityRiskScore: Number(r.security_risk_score ?? 0),
+      overallScore: Number(r.overall_score ?? 0),
+      decision: String(r.decision) as SolutionDecisionType,
+      recommendedLanguage: String(
+        r.recommended_language || 'nodejs',
+      ) as DiscoveredProblemDTO['recommendedLanguage'],
+      decisionRationale: String(r.decision_rationale ?? ''),
+      status: String(r.status) as DiscoveredProblemDTO['status'],
+      linkedAppId: r.linked_app_id ? String(r.linked_app_id) : null,
+      linkedIssueUrl: r.linked_issue_url ? String(r.linked_issue_url) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── Pull Requests & Deployment Targets ──────────────────────────────────────
+  upsertPullRequestRecord(params: {
+    workspaceId: string;
+    repoFullName: string;
+    prNumber: number;
+    branchName: string;
+    headSha: string;
+    title: string;
+    htmlUrl: string;
+    state: PullRequestRecordDTO['state'];
+    checksPassed: boolean;
+    merged: boolean;
+    mergeCommitSha?: string | null;
+    issueNumber?: number | null;
+  }): PullRequestRecordDTO {
+    const existing = this.db
+      .prepare(
+        'SELECT id, created_at FROM pull_request_records WHERE repo_full_name = ? AND pr_number = ?',
+      )
+      .get(params.repoFullName, params.prNumber) as
+      | { id: string; created_at: string }
+      | undefined;
+    const ts = nowIso();
+    const id = existing?.id || newId('pr');
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE pull_request_records
+           SET branch_name = ?, head_sha = ?, title = ?, html_url = ?, state = ?,
+               checks_passed = ?, merged = ?, merge_commit_sha = ?, issue_number = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          params.branchName,
+          params.headSha,
+          params.title,
+          params.htmlUrl,
+          params.state,
+          params.checksPassed ? 1 : 0,
+          params.merged ? 1 : 0,
+          params.mergeCommitSha ?? null,
+          params.issueNumber ?? null,
+          ts,
+          id,
+        );
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO pull_request_records
+           (id, workspace_id, repo_full_name, pr_number, branch_name, head_sha, title, html_url, state, checks_passed, merged, merge_commit_sha, issue_number, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          params.workspaceId,
+          params.repoFullName,
+          params.prNumber,
+          params.branchName,
+          params.headSha,
+          params.title,
+          params.htmlUrl,
+          params.state,
+          params.checksPassed ? 1 : 0,
+          params.merged ? 1 : 0,
+          params.mergeCommitSha ?? null,
+          params.issueNumber ?? null,
+          ts,
+          ts,
+        );
+    }
+    const row = this.db
+      .prepare('SELECT * FROM pull_request_records WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      repoFullName: String(row.repo_full_name),
+      prNumber: Number(row.pr_number),
+      branchName: String(row.branch_name),
+      headSha: String(row.head_sha),
+      title: String(row.title),
+      htmlUrl: String(row.html_url),
+      state: String(row.state) as PullRequestRecordDTO['state'],
+      checksPassed: Boolean(row.checks_passed),
+      merged: Boolean(row.merged),
+      mergeCommitSha: row.merge_commit_sha ? String(row.merge_commit_sha) : null,
+      issueNumber: row.issue_number !== null ? Number(row.issue_number) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  listPullRequestRecords(workspaceId: string): PullRequestRecordDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM pull_request_records WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 50',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      repoFullName: String(row.repo_full_name),
+      prNumber: Number(row.pr_number),
+      branchName: String(row.branch_name),
+      headSha: String(row.head_sha),
+      title: String(row.title),
+      htmlUrl: String(row.html_url),
+      state: String(row.state) as PullRequestRecordDTO['state'],
+      checksPassed: Boolean(row.checks_passed),
+      merged: Boolean(row.merged),
+      mergeCommitSha: row.merge_commit_sha ? String(row.merge_commit_sha) : null,
+      issueNumber: row.issue_number !== null ? Number(row.issue_number) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    }));
+  }
+
+  upsertDeploymentTarget(params: {
+    workspaceId: string;
+    applicationId: string;
+    provider: DeploymentTargetDTO['provider'];
+    status: DeploymentTargetDTO['status'];
+    liveUrl?: string | null;
+    healthHttpStatus?: number | null;
+    healthLatencyMs?: number | null;
+    note?: string;
+    lastCheckedAt?: string | null;
+  }): DeploymentTargetDTO {
+    const existing = this.db
+      .prepare(
+        'SELECT id, created_at FROM deployment_targets WHERE application_id = ? AND provider = ?',
+      )
+      .get(params.applicationId, params.provider) as
+      | { id: string; created_at: string }
+      | undefined;
+    const ts = nowIso();
+    const id = existing?.id || newId('dep');
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE deployment_targets
+           SET status = ?, live_url = ?, health_http_status = ?, health_latency_ms = ?, note = ?, last_checked_at = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          params.status,
+          params.liveUrl ?? null,
+          params.healthHttpStatus ?? null,
+          params.healthLatencyMs ?? null,
+          params.note ?? '',
+          params.lastCheckedAt ?? ts,
+          ts,
+          id,
+        );
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO deployment_targets
+           (id, workspace_id, application_id, provider, status, live_url, health_http_status, health_latency_ms, note, last_checked_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          params.workspaceId,
+          params.applicationId,
+          params.provider,
+          params.status,
+          params.liveUrl ?? null,
+          params.healthHttpStatus ?? null,
+          params.healthLatencyMs ?? null,
+          params.note ?? '',
+          params.lastCheckedAt ?? ts,
+          ts,
+          ts,
+        );
+    }
+    const row = this.db
+      .prepare('SELECT * FROM deployment_targets WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      applicationId: String(row.application_id),
+      provider: String(row.provider) as DeploymentTargetDTO['provider'],
+      status: String(row.status) as DeploymentTargetDTO['status'],
+      liveUrl: row.live_url ? String(row.live_url) : null,
+      healthHttpStatus:
+        row.health_http_status !== null ? Number(row.health_http_status) : null,
+      healthLatencyMs:
+        row.health_latency_ms !== null ? Number(row.health_latency_ms) : null,
+      note: String(row.note ?? ''),
+      lastCheckedAt: row.last_checked_at ? String(row.last_checked_at) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  listDeploymentTargets(workspaceId: string): DeploymentTargetDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM deployment_targets WHERE workspace_id = ? ORDER BY updated_at DESC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      applicationId: String(row.application_id),
+      provider: String(row.provider) as DeploymentTargetDTO['provider'],
+      status: String(row.status) as DeploymentTargetDTO['status'],
+      liveUrl: row.live_url ? String(row.live_url) : null,
+      healthHttpStatus:
+        row.health_http_status !== null ? Number(row.health_http_status) : null,
+      healthLatencyMs:
+        row.health_latency_ms !== null ? Number(row.health_latency_ms) : null,
+      note: String(row.note ?? ''),
+      lastCheckedAt: row.last_checked_at ? String(row.last_checked_at) : null,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    }));
   }
 }

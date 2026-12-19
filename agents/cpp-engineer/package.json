@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/cpp-engineer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audits modern C++ (C++17/20) codebases for RAII hygiene, include guards, and g++ compilation verification.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

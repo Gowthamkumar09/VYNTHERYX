@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/debugging-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Parses error stack traces across V8/Python/Java, executes static syntax checks, and isolates root causes.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "slug": "generative-ai-engineer",
+  "name": "Generative AI Engineer",
+  "role": "Generative AI Engineer",
+  "version": "1.0.0",
+  "description": "Audits LLM prompt templates, validates structured JSON schemas, estimates token usage, and enforces injection isolation.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Estimates input/output token counts and model routing tier suitability",
+    "Checks structured output JSON schemas and prompt delimiter safety"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "JSON Schema",
+    "Gemini/OpenAI Routing",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "memory_search"
+  ],
+  "temperature": 0.25,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

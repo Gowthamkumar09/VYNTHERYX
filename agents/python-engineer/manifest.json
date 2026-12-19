@@ -1,0 +1,27 @@
+{
+  "slug": "python-engineer",
+  "name": "Python Engineer",
+  "role": "Python Engineer",
+  "version": "1.0.0",
+  "description": "Audits Python modules for unsafe eval/pickle usage, syntax compilation via py_compile, and unittest verification.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Detects eval/exec and unverified pickle deserialization patterns",
+    "Runs python -m py_compile and unittest suites on target projects"
+  ],
+  "technologies": [
+    "Python 3.11",
+    "unittest",
+    "py_compile",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "memory_search"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

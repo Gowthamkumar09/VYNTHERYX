@@ -1,0 +1,28 @@
+{
+  "slug": "quality-monitoring-agent",
+  "name": "Quality and Monitoring Agent",
+  "role": "Quality & Monitoring Engineer",
+  "version": "1.0.0",
+  "description": "Consolidates secret-leak quality gates, SLA telemetry checks, and monolithic file threshold checks.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Scans source repositories for accidental credential leaks and file bloat",
+    "Evaluates latency telemetry & test evidence completeness"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "Security Regex",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "json_transform",
+    "calculator_eval"
+  ],
+  "temperature": 0.15,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

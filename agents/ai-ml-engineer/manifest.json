@@ -1,0 +1,27 @@
+{
+  "slug": "ai-ml-engineer",
+  "name": "AI/ML Engineer",
+  "role": "AI/ML Engineer",
+  "version": "1.0.0",
+  "description": "Computes deterministic statistical dataset telemetry, detects train/test leakage risks, and validates ML experiment configs.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Detects pre-split normalization data leakage in experiment configs",
+    "Computes mean, variance, min/max, and outlier z-scores deterministically"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "Python ML Specs",
+    "Statistics",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "json_transform"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

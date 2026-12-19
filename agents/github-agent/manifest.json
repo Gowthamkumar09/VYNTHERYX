@@ -1,0 +1,26 @@
+{
+  "slug": "github-agent",
+  "name": "GitHub Engineer Agent",
+  "role": "GitHub Engineer Agent",
+  "version": "1.0.0",
+  "description": "Enforces conventional commits, branch naming hygiene, PR verification, and safe zero-force-push Git automation.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Validates conventional commit format with issue references (#12)",
+    "Inspects local git branch & working tree status safely"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "Git CLI",
+    "ESM",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/javascript-engineer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audits Node.js 24 ESM modules, package manifests, TypeScript strictness, and executes syntax checks.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

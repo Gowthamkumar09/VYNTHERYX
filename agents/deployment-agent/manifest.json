@@ -1,0 +1,28 @@
+{
+  "slug": "deployment-agent",
+  "name": "Deployment Engineer Agent",
+  "role": "Deployment Engineer Agent",
+  "version": "1.0.0",
+  "description": "Audits Dockerfile readiness, Vercel/Netlify/Render configs, and executes real HTTP /health endpoint probes.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Audits Dockerfile for FROM, EXPOSE, HEALTHCHECK, and port contracts",
+    "Performs HTTP /health readiness probes and measures exact latency"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "Docker",
+    "Render/Vercel/Netlify",
+    "HTTP Fetch",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "memory_search"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

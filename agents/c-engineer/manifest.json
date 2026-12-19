@@ -1,0 +1,27 @@
+{
+  "slug": "c-engineer",
+  "name": "C Engineer",
+  "role": "C/C++ Engineer",
+  "version": "1.0.0",
+  "description": "Audits C source code for unsafe standard library calls (gets, strcpy, sprintf) and runs gcc syntax/compilation verification.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Detects unsafe C buffer functions and missing header guards",
+    "Invokes gcc -fsyntax-only or binary build compilation when compiler is available"
+  ],
+  "technologies": [
+    "C11",
+    "GCC",
+    "Node.js 24",
+    "node:test"
+  ],
+  "enabledTools": [
+    "calculator_eval",
+    "json_transform"
+  ],
+  "temperature": 0.15,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/c-engineer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audits C source code for unsafe standard library calls (gets, strcpy, sprintf) and runs gcc syntax/compilation verification.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

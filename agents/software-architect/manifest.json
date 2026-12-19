@@ -1,0 +1,29 @@
+{
+  "slug": "software-architect",
+  "name": "Software Architect Agent",
+  "role": "Software Architect Agent",
+  "version": "1.0.0",
+  "description": "Analyzes repository module graphs, enforces clean layer boundaries, and detects circular dependencies.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Software-Architect",
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Scans ES module & TypeScript imports across directories to detect cycles",
+    "Evaluates modularity and layer isolation"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "ESM",
+    "node:fs",
+    "node:path",
+    "node:test"
+  ],
+  "enabledTools": [
+    "memory_search",
+    "memory_store",
+    "json_transform"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

@@ -1,7 +1,9 @@
 import type {
   AppCategory,
+  DeploymentTargetDTO,
   GeneratedApplicationDTO,
   ProviderDTO,
+  SupportedLanguage,
 } from '@vyntrix/shared';
 import {
   AppWindow,
@@ -74,8 +76,19 @@ export function AppFactoryLibraryPage({
   const [prompt, setPrompt] = useState('');
   const [appName, setAppName] = useState('');
   const [category, setCategory] = useState<AppCategory>('SaaS Platform');
+  const [language, setLanguage] = useState<SupportedLanguage>('auto');
   const [autoStartPreview, setAutoStartPreview] = useState(true);
   const [generating, setGenerating] = useState(false);
+
+  const [deployOverview, setDeployOverview] = useState<{
+    providers: Array<{
+      provider: DeploymentTargetDTO['provider'];
+      configured: boolean;
+      requiredConfig: string;
+      note: string;
+    }>;
+    targets: DeploymentTargetDTO[];
+  } | null>(null);
 
   const [actionBanner, setActionBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -88,8 +101,16 @@ export function AppFactoryLibraryPage({
   }, [prefillPrompt]);
 
   const loadApps = async (selectId?: string) => {
-    const res = await api.listApplications(workspaceId);
+    const [res, dep] = await Promise.all([
+      api.listApplications(workspaceId),
+      mode === 'deployment'
+        ? api.getDeploymentOverview(workspaceId).catch(() => null)
+        : Promise.resolve(null),
+    ]);
     setApps(res.applications);
+    if (dep) {
+      setDeployOverview({ providers: dep.providers, targets: dep.targets });
+    }
     const target =
       (selectId && res.applications.find((a) => a.id === selectId)) ||
       (selectedApp && res.applications.find((a) => a.id === selectedApp.id)) ||
@@ -140,6 +161,7 @@ export function AppFactoryLibraryPage({
         prompt: prompt.trim(),
         appName: appName.trim() || undefined,
         category,
+        language,
         autoStartPreview,
         thinkspaceLabId: prefillLabId,
       });
@@ -282,13 +304,68 @@ export function AppFactoryLibraryPage({
         </div>
       )}
 
-      {/* Factory Form (always visible in create mode, collapsible or top card) */}
+      {/* Multi-Provider Deployment Adapters (deployment mode) */}
+      {mode === 'deployment' && deployOverview && (
+        <div className="rounded-2xl border border-slate-800 bg-[#0C1018] p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-semibold text-white">
+              Cloud & Isolated Deployment Adapters
+            </h2>
+            <span className="text-[11px] font-mono text-slate-400">
+              Never fabricates URLs — requires configured webhooks or live /health probe
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+            {deployOverview.providers.map((p) => (
+              <div
+                key={p.provider}
+                className="rounded-xl bg-[#07090F] border border-slate-800 p-3 space-y-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-semibold text-white">
+                    {p.provider}
+                  </span>
+                  <StatusBadge
+                    status={p.configured ? 'ready' : 'cancelled'}
+                    size="xs"
+                  />
+                </div>
+                <div className="text-[10px] text-slate-400">{p.note}</div>
+                {!p.configured && (
+                  <div className="text-[10px] font-mono text-amber-300">
+                    Needs: {p.requiredConfig}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Factory Form (always visible in create mode) */}
       {mode === 'create' && (
         <form
           onSubmit={handleGenerate}
           className="rounded-2xl border border-cyan-500/30 bg-[#0C1018] p-5 space-y-4"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">
+                Target Language
+              </label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
+                className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white"
+              >
+                <option value="auto">Auto-Select (Cognitive Engine)</option>
+                <option value="nodejs">Node.js 24 + SQLite + Web UI</option>
+                <option value="python">Python 3.11 + unittest</option>
+                <option value="c">C11 + GCC</option>
+                <option value="cpp">C++17 + G++</option>
+                <option value="java">Java 24 + JDK</option>
+              </select>
+            </div>
             <div>
               <label className="text-xs text-slate-400 block mb-1">
                 Application Category
@@ -397,7 +474,7 @@ export function AppFactoryLibraryPage({
                       {app.name}
                     </div>
                     <div className="font-mono text-[10px] text-slate-400">
-                      applications/{app.slug} · {app.category}
+                      applications/{app.slug} · <span className="text-cyan-300">{app.language || 'nodejs'}</span> · {app.category}
                     </div>
                   </div>
                   <button

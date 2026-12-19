@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Cpu,
   FileText,
+  Globe,
   Rocket,
   Sparkles,
   Wrench,
@@ -81,7 +82,7 @@ export function CommandCenterPage({
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0C1018] border border-slate-800 text-xs">
             <Wrench className="w-3.5 h-3.5 text-cyan-400" />
             <span className="font-mono text-slate-200">
-              {health?.toolsCount ?? 6} Tools · {m?.agents ?? 12} Agents
+              {health?.toolsCount ?? 6} Tools · {m?.agents ?? 25} Agents
             </span>
           </div>
         </div>
@@ -92,7 +93,7 @@ export function CommandCenterPage({
       )}
 
       {/* Primary Engineering Telemetry Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         {[
           {
             label: 'Total Applications',
@@ -116,11 +117,18 @@ export function CommandCenterPage({
             accent: 'text-amber-400',
           },
           {
+            label: 'Discovered Problems',
+            value: m?.discoveredProblems ?? 0,
+            sub: `${m?.verifiedOpportunities ?? 0} verified opportunities`,
+            icon: Globe,
+            accent: 'text-emerald-400',
+          },
+          {
             label: 'Deployed / Live Previews',
             value: m?.deployedApplications ?? 0,
-            sub: `${(m?.totalTokens ?? 0).toLocaleString()} total tokens`,
+            sub: `${m?.openPullRequests ?? 0} open PRs · ${(m?.totalTokens ?? 0).toLocaleString()} tokens`,
             icon: Rocket,
-            accent: 'text-emerald-400',
+            accent: 'text-cyan-400',
           },
         ].map((card) => {
           const Icon = card.icon;
@@ -176,10 +184,10 @@ export function CommandCenterPage({
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button
-              onClick={() => onNavigate('create_app')}
+              onClick={() => onNavigate('global_intel')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
             >
-              Create App Now
+              Inspect Global Intelligence
             </button>
           </div>
         </div>
@@ -187,28 +195,28 @@ export function CommandCenterPage({
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {[
             {
-              id: 'cognitive' as NavSection,
-              title: 'AI Workspace (9 Modes)',
-              desc: 'Adaptive Cognitive Engine with intent routing, tools, memory recall, and verification.',
-              badge: `${m?.cognitiveSteps ?? 0} steps`,
+              id: 'global_intel' as NavSection,
+              title: 'Global Problem Discovery',
+              desc: 'Monitors GitHub, HN, ArXiv & Dev.to continuously; scores and routes solutions automatically.',
+              badge: `${m?.discoveredProblems ?? 0} problems`,
             },
             {
-              id: 'thinkspace' as NavSection,
-              title: 'ThinkSpace Innovation Lab',
-              desc: '8 specialized brainstorming roles, feasibility scorecards & spatial synthesis.',
-              badge: `${m?.thinkspaceNodes ?? 0} nodes`,
+              id: 'ecosystem' as NavSection,
+              title: 'Unified GitHub Monorepo',
+              desc: 'Gowthamkumar09/VYNTRIX, automated issues/PRs, daily 10-commit engine & reports/daily.',
+              badge: `${m?.openPullRequests ?? 0} PRs`,
             },
             {
               id: 'workforce' as NavSection,
-              title: '12-Agent Workforce',
-              desc: 'Architect, Frontend, Backend, DB, QA, Debug, Docs, GitHub & Deploy agents.',
-              badge: `${m?.agents ?? 12} active`,
+              title: '25-Agent Unified Workforce',
+              desc: 'Specialist engineering agents modularized inside VYNTRIX/agents/ covering C, C++, Python, Java & Node.',
+              badge: `${m?.agents ?? 25} active`,
             },
             {
               id: 'growth' as NavSection,
-              title: 'Growth & Publicity Engine',
-              desc: 'GitHub SEO, 7-channel launch campaigns, SVG Content Studio & analytics.',
-              badge: 'Gowthamkumar09/vyntrix',
+              title: 'Open-Source Growth & Analytics',
+              desc: 'Live GitHub stars, forks, views/clones analytics, SEO & grounded technical releases.',
+              badge: 'Gowthamkumar09/VYNTRIX',
             },
           ].map((tile) => (
             <button

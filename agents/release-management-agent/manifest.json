@@ -1,0 +1,27 @@
+{
+  "slug": "release-management-agent",
+  "name": "Release Management Engineer",
+  "role": "Release Management Engineer",
+  "version": "1.0.0",
+  "description": "Computes deterministic SemVer releases from conventional commits, validates changelogs, and prepares verified release notes.",
+  "legacyStandaloneRepo": null,
+  "entrypoint": "src/agent.mjs",
+  "cli": "src/cli.mjs",
+  "testFile": "test/agent.test.mjs",
+  "capabilities": [
+    "Derives major/minor/patch SemVer increments strictly from commit history",
+    "Generates markdown changelog release blocks"
+  ],
+  "technologies": [
+    "Node.js 24",
+    "SemVer",
+    "ESM",
+    "node:test"
+  ],
+  "enabledTools": [
+    "json_transform",
+    "memory_search"
+  ],
+  "temperature": 0.2,
+  "monorepo": "Gowthamkumar09/VYNTRIX"
+}

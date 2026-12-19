@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/deployment-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audits Dockerfile readiness, Vercel/Netlify/Render configs, and executes real HTTP /health endpoint probes.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

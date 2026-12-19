@@ -1,0 +1,11 @@
+{
+  "name": "@vyntrix/dependency-management-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audits package.json & requirements manifests for unpinned wildcard ranges, duplicate dependencies, and lockfile coverage.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "test": "node --test test/agent.test.mjs"
+  }
+}

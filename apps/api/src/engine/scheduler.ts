@@ -7,6 +7,7 @@ import type { VyntrixStore } from '../db/repositories.js';
 import type { AutonomousAppFactory } from './app-factory.js';
 import type { BugIntelligenceEngine } from './bug-repair.js';
 import type { DailyEngineeringEngine } from './daily-engineering.js';
+import type { GlobalIntelligenceEngine } from './global-intelligence.js';
 
 interface DailyIdeaProposal {
   appName: string;
@@ -74,7 +75,9 @@ export class DailyAutonomousScheduler {
   private workerBusy = false;
   private readonly workerId = `wrk_${process.pid}`;
   private readonly runningLocks = new Set<string>();
+  private readonly lastDiscoveryRunMs = new Map<string, number>();
   private dailyEngine: DailyEngineeringEngine | null = null;
+  private globalIntel: GlobalIntelligenceEngine | null = null;
 
   constructor(
     private readonly store: VyntrixStore,
@@ -86,6 +89,10 @@ export class DailyAutonomousScheduler {
 
   attachDailyEngineering(engine: DailyEngineeringEngine): void {
     this.dailyEngine = engine;
+  }
+
+  attachGlobalIntelligence(engine: GlobalIntelligenceEngine): void {
+    this.globalIntel = engine;
   }
 
   start(): void {
@@ -124,6 +131,36 @@ export class DailyAutonomousScheduler {
           void this.processNextQueuedJob();
         }
       }
+
+      // Autonomous Global Problem Discovery schedule (every 4 hours, independent of browser tabs)
+      if (this.globalIntel && this.gateway.hasConfiguredProvider()) {
+        const lastMs = this.lastDiscoveryRunMs.get(ws.id) ?? 0;
+        const fourHoursMs = 4 * 60 * 60 * 1000;
+        const hasRecentQueued = this.store
+          .listJobs(ws.id)
+          .some(
+            (j) =>
+              j.jobType === 'global_problem_discovery' &&
+              (j.status === 'queued' || j.status === 'running'),
+          );
+        if (!hasRecentQueued && Date.now() - lastMs >= fourHoursMs) {
+          const sources = this.store.listResearchSources(ws.id);
+          const scannedRecently = sources.some(
+            (s) =>
+              s.lastScannedAt &&
+              Date.now() - new Date(s.lastScannedAt).getTime() < fourHoursMs,
+          );
+          if (!scannedRecently && sources.length > 0) {
+            this.lastDiscoveryRunMs.set(ws.id, Date.now());
+            this.store.enqueueJob({
+              workspaceId: ws.id,
+              jobType: 'global_problem_discovery',
+              payload: { forceScan: false, executeTop: false },
+            });
+            void this.processNextQueuedJob();
+          }
+        }
+      }
     }
   }
 
@@ -143,25 +180,40 @@ export class DailyAutonomousScheduler {
         this.dailyEngine
       ) {
         await this.dailyEngine.runDailyWorkflow(job.workspaceId, 'cron_ist');
+      } else if (
+        job.jobType === 'global_problem_discovery' &&
+        this.globalIntel
+      ) {
+        await this.globalIntel.discoverAndEvaluate(job.workspaceId, {
+          forceScan: Boolean(job.payload.forceScan),
+          executeTop: Boolean(job.payload.executeTop),
+        });
       }
       this.store.updateJobStatus(job.id, { status: 'completed', lockedBy: null });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (job.attempts < job.maxAttempts) {
         const retryAt = new Date(
-          Date.now() + job.attempts * 60_000,
+          Date.now() + Math.pow(2, job.attempts) * 60_000,
         ).toISOString();
         this.store.updateJobStatus(job.id, {
           status: 'queued',
-          nextRunAt: retryAt,
           lockedBy: null,
+          nextRunAt: retryAt,
           error: msg,
         });
       } else {
         this.store.updateJobStatus(job.id, {
-          status: 'failed',
+          status: 'dead_letter',
           lockedBy: null,
-          error: msg,
+          error: `Exhausted ${job.maxAttempts} attempts: ${msg}`,
+        });
+        this.store.appendExecutionEvent({
+          workspaceId: job.workspaceId,
+          sourceType: 'scheduler',
+          sourceId: job.id,
+          eventType: 'scheduler.job.dead_letter',
+          payload: { jobType: job.jobType, attempts: job.attempts, error: msg },
         });
       }
     } finally {
@@ -215,7 +267,23 @@ export class DailyAutonomousScheduler {
     });
 
     try {
-      // Run the 10-meaningful-commit daily engineering workflow if attached
+      // 1. Run Global Autonomous Problem Discovery & Solution Decision Engine first
+      let globalSummary = '';
+      let globalBuiltAppId: string | null = null;
+      if (this.globalIntel) {
+        try {
+          const gi = await this.globalIntel.discoverAndEvaluate(workspaceId, {
+            forceScan: triggerType === 'manual',
+            executeTop: true,
+          });
+          globalBuiltAppId = gi.executedAppId;
+          globalSummary = `Global Discovery: ${gi.sourcesScanned} source(s) scanned, ${gi.discovered.length} problem(s) evaluated. `;
+        } catch (giErr) {
+          globalSummary = `Global Discovery partial note: ${giErr instanceof Error ? giErr.message : String(giErr)}. `;
+        }
+      }
+
+      // 2. Run the 10-meaningful-commit daily engineering workflow if attached
       let dailyEngSummary = '';
       if (this.dailyEngine) {
         const engReport = await this.dailyEngine.runDailyWorkflow(
@@ -226,60 +294,66 @@ export class DailyAutonomousScheduler {
         dailyEngSummary = `Engineering: ${engReport.commitsVerified}/${engReport.targetCommits} verified commits across ${engReport.reposInspected} repo(s). `;
       }
 
-      const existingApps = this.store.listApplications(workspaceId);
-      const existingNames = existingApps.map((a) => a.name).join(', ');
-
-      const ideaRes = await this.gateway.generateJson<DailyIdeaProposal>({
-        temperature: 0.6,
-        systemInstruction:
-          'You are VYNTRIX Idea Intelligence Agent running the daily 06:00 AM IST autonomous mission. Propose one practical, unique, useful software application not duplicating existing applications.',
-        messages: [
-          {
-            role: 'user',
-            content: `Existing applications in portfolio: [${existingNames || 'none'}].\nGenerate one new high-utility web application idea.`,
-          },
-        ],
-        jsonSchema: {
-          type: 'object',
-          properties: {
-            appName: { type: 'string' },
-            category: {
-              type: 'string',
-              enum: [
-                'AI Application',
-                'SaaS Platform',
-                'Business Application',
-                'Productivity Tool',
-                'Developer Tool',
-                'Education Platform',
-                'E-Commerce',
-                'Finance Application',
-                'Automation Platform',
-                'Data Analytics',
-                'AI/ML Application',
-              ],
+      // 3. Fallback synthesis via Idea Intelligence only if Global Discovery did not already build today
+      let app = globalBuiltAppId ? this.store.getApplication(globalBuiltAppId) : null;
+      let ideaRationale = 'Selected autonomously by Global Problem Discovery & Opportunity Scoring Engine.';
+      let uniquenessNotes = 'Deduplicated via Jaccard/URL checks across public feeds.';
+      if (!app) {
+        const existingApps = this.store.listApplications(workspaceId);
+        const existingNames = existingApps.map((a) => a.name).join(', ');
+        const ideaRes = await this.gateway.generateJson<DailyIdeaProposal>({
+          temperature: 0.6,
+          systemInstruction:
+            'You are VYNTRIX Idea Intelligence Agent running the daily 06:00 AM IST autonomous mission. Propose one practical, unique, useful software application not duplicating existing applications.',
+          messages: [
+            {
+              role: 'user',
+              content: `Existing applications in portfolio: [${existingNames || 'none'}].\nGenerate one new high-utility web application idea.`,
             },
-            prompt: { type: 'string' },
-            utilityRationale: { type: 'string' },
-            uniquenessNotes: { type: 'string' },
-          },
-          required: [
-            'appName',
-            'category',
-            'prompt',
-            'utilityRationale',
-            'uniquenessNotes',
           ],
-        },
-      });
-
-      const app = await this.factory.generateApplication({
-        workspaceId,
-        appName: ideaRes.data.appName,
-        category: ideaRes.data.category,
-        prompt: ideaRes.data.prompt,
-        autoStartPreview: false,
-      });
+          jsonSchema: {
+            type: 'object',
+            properties: {
+              appName: { type: 'string' },
+              category: {
+                type: 'string',
+                enum: [
+                  'AI Application',
+                  'SaaS Platform',
+                  'Business Application',
+                  'Productivity Tool',
+                  'Developer Tool',
+                  'Education Platform',
+                  'E-Commerce',
+                  'Finance Application',
+                  'Automation Platform',
+                  'Data Analytics',
+                  'AI/ML Application',
+                ],
+              },
+              prompt: { type: 'string' },
+              utilityRationale: { type: 'string' },
+              uniquenessNotes: { type: 'string' },
+            },
+            required: [
+              'appName',
+              'category',
+              'prompt',
+              'utilityRationale',
+              'uniquenessNotes',
+            ],
+          },
+        });
+        ideaRationale = ideaRes.data.utilityRationale;
+        uniquenessNotes = ideaRes.data.uniquenessNotes;
+        app = await this.factory.generateApplication({
+          workspaceId,
+          appName: ideaRes.data.appName,
+          category: ideaRes.data.category,
+          prompt: ideaRes.data.prompt,
+          autoStartPreview: false,
+        });
+      }
 
       const scan = await this.bugEngine.scanApplication(app.id);
       const settings = this.store.getWorkspaceSettings(workspaceId);
@@ -297,22 +371,22 @@ export class DailyAutonomousScheduler {
         `# VYNTRIX Daily Autonomous Engineering Report (${ist.dateIst})`,
         '',
         `- **Trigger:** \`${triggerType}\``,
-        `- **Generated Application:** **${refreshedApp.name}** (\`${refreshedApp.slug}\`)`,
+        `- **Generated Application:** **${refreshedApp.name}** (\`${refreshedApp.slug}\`, \`${refreshedApp.language}\`)`,
         `- **Build Status:** ${refreshedApp.buildStatus} · **Test Status:** ${refreshedApp.testStatus}`,
+        globalSummary ? `- **${globalSummary}**` : '',
         dailyEngSummary ? `- **${dailyEngSummary}**` : '',
         '',
-        '## Idea Evaluation',
-        `- **Utility Rationale:** ${ideaRes.data.utilityRationale}`,
-        `- **Uniqueness Analysis:** ${ideaRes.data.uniquenessNotes}`,
+        '## Idea & Opportunity Evaluation',
+        `- **Selection Rationale:** ${ideaRationale}`,
+        `- **Uniqueness & Deduplication:** ${uniquenessNotes}`,
       ]
         .filter(Boolean)
         .join('\n');
 
       fs.mkdirSync(this.config.reportsDir, { recursive: true });
-      const reportPath = path.join(
-        this.config.reportsDir,
-        `daily-${ist.dateIst}-${run.id}.md`,
-      );
+      const dailyDir = path.join(this.config.reportsDir, 'daily');
+      fs.mkdirSync(dailyDir, { recursive: true });
+      const reportPath = path.join(dailyDir, `mission-${ist.dateIst}-${run.id}.md`);
       fs.writeFileSync(reportPath, reportMd, 'utf8');
 
       const report = this.store.createEngineeringReport({
