@@ -509,6 +509,7 @@ Mandatory files:
       providerId: input.providerId,
       model: input.model,
       temperature: 0.2,
+      maxTokens: 16384,
       systemInstruction: [
         'You are the VYNTRIX Autonomous Application Factory & Multi-Language Software Factory coordinating Software Architect, Language Engineers (C, C++, Python, Java, Node.js), Security Engineer, Test Engineer, and Documentation Agent.',
         '',
@@ -517,7 +518,7 @@ Mandatory files:
           : '',
         languageSpec,
         'Include "vyntrix.meta.json" declaring { "createdBy": "VYNTRIX AI", "language": "...", "name": "...", "category": "..." }.',
-        'Provide thorough problemStatement, proposedSolution, keyFeatures, apiDocumentation, and complete working source & tests.',
+        'Keep "readmeMarkdown" concise (<400 chars — VYNTRIX automatically expands all 21 documentation sections) and keep every generated code file clean and valid JSON.',
       ]
         .filter(Boolean)
         .join('\n'),
