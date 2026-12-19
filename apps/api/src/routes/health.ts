@@ -1,19 +1,25 @@
 import type { FastifyInstance } from 'fastify';
 import type { VyntrixRuntime } from '../app.js';
 
+const startedAtMs = Date.now();
+
 export function registerHealthRoutes(
   app: FastifyInstance,
   rt: VyntrixRuntime,
 ): void {
+  // Public probe for Render/Docker/Oracle health checks. Deliberately
+  // contains no secrets, tokens, paths or provider details.
   app.get('/api/v1/health', async () => {
-    const providers = rt.gateway.listAllProviders();
     return {
       status: 'ok',
       service: 'vyntrix-api',
       version: '1.0.0',
       timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
+      environment: rt.config.nodeEnv,
+      schedulerEnabled: rt.config.scheduler.enabled,
       hasConfiguredProvider: rt.gateway.hasConfiguredProvider(),
-      providerCount: providers.length,
+      providerCount: rt.gateway.listAllProviders().length,
       toolsCount: rt.tools.listDescriptors().length,
     };
   });

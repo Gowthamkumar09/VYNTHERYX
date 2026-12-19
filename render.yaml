@@ -1,3 +1,8 @@
+# Render Blueprint for VYNTRIX (free web service = public demo).
+# Free services sleep after inactivity, so the in-process scheduler
+# pauses while asleep; GitHub Actions stays the always-on engine.
+# For true 24/7 use the Oracle Cloud Always Free VM path in
+# docs/DEPLOY_24_7.md.
 services:
   - type: web
     name: vyntrix-core
@@ -6,15 +11,29 @@ services:
     region: singapore
     healthCheckPath: /api/v1/health
     envVars:
-      - key: PORT
-        value: "4310"
+      # PORT is injected by Render; the app binds 0.0.0.0:$PORT.
       - key: HOST
         value: "0.0.0.0"
       - key: NODE_ENV
         value: production
-      - key: GEMINI_API_KEY
+      - key: VYNTRIX_TRUST_PROXY
+        value: "1"
+      # Keep 0 on the free (sleeping) plan so Actions remains the only
+      # engine; set to 1 only on an always-on instance.
+      - key: VYNTRIX_SCHEDULER
+        value: "0"
+      # You invent this long random value (see docs/DEPLOY_24_7.md).
+      # Without it the production API fails closed with 401.
+      - key: VYNTRIX_API_TOKEN
         sync: false
+      # Preferred free provider key from console.groq.com/keys.
+      - key: GROQ_API_KEY
+        sync: false
+      # Optional: only if this server itself should commit/push to
+      # GitHub. Fine-grained PAT scoped to VYNTRIX only.
       - key: GITHUB_TOKEN
         sync: false
-      - key: VYNTRIX_MASTER_KEY
-        generateValue: true
+      # NOTE: free plan has no persistent disk, so SQLite at
+      # /app/data/vyntrix.db resets on redeploy/restart. Add a Render
+      # persistent disk mounted at /app/data on a paid plan, or use
+      # the Oracle VM volume, for durable state.

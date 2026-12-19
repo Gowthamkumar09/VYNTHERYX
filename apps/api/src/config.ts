@@ -7,9 +7,36 @@ const rootDir = path.resolve(__dirname, '..', '..', '..');
 
 dotenv.config({ path: path.join(rootDir, '.env') });
 
+export interface SchedulerConfig {
+  /**
+   * Opt-in in-process 24/7 scheduler. Default OFF so tests, local dev and
+   * GitHub-Actions-driven deployments never double-run jobs or burn the
+   * Groq free-tier budget. Enable on a long-lived host with
+   * VYNTRIX_SCHEDULER=1.
+   */
+  enabled: boolean;
+  /** How often the scheduler checks whether a job is due. */
+  tickMs: number;
+  /** Global discovery interval (default 6h, matching the Actions cron). */
+  discoveryIntervalMs: number;
+  /** Daily mission time in Asia/Kolkata (env wins over workspace UI). */
+  dailyHourIst: number;
+  dailyMinuteIst: number;
+  /**
+   * Minimum quiet gap between two queued jobs. Jobs run strictly one at a
+   * time; the gap keeps a burst of queued work inside Groq free-tier
+   * tokens-per-minute limits.
+   */
+  jobGapMs: number;
+}
+
 export interface AppConfig {
+  nodeEnv: string;
+  isProduction: boolean;
   port: number;
   host: string;
+  /** Only enable behind a trusted reverse proxy (Render/Oracle + nginx). */
+  trustProxy: boolean;
   dbPath: string;
   keyPath: string;
   rootDir: string;
@@ -19,10 +46,15 @@ export interface AppConfig {
   bugReportsDir: string;
   webDistDir: string;
   githubToken: string;
-  /** Bearer token required for /api/v1/* (except health). Empty = loopback-only. */
+  /**
+   * Bearer token required for /api/v1/* (except health). The user invents
+   * this value. Empty = loopback-only locally; in production the API fails
+   * closed for everyone until it is set.
+   */
   apiToken: string;
   /** Allowed CORS origins. Defaults to local dev origins. */
   corsOrigins: string[];
+  scheduler: SchedulerConfig;
   envProviders: {
     /** Groq (OpenAI-compatible) — preferred free provider when set. */
     groqApiKey: string;
@@ -36,9 +68,31 @@ export interface AppConfig {
   };
 }
 
+export function parseBooleanEnv(value: string | undefined): boolean {
+  return ['1', 'true', 'yes', 'on'].includes((value || '').trim().toLowerCase());
+}
+
+/** Parse an integer env var, falling back and clamping to [min, max]. */
+export function parseIntEnv(
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || value === undefined || value.trim() === '') {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.trunc(parsed)));
+}
+
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
-  const port = Number(process.env.PORT || 4310);
-  const host = process.env.HOST || '127.0.0.1';
+  const nodeEnv = (process.env.NODE_ENV || 'development').trim().toLowerCase();
+  const isProduction = nodeEnv === 'production';
+  const port = parseIntEnv(process.env.PORT, 4310, 1, 65535);
+  // Production hosts (Render, Docker, Oracle VM) must bind all interfaces;
+  // local dev stays loopback-only unless HOST is set explicitly.
+  const host = process.env.HOST || (isProduction ? '0.0.0.0' : '127.0.0.1');
   const dbPath = path.resolve(
     rootDir,
     process.env.VYNTRIX_DB_PATH || './data/vyntrix.db',
@@ -53,9 +107,28 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     .map((o) => o.trim())
     .filter(Boolean);
 
+  const scheduler: SchedulerConfig = {
+    enabled: parseBooleanEnv(process.env.VYNTRIX_SCHEDULER),
+    tickMs:
+      parseIntEnv(process.env.VYNTRIX_SCHEDULER_TICK_SECONDS, 30, 5, 3600) *
+      1000,
+    discoveryIntervalMs:
+      parseIntEnv(process.env.VYNTRIX_DISCOVERY_INTERVAL_HOURS, 6, 1, 168) *
+      60 *
+      60 *
+      1000,
+    dailyHourIst: parseIntEnv(process.env.VYNTRIX_DAILY_HOUR_IST, 6, 0, 23),
+    dailyMinuteIst: parseIntEnv(process.env.VYNTRIX_DAILY_MINUTE_IST, 0, 0, 59),
+    jobGapMs:
+      parseIntEnv(process.env.VYNTRIX_JOB_GAP_SECONDS, 60, 0, 3600) * 1000,
+  };
+
   return {
+    nodeEnv,
+    isProduction,
     port,
     host,
+    trustProxy: parseBooleanEnv(process.env.VYNTRIX_TRUST_PROXY),
     dbPath,
     keyPath,
     rootDir,
@@ -63,7 +136,9 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     reportsDir: path.join(rootDir, 'reports'),
     documentationDir: path.join(rootDir, 'documentation'),
     bugReportsDir: path.join(rootDir, 'bug-reports'),
-    webDistDir: path.join(rootDir, 'apps', 'web', 'dist'),
+    webDistDir: process.env.VYNTRIX_WEB_DIST
+      ? path.resolve(rootDir, process.env.VYNTRIX_WEB_DIST)
+      : path.join(rootDir, 'apps', 'web', 'dist'),
     githubToken: process.env.GITHUB_TOKEN || '',
     apiToken: process.env.VYNTRIX_API_TOKEN || '',
     corsOrigins: corsOrigins.length
@@ -74,6 +149,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
           'http://127.0.0.1:5173',
           'http://localhost:5173',
         ],
+    scheduler,
     envProviders: {
       groqApiKey: process.env.GROQ_API_KEY || '',
       groqBaseUrl:

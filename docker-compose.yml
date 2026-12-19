@@ -8,11 +8,14 @@ services:
     env_file:
       - .env
     environment:
+      - NODE_ENV=production
       - HOST=0.0.0.0
       - PORT=4310
+      - VYNTRIX_SCHEDULER=${VYNTRIX_SCHEDULER:-1}
       - VYNTRIX_DB_PATH=/app/data/vyntrix.db
       - VYNTRIX_KEY_PATH=/app/data/.vyntrix.key
     volumes:
+      # Persistent SQLite DB + vault key across restarts/redeploys.
       - vyntrix_data:/app/data
 
 volumes:

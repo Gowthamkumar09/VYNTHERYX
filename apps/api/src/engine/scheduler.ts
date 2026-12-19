@@ -78,6 +78,8 @@ export class DailyAutonomousScheduler {
   private readonly lastDiscoveryRunMs = new Map<string, number>();
   private dailyEngine: DailyEngineeringEngine | null = null;
   private globalIntel: GlobalIntelligenceEngine | null = null;
+  private ticking = false;
+  private lastJobFinishedAtMs = 0;
 
   constructor(
     private readonly store: VyntrixStore,
@@ -95,12 +97,36 @@ export class DailyAutonomousScheduler {
     this.globalIntel = engine;
   }
 
+  /** True only when the opt-in 24/7 scheduler (VYNTRIX_SCHEDULER=1) is on. */
+  get isEnabled(): boolean {
+    return this.config.scheduler.enabled;
+  }
+
+  get isRunning(): boolean {
+    return this.timer !== null;
+  }
+
   start(): void {
     if (this.timer) return;
+    if (!this.config.scheduler.enabled) {
+      console.log(
+        '[scheduler] in-process scheduler disabled (set VYNTRIX_SCHEDULER=1 on a 24/7 host to enable); GitHub Actions remains the engine.',
+      );
+      return;
+    }
+    const { tickMs, discoveryIntervalMs, dailyHourIst, dailyMinuteIst } =
+      this.config.scheduler;
+    console.log(
+      `[scheduler] 24/7 scheduler enabled: daily mission next at ${computeNextIstRun(dailyHourIst, dailyMinuteIst)}, discovery every ${Math.round(discoveryIntervalMs / 3600000)}h, jobs run sequentially.`,
+    );
     this.timer = setInterval(() => {
-      void this.tick();
-      void this.processNextQueuedJob();
-    }, 30_000);
+      void this.tick().catch((err) =>
+        console.error('[scheduler] tick failed (will retry next tick):', err),
+      );
+      void this.processNextQueuedJob().catch((err) =>
+        console.error('[scheduler] job processing failed:', err),
+      );
+    }, tickMs);
     this.timer.unref();
   }
 
@@ -111,16 +137,36 @@ export class DailyAutonomousScheduler {
     }
   }
 
-  async tick(): Promise<void> {
-    const ist = getIstParts();
+  async tick(now = new Date()): Promise<void> {
+    if (this.ticking) return; // never overlap ticks
+    this.ticking = true;
+    try {
+      await this.tickOnce(now);
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private async tickOnce(now: Date): Promise<void> {
+    const ist = getIstParts(now);
+    const { dailyHourIst, dailyMinuteIst, discoveryIntervalMs } =
+      this.config.scheduler;
     for (const ws of this.store.listWorkspaces()) {
       const settings = this.store.getWorkspaceSettings(ws.id);
       if (!settings.dailyScheduleEnabled) continue;
+      const dailyAlreadyQueued = this.store
+        .listJobs(ws.id)
+        .some(
+          (j) =>
+            j.jobType === 'daily_autonomous_pipeline' &&
+            (j.status === 'queued' || j.status === 'running'),
+        );
       if (
-        ist.hour === settings.dailyScheduleHourIst &&
-        ist.minute >= settings.dailyScheduleMinuteIst &&
+        ist.hour === dailyHourIst &&
+        ist.minute >= dailyMinuteIst &&
         !this.store.hasRunForIstDate(ws.id, ist.dateIst) &&
-        !this.runningLocks.has(ws.id)
+        !this.runningLocks.has(ws.id) &&
+        !dailyAlreadyQueued
       ) {
         if (this.gateway.hasConfiguredProvider()) {
           this.store.enqueueJob({
@@ -128,14 +174,17 @@ export class DailyAutonomousScheduler {
             jobType: 'daily_autonomous_pipeline',
             payload: { dateIst: ist.dateIst, triggerType: 'cron_ist' },
           });
-          void this.processNextQueuedJob();
+          void this.processNextQueuedJob().catch((err) =>
+            console.error('[scheduler] job processing failed:', err),
+          );
         }
       }
 
-      // Autonomous Global Problem Discovery schedule (every 4 hours, independent of browser tabs)
+      // Autonomous Global Problem Discovery (configurable interval,
+      // default 6h to stay inside Groq free-tier limits)
       if (this.globalIntel && this.gateway.hasConfiguredProvider()) {
         const lastMs = this.lastDiscoveryRunMs.get(ws.id) ?? 0;
-        const fourHoursMs = 4 * 60 * 60 * 1000;
+        const fourHoursMs = discoveryIntervalMs;
         const hasRecentQueued = this.store
           .listJobs(ws.id)
           .some(
@@ -143,21 +192,23 @@ export class DailyAutonomousScheduler {
               j.jobType === 'global_problem_discovery' &&
               (j.status === 'queued' || j.status === 'running'),
           );
-        if (!hasRecentQueued && Date.now() - lastMs >= fourHoursMs) {
+        if (!hasRecentQueued && now.getTime() - lastMs >= fourHoursMs) {
           const sources = this.store.listResearchSources(ws.id);
           const scannedRecently = sources.some(
             (s) =>
               s.lastScannedAt &&
-              Date.now() - new Date(s.lastScannedAt).getTime() < fourHoursMs,
+              now.getTime() - new Date(s.lastScannedAt).getTime() < fourHoursMs,
           );
           if (!scannedRecently && sources.length > 0) {
-            this.lastDiscoveryRunMs.set(ws.id, Date.now());
+            this.lastDiscoveryRunMs.set(ws.id, now.getTime());
             this.store.enqueueJob({
               workspaceId: ws.id,
               jobType: 'global_problem_discovery',
               payload: { forceScan: false, executeTop: false },
             });
-            void this.processNextQueuedJob();
+            void this.processNextQueuedJob().catch((err) =>
+            console.error('[scheduler] job processing failed:', err),
+          );
           }
         }
       }
@@ -165,7 +216,15 @@ export class DailyAutonomousScheduler {
   }
 
   async processNextQueuedJob(): Promise<void> {
-    if (this.workerBusy) return;
+    if (this.workerBusy) return; // strictly sequential: one job at a time
+    const gapMs = this.config.scheduler.jobGapMs;
+    if (
+      gapMs > 0 &&
+      this.lastJobFinishedAtMs > 0 &&
+      Date.now() - this.lastJobFinishedAtMs < gapMs
+    ) {
+      return; // token-budget quiet gap; the next tick retries
+    }
     const job = this.store.claimNextQueuedJob(this.workerId);
     if (!job) return;
     this.workerBusy = true;
@@ -218,6 +277,7 @@ export class DailyAutonomousScheduler {
       }
     } finally {
       this.workerBusy = false;
+      this.lastJobFinishedAtMs = Date.now();
     }
   }
 
@@ -228,10 +288,14 @@ export class DailyAutonomousScheduler {
       timezone: 'Asia/Kolkata',
       currentIstTime: ist.isoIstLabel,
       enabled: settings.dailyScheduleEnabled,
-      scheduledTimeIst: `${String(settings.dailyScheduleHourIst).padStart(2, '0')}:${String(settings.dailyScheduleMinuteIst).padStart(2, '0')} IST`,
+      inProcessSchedulerEnabled: this.config.scheduler.enabled,
+      discoveryIntervalHours: Math.round(
+        this.config.scheduler.discoveryIntervalMs / 3600000,
+      ),
+      scheduledTimeIst: `${String(this.config.scheduler.dailyHourIst).padStart(2, '0')}:${String(this.config.scheduler.dailyMinuteIst).padStart(2, '0')} IST`,
       nextExecutionIst: computeNextIstRun(
-        settings.dailyScheduleHourIst,
-        settings.dailyScheduleMinuteIst,
+        this.config.scheduler.dailyHourIst,
+        this.config.scheduler.dailyMinuteIst,
       ),
       isLockedRunning: this.runningLocks.has(workspaceId),
       workerStatus: this.workerBusy ? 'processing' : 'idle',

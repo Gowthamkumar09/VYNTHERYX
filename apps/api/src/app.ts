@@ -135,7 +135,9 @@ export function createRuntime(options: BuildAppOptions = {}): VyntrixRuntime {
   );
   scheduler.attachDailyEngineering(dailyEngineering);
   scheduler.attachGlobalIntelligence(globalIntel);
-  if (!options.disableScheduler) {
+  // Opt-in only (VYNTRIX_SCHEDULER=1): default off in tests/local dev so
+  // GitHub Actions and a 24/7 host never double-run jobs.
+  if (!options.disableScheduler && config.scheduler.enabled) {
     scheduler.start();
   }
   const growth = new GrowthEngine(store, gateway, config);
@@ -174,7 +176,18 @@ export async function buildApp(
   options: BuildAppOptions = {},
 ): Promise<{ app: FastifyInstance; runtime: VyntrixRuntime }> {
   const runtime = createRuntime(options);
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: false,
+    trustProxy: runtime.config.trustProxy,
+  });
+  if (runtime.config.isProduction && !runtime.config.apiToken) {
+    console.error(
+      '[security] NODE_ENV=production but VYNTRIX_API_TOKEN is not set: ' +
+        'the API fails closed (401 for every /api/v1/* route except ' +
+        'GET /api/v1/health) until you set VYNTRIX_API_TOKEN in the ' +
+        'host environment. Invent a long random value; never commit it.',
+    );
+  }
 
   const corsOrigins = new Set(runtime.config.corsOrigins);
   await app.register(cors, {
@@ -219,6 +232,16 @@ export async function buildApp(
         });
       }
       return;
+    }
+
+    if (runtime.config.isProduction) {
+      // Fail closed in production even for loopback/proxy-local requests:
+      // behind Render/a reverse proxy every request can look local.
+      return reply.code(401).send({
+        code: 'UNAUTHORIZED',
+        error:
+          'VYNTRIX_API_TOKEN is not configured; production API access is disabled until it is set',
+      });
     }
 
     const remote = req.ip || req.socket.remoteAddress || '';
