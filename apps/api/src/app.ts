@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -47,6 +48,7 @@ import { registerProviderRoutes } from './routes/providers.js';
 import { registerSchedulerRoutes } from './routes/scheduler.js';
 import { registerThinkSpaceRoutes } from './routes/thinkspaces.js';
 import { registerWorkspaceRoutes } from './routes/workspaces.js';
+import { redactSecrets, ValidationError } from './security/validation.js';
 import { SecretVault } from './security/vault.js';
 import { ToolRegistry } from './tools/registry.js';
 
@@ -174,12 +176,72 @@ export async function buildApp(
   const runtime = createRuntime(options);
   const app = Fastify({ logger: false });
 
+  const corsOrigins = new Set(runtime.config.corsOrigins);
   await app.register(cors, {
-    origin: true,
+    // Allowlist only (VYNTRIX_CORS_ORIGINS); same-origin / non-browser
+    // requests send no Origin header and are allowed through to auth.
+    origin: (origin, cb) => {
+      if (!origin || corsOrigins.has(origin)) {
+        cb(null, true);
+      } else {
+        cb(null, false);
+      }
+    },
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
   });
 
+  // API authentication (issue #3): every /api/v1/* route except the
+  // health probe requires `Authorization: Bearer <VYNTRIX_API_TOKEN>`
+  // when a token is configured. With no token configured the API is
+  // loopback-only, so a public deployment fails closed instead of
+  // silently exposing GitHub commit/push routes unauthenticated.
+  app.addHook('onRequest', async (req, reply) => {
+    const pathname = req.url.split('?')[0];
+    if (!pathname.startsWith('/api/v1/')) return;
+    if (req.method === 'GET' && pathname === '/api/v1/health') return;
+    if (req.method === 'OPTIONS') return;
+
+    const { apiToken } = runtime.config;
+    if (apiToken) {
+      const header = req.headers.authorization || '';
+      const presented = header.startsWith('Bearer ')
+        ? header.slice('Bearer '.length)
+        : '';
+      const expected = Buffer.from(apiToken);
+      const actual = Buffer.from(presented);
+      const ok =
+        actual.length === expected.length &&
+        crypto.timingSafeEqual(actual, expected);
+      if (!ok) {
+        return reply.code(401).send({
+          code: 'UNAUTHORIZED',
+          error: 'Missing or invalid API token',
+        });
+      }
+      return;
+    }
+
+    const remote = req.ip || req.socket.remoteAddress || '';
+    const isLoopback =
+      remote === '127.0.0.1' ||
+      remote === '::1' ||
+      remote === '::ffff:127.0.0.1';
+    if (!isLoopback) {
+      return reply.code(401).send({
+        code: 'UNAUTHORIZED',
+        error:
+          'VYNTRIX_API_TOKEN is not configured; API access is restricted to loopback',
+      });
+    }
+  });
+
   app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ValidationError) {
+      return reply.code(400).send({
+        code: err.code,
+        error: redactSecrets(err.message),
+      });
+    }
     if (err instanceof ZodError) {
       return reply.code(400).send({
         code: 'VALIDATION_ERROR',
@@ -190,13 +252,13 @@ export async function buildApp(
     if (err instanceof ProviderNotConfiguredError) {
       return reply.code(err.statusCode).send({
         code: err.code,
-        error: err.message,
+        error: redactSecrets(err.message),
       });
     }
     if (err instanceof ProviderExecutionError) {
       return reply.code(err.statusCode).send({
         code: err.code,
-        error: err.message,
+        error: redactSecrets(err.message),
       });
     }
     const statusCode =
@@ -205,7 +267,10 @@ export async function buildApp(
         : 500;
     return reply.code(statusCode).send({
       code: 'INTERNAL_ERROR',
-      error: err instanceof Error ? err.message : String(err),
+      error: redactSecrets(
+        err instanceof Error ? err.message : String(err),
+        [runtime.config.githubToken, runtime.config.apiToken],
+      ),
     });
   });
 

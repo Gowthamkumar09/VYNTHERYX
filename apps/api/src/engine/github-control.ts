@@ -4,6 +4,12 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
+import {
+  assertBranchName,
+  assertGithubFullName,
+  assertRelativePath,
+  redactSecrets,
+} from '../security/validation.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -101,11 +107,19 @@ All autonomously generated products live under \`applications/<slug>/\`.
   }
 
   private async runGit(args: string[]): Promise<string> {
-    const { stdout } = await execFileAsync('git', args, {
-      cwd: this.config.rootDir,
-      timeout: 15000,
-    });
-    return stdout.trim();
+    try {
+      const { stdout } = await execFileAsync('git', args, {
+        cwd: this.config.rootDir,
+        timeout: 15000,
+      });
+      return stdout.trim();
+    } catch (err) {
+      throw new Error(
+        redactSecrets(err instanceof Error ? err.message : String(err), [
+          this.config.githubToken,
+        ]),
+      );
+    }
   }
 
   async initializeLocalGit(): Promise<{ initialized: boolean; branch: string }> {
@@ -123,6 +137,7 @@ All autonomously generated products live under \`applications/<slug>/\`.
   async getStatus(workspaceId: string): Promise<GithubControlStatus> {
     this.ensureCentralRepoStructure();
     const settings = this.store.getWorkspaceSettings(workspaceId);
+    assertGithubFullName(`${settings.githubOwner}/${settings.githubRepo}`);
     const token = this.store.getGithubToken(workspaceId, this.config.githubToken);
     const gitDir = path.join(this.config.rootDir, '.git');
     const localGitInitialized = fs.existsSync(gitDir);
@@ -200,7 +215,10 @@ All autonomously generated products live under \`applications/<slug>/\`.
           remoteMessage = `GitHub API returned HTTP ${res.status} for ${settings.githubOwner}/${settings.githubRepo}`;
         }
       } catch (err) {
-        remoteMessage = err instanceof Error ? err.message : String(err);
+        remoteMessage = redactSecrets(
+          err instanceof Error ? err.message : String(err),
+          [token],
+        );
       }
     }
 
@@ -245,10 +263,12 @@ All autonomously generated products live under \`applications/<slug>/\`.
     }
 
     await this.initializeLocalGit();
-    const relPath = path.relative(this.config.rootDir, app.rootPath);
-    await this.runGit(['add', relPath]);
+    const relPath = assertRelativePath(
+      path.relative(this.config.rootDir, app.rootPath),
+    );
+    await this.runGit(['add', '--', relPath]);
 
-    const statusOut = await this.runGit(['status', '--porcelain', relPath]);
+    const statusOut = await this.runGit(['status', '--porcelain', '--', relPath]);
     let commitSha = app.latestCommitSha;
     let committed = false;
 
@@ -278,6 +298,7 @@ All autonomously generated products live under \`applications/<slug>/\`.
 
     if (pushRemote) {
       const settings = this.store.getWorkspaceSettings(workspaceId);
+      assertGithubFullName(`${settings.githubOwner}/${settings.githubRepo}`);
       const token = this.store.getGithubToken(
         workspaceId,
         this.config.githubToken,
@@ -288,10 +309,11 @@ All autonomously generated products live under \`applications/<slug>/\`.
       } else if (!remotes.includes('origin')) {
         message += ` Remote push skipped: no git 'origin' remote configured for ${settings.githubOwner}/${settings.githubRepo}.`;
       } else {
-        const branch =
+        const branch = assertBranchName(
           (await this.runGit(['rev-parse', '--abbrev-ref', 'HEAD']).catch(
             () => 'main',
-          )) || 'main';
+          )) || 'main',
+        );
         await this.runGit(['push', 'origin', branch]);
         pushed = true;
         message += ` Pushed to origin/${branch}.`;

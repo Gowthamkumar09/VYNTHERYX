@@ -11,6 +11,14 @@ import type {
 } from '@vyntrix/shared';
 import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
+import {
+  assertBranchName,
+  assertGithubFullName,
+  assertGithubOwner,
+  assertGithubRepo,
+  assertRelativePath,
+  redactSecrets,
+} from '../security/validation.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -121,7 +129,7 @@ export class GithubEcosystemEngine {
 
   getMainRepoFullName(workspaceId: string): string {
     const s = this.store.getWorkspaceSettings(workspaceId);
-    return `${s.githubOwner}/${s.githubRepo}`;
+    return assertGithubFullName(`${s.githubOwner}/${s.githubRepo}`).fullName;
   }
 
   async ensureRepoExists(params: {
@@ -130,7 +138,9 @@ export class GithubEcosystemEngine {
     name: string;
     description: string;
   }): Promise<{ htmlUrl: string; defaultBranch: string; created: boolean }> {
-    const fullName = `${params.owner}/${params.name}`;
+    const fullName = assertGithubFullName(
+      `${assertGithubOwner(params.owner)}/${assertGithubRepo(params.name)}`,
+    ).fullName;
     const headers = this.headers(params.token);
     const existing = await fetch(`https://api.github.com/repos/${fullName}`, {
       headers,
@@ -166,7 +176,10 @@ export class GithubEcosystemEngine {
     if (!createRes.ok) {
       const txt = await createRes.text().catch(() => '');
       throw new Error(
-        `Failed to create repository ${fullName}: ${createRes.status} ${txt}`,
+        redactSecrets(
+          `Failed to create repository ${fullName}: ${createRes.status} ${txt}`,
+          [params.token],
+        ),
       );
     }
     const createdJson = (await createRes.json()) as {
@@ -181,6 +194,7 @@ export class GithubEcosystemEngine {
   }
 
   async ensureLabels(repoFullName: string, token: string): Promise<void> {
+    repoFullName = assertGithubFullName(repoFullName).fullName;
     const headers = this.headers(token);
     const res = await fetch(
       `https://api.github.com/repos/${repoFullName}/labels?per_page=100`,
@@ -214,6 +228,7 @@ export class GithubEcosystemEngine {
       pull_request?: unknown;
     }>
   > {
+    repoFullName = assertGithubFullName(repoFullName).fullName;
     const res = await fetch(
       `https://api.github.com/repos/${repoFullName}/issues?state=${state}&per_page=50`,
       { headers: this.headers(token) },
@@ -237,9 +252,10 @@ export class GithubEcosystemEngine {
     issue: GithubIssueRecordDTO;
     created: boolean;
   }> {
+    const repoFullName = assertGithubFullName(
+      input.repoFullName || this.getMainRepoFullName(input.workspaceId),
+    ).fullName;
     const token = this.getToken(input.workspaceId);
-    const repoFullName =
-      input.repoFullName || this.getMainRepoFullName(input.workspaceId);
 
     if (!token) {
       throw new Error(
@@ -304,7 +320,10 @@ export class GithubEcosystemEngine {
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
       throw new Error(
-        `GitHub Issue creation failed (${res.status}): ${txt}`,
+        redactSecrets(
+          `GitHub Issue creation failed (${res.status}): ${txt}`,
+          [token],
+        ),
       );
     }
 
@@ -351,6 +370,10 @@ export class GithubEcosystemEngine {
     commitSha: string;
     verificationSummary: string;
   }): Promise<void> {
+    params = {
+      ...params,
+      repoFullName: assertGithubFullName(params.repoFullName).fullName,
+    };
     const token = this.getToken(params.workspaceId);
     if (!token) return;
     const headers = this.headers(token);
@@ -404,9 +427,11 @@ export class GithubEcosystemEngine {
     description: string;
     topics: string[];
   }): Promise<{ ok: boolean; topics: string[] }> {
+    const fullName = assertGithubFullName(
+      params.repoFullName || this.getMainRepoFullName(params.workspaceId),
+    ).fullName;
     const token = this.getToken(params.workspaceId);
     if (!token) throw new Error('GITHUB_TOKEN not configured');
-    const fullName = params.repoFullName || this.getMainRepoFullName(params.workspaceId);
 
     const patchRes = await fetch(`https://api.github.com/repos/${fullName}`, {
       method: 'PATCH',
@@ -453,11 +478,17 @@ export class GithubEcosystemEngine {
     checksPassed: boolean;
     autoMerge?: boolean;
   }): Promise<PullRequestRecordDTO> {
+    params = {
+      ...params,
+      repoFullName: assertGithubFullName(params.repoFullName).fullName,
+    };
     const token = this.getToken(params.workspaceId);
     if (!token) throw new Error('GITHUB_TOKEN not configured');
 
-    const safeBranch = params.branchName.replace(/[^a-zA-Z0-9\-_/]/g, '-');
-    const baseBranch = params.baseBranch || 'main';
+    // Validate rather than silently rewriting: a malformed branch is a
+    // caller bug (or an injection attempt) and must fail with HTTP 400.
+    const safeBranch = assertBranchName(params.branchName);
+    const baseBranch = assertBranchName(params.baseBranch || 'main');
     const curBranch = await this.runGit(params.repoPath, [
       'rev-parse',
       '--abbrev-ref',
@@ -491,7 +522,12 @@ export class GithubEcosystemEngine {
         },
       );
       if (!prRes.ok) {
-        throw new Error(`Failed creating PR: ${prRes.status} ${await prRes.text()}`);
+        throw new Error(
+          redactSecrets(
+            `Failed creating PR: ${prRes.status} ${await prRes.text()}`,
+            [token],
+          ),
+        );
       }
       const prJson = (await prRes.json()) as {
         number: number;
@@ -562,10 +598,15 @@ export class GithubEcosystemEngine {
     const token = this.getToken(workspaceId);
     if (!token) throw new Error('GITHUB_TOKEN not configured');
     const mainFullName = this.getMainRepoFullName(workspaceId);
-    const owner = this.store.getWorkspaceSettings(workspaceId).githubOwner;
+    const owner = assertGithubOwner(
+      this.store.getWorkspaceSettings(workspaceId).githubOwner,
+    );
 
     for (const item of mapping) {
-      const fullName = `${owner}/${item.repoName}`;
+      const fullName = assertGithubFullName(
+        `${owner}/${assertGithubRepo(item.repoName)}`,
+      ).fullName;
+      assertRelativePath(`agents/${item.agentSlug}/manifest.json`);
       const destCheck = await fetch(
         `https://api.github.com/repos/${mainFullName}/contents/agents/${item.agentSlug}/manifest.json`,
         { headers: this.headers(token) },
@@ -678,6 +719,7 @@ export class GithubEcosystemEngine {
 
   scanRepoFilesForSecrets(repoPath: string, relPaths: string[]): void {
     for (const rel of relPaths) {
+      assertRelativePath(rel);
       const lower = rel.toLowerCase();
       if (
         lower === '.env' ||
@@ -701,11 +743,20 @@ export class GithubEcosystemEngine {
   }
 
   private async runGit(repoPath: string, args: string[]): Promise<string> {
-    const { stdout } = await execFileAsync('git', args, {
-      cwd: repoPath,
-      timeout: 25000,
-    });
-    return stdout.trim();
+    try {
+      const { stdout } = await execFileAsync('git', args, {
+        cwd: repoPath,
+        timeout: 25000,
+      });
+      return stdout.trim();
+    } catch (err) {
+      // Git errors can echo remote URLs / extraheader credentials.
+      throw new Error(
+        redactSecrets(err instanceof Error ? err.message : String(err), [
+          this.config.githubToken,
+        ]),
+      );
+    }
   }
 
   async commitPushAndVerify(params: {
@@ -721,6 +772,11 @@ export class GithubEcosystemEngine {
     pushed: boolean;
     verifiedOnGithub: boolean;
   }> {
+    params = {
+      ...params,
+      repoFullName: assertGithubFullName(params.repoFullName).fullName,
+      branch: params.branch ? assertBranchName(params.branch) : undefined,
+    };
     const token = this.getToken(params.workspaceId);
     if (!token) {
       throw new Error('GITHUB_TOKEN is required to push and verify commits.');
@@ -744,7 +800,7 @@ export class GithubEcosystemEngine {
       ]);
     }
 
-    await this.runGit(params.repoPath, ['add', ...params.filesToStage]);
+    await this.runGit(params.repoPath, ['add', '--', ...params.filesToStage]);
 
     // Refuse empty commit
     const stagedList = await this.runGit(params.repoPath, [
@@ -759,13 +815,14 @@ export class GithubEcosystemEngine {
     await this.runGit(params.repoPath, ['commit', '-m', params.commitMessage]);
     const commitSha = await this.runGit(params.repoPath, ['rev-parse', 'HEAD']);
 
-    const branch =
+    const branch = assertBranchName(
       params.branch ||
-      (await this.runGit(params.repoPath, [
-        'rev-parse',
-        '--abbrev-ref',
-        'HEAD',
-      ]).catch(() => 'main'));
+        (await this.runGit(params.repoPath, [
+          'rev-parse',
+          '--abbrev-ref',
+          'HEAD',
+        ]).catch(() => 'main')),
+    );
 
     const remoteUrl = `https://github.com/${params.repoFullName}.git`;
     const remotes = await this.runGit(params.repoPath, ['remote']).catch(
@@ -1010,8 +1067,14 @@ export class GithubEcosystemEngine {
 
       // Sync bot repositories metadata from GitHub
       for (const bot of botRepos) {
+        let botFullName: string;
+        try {
+          botFullName = assertGithubFullName(bot.fullName).fullName;
+        } catch {
+          continue;
+        }
         const bRes = await fetch(
-          `https://api.github.com/repos/${bot.fullName}`,
+          `https://api.github.com/repos/${botFullName}`,
           { headers },
         ).catch(() => null);
         if (bRes && bRes.ok) {
@@ -1022,7 +1085,7 @@ export class GithubEcosystemEngine {
             archived?: boolean;
           };
           const bcRes = await fetch(
-            `https://api.github.com/repos/${bot.fullName}/commits?per_page=1`,
+            `https://api.github.com/repos/${botFullName}/commits?per_page=1`,
             { headers },
           ).catch(() => null);
           const bcJson =
@@ -1071,7 +1134,10 @@ export class GithubEcosystemEngine {
       overview.recentCommits.sort((a, b) => b.date.localeCompare(a.date));
       return overview;
     } catch (err) {
-      overview.message = err instanceof Error ? err.message : String(err);
+      overview.message = redactSecrets(
+        err instanceof Error ? err.message : String(err),
+        [token],
+      );
       return overview;
     }
   }

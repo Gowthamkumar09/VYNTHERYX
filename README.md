@@ -195,6 +195,8 @@ npm run dev:api   # Serves API + Control Center UI at http://127.0.0.1:4310
 | `ANTHROPIC_API_KEY` | Anthropic Claude API key |
 | `OLLAMA_BASE_URL` | Local Ollama endpoint |
 | `GITHUB_TOKEN` | Least-privilege PAT for Issues, PRs, Topics & Growth metrics |
+| `VYNTRIX_API_TOKEN` | Bearer token required for `/api/v1/*` (except health). Required for public deployment; unset = loopback-only API |
+| `VYNTRIX_CORS_ORIGINS` | Comma-separated CORS origin allowlist (default: localhost dev origins) |
 | `RENDER_DEPLOY_HOOK_URL` / `VERCEL_DEPLOY_HOOK_URL` / `NETLIFY_BUILD_HOOK_URL` / `CLOUDFLARE_PAGES_HOOK_URL` | Optional cloud deployment webhook hooks |
 
 ---

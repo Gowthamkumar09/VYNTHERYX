@@ -52,11 +52,23 @@ export class ApiError extends Error {
   }
 }
 
+function authHeaders(): Record<string, string> {
+  // When the API is deployed with VYNTRIX_API_TOKEN set, store the same
+  // token in the browser once: localStorage.setItem('vyntrix_api_token', '…')
+  try {
+    const token = window.localStorage.getItem('vyntrix_api_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: {
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...authHeaders(),
       ...(init?.headers ?? {}),
     },
   });
@@ -256,7 +268,7 @@ export const api = {
   ): Promise<void> {
     const res = await fetch('/api/v1/cognitive/stream', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
       signal,
     });

@@ -19,6 +19,10 @@ export interface AppConfig {
   bugReportsDir: string;
   webDistDir: string;
   githubToken: string;
+  /** Bearer token required for /api/v1/* (except health). Empty = loopback-only. */
+  apiToken: string;
+  /** Allowed CORS origins. Defaults to local dev origins. */
+  corsOrigins: string[];
   envProviders: {
     geminiApiKey: string;
     openaiApiKey: string;
@@ -40,6 +44,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     process.env.VYNTRIX_KEY_PATH || './data/.vyntrix.key',
   );
 
+  const corsOrigins = (process.env.VYNTRIX_CORS_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   return {
     port,
     host,
@@ -52,6 +61,15 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     bugReportsDir: path.join(rootDir, 'bug-reports'),
     webDistDir: path.join(rootDir, 'apps', 'web', 'dist'),
     githubToken: process.env.GITHUB_TOKEN || '',
+    apiToken: process.env.VYNTRIX_API_TOKEN || '',
+    corsOrigins: corsOrigins.length
+      ? corsOrigins
+      : [
+          'http://127.0.0.1:4310',
+          'http://localhost:4310',
+          'http://127.0.0.1:5173',
+          'http://localhost:5173',
+        ],
     envProviders: {
       geminiApiKey:
         process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '',

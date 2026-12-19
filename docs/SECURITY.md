@@ -16,3 +16,13 @@
 - Never deletes repositories automatically.
 - Blocks commits if secret patterns (`AIza...`, `sk-...`, `ghp_...`, `github_pat_...`, private key blocks) are detected in staged changes.
 - Automated changes use isolated verification before committing and reference verified GitHub Issues.
+
+## API Authentication & CORS
+- Every `/api/v1/*` route except `GET /api/v1/health` requires `Authorization: Bearer <VYNTRIX_API_TOKEN>` when `VYNTRIX_API_TOKEN` is set (constant-time comparison).
+- If `VYNTRIX_API_TOKEN` is **not** set, the API accepts loopback requests only (`127.0.0.1` / `::1`) and rejects everyone else with HTTP 401 — a public deployment without a token fails closed instead of exposing GitHub commit/push routes. Local development on `127.0.0.1` keeps working with no token.
+- The web UI sends the token from `localStorage` key `vyntrix_api_token` when present.
+- CORS is an allowlist (`VYNTRIX_CORS_ORIGINS`, comma-separated), defaulting to local dev origins (`127.0.0.1`/`localhost` on ports 4310 and 5173). It is never `origin: true`.
+
+## Input Validation & Secret Redaction (issue #3)
+- GitHub owner, repository, `owner/repo` full names, branch names, and repository-relative file paths are validated against strict allowlists in `apps/api/src/security/validation.ts` before any git or GitHub API operation. Traversal segments (`..`), absolute paths, backslashes, and null bytes are rejected with HTTP 400.
+- Error responses and git/GitHub error messages pass through `redactSecrets()`, which strips Authorization headers, GitHub tokens (`ghp_…`, `github_pat_…`, …), AI provider keys, URL-embedded credentials, and exact configured token values.

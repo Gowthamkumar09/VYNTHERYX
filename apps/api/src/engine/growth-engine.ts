@@ -10,6 +10,7 @@ import type {
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
+import { assertGithubFullName } from '../security/validation.js';
 
 interface SeoAndCommunityOutput {
   seoDescription: string;
@@ -354,7 +355,9 @@ Every draft must explain: what the project does, what problem it solves, why it 
       app.workspaceId,
       this.config.githubToken,
     );
-    const fullRepo = `${settings.githubOwner}/${settings.githubRepo}`;
+    const fullRepo = assertGithubFullName(
+      `${settings.githubOwner}/${settings.githubRepo}`,
+    ).fullName;
 
     if (!token) {
       return this.store.recordGrowthAnalyticsSnapshot({
@@ -479,7 +482,9 @@ Every draft must explain: what the project does, what problem it solves, why it 
     note: string;
   }> {
     const settings = this.store.getWorkspaceSettings(workspaceId);
-    const fullRepo = `${settings.githubOwner}/${settings.githubRepo}`;
+    const fullRepo = assertGithubFullName(
+      `${settings.githubOwner}/${settings.githubRepo}`,
+    ).fullName;
     const token = this.store.getGithubToken(workspaceId, this.config.githubToken);
 
     if (!token) {
