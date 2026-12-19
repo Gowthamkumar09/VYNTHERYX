@@ -2,7 +2,7 @@ import type { ProviderDTO, ProviderType } from '@vyntrix/shared';
 import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
 import { AnthropicAdapter } from './adapters/anthropic.js';
-import { GeminiAdapter } from './adapters/gemini.js';
+import { GeminiAdapter, RECOMMENDED_GEMINI_MODELS } from './adapters/gemini.js';
 import { OllamaAdapter } from './adapters/ollama.js';
 import { OpenAICompatibleAdapter } from './adapters/openai.js';
 import {
@@ -231,35 +231,72 @@ export class ModelGateway {
         ...options,
         model,
       });
-      this.telemetry.tokensIn += result.tokensIn;
-      this.telemetry.tokensOut += result.tokensOut;
-      this.totalLatencyMs += result.latencyMs;
-      this.telemetry.avgLatencyMs = Math.round(
-        this.totalLatencyMs / Math.max(1, this.telemetry.requests),
-      );
-      const cost = estimateCallCostUsd(
-        provider.type,
-        result.tokensIn,
-        result.tokensOut,
-      );
-      this.telemetry.estimatedCostUsd = Number(
-        (this.telemetry.estimatedCostUsd + cost).toFixed(6),
-      );
-      pBucket.tokensIn += result.tokensIn;
-      pBucket.tokensOut += result.tokensOut;
-      pBucket.estimatedCostUsd = Number(
-        (pBucket.estimatedCostUsd + cost).toFixed(6),
-      );
-      return { ...result, provider };
+      return this.recordSuccessTelemetry(provider, pBucket, result);
     } catch (err) {
       this.telemetry.failures++;
       pBucket.failures++;
       const msg = err instanceof Error ? err.message : String(err);
-      if (/429|rate limit|quota/i.test(msg)) {
+      const isTransientOrQuota = /429|rate limit|quota|503|high demand|overloaded/i.test(
+        msg,
+      );
+      if (isTransientOrQuota) {
         this.telemetry.rateLimits++;
+      }
+
+      if (provider.type === 'gemini' && !options.model && isTransientOrQuota) {
+        for (const fallbackModel of RECOMMENDED_GEMINI_MODELS) {
+          if (fallbackModel === model) continue;
+          try {
+            this.telemetry.requests++;
+            pBucket.requests++;
+            pBucket.lastModel = fallbackModel;
+            const retryRes = await adapter.generate(provider, {
+              ...options,
+              model: fallbackModel,
+            });
+            return this.recordSuccessTelemetry(provider, pBucket, retryRes);
+          } catch {
+            this.telemetry.failures++;
+            pBucket.failures++;
+          }
+        }
       }
       throw err;
     }
+  }
+
+  private recordSuccessTelemetry(
+    provider: ResolvedProvider,
+    pBucket: {
+      requests: number;
+      failures: number;
+      tokensIn: number;
+      tokensOut: number;
+      estimatedCostUsd: number;
+      lastModel: string;
+    },
+    result: GenerateResult,
+  ): GenerateResult & { provider: ResolvedProvider } {
+    this.telemetry.tokensIn += result.tokensIn;
+    this.telemetry.tokensOut += result.tokensOut;
+    this.totalLatencyMs += result.latencyMs;
+    this.telemetry.avgLatencyMs = Math.round(
+      this.totalLatencyMs / Math.max(1, this.telemetry.requests),
+    );
+    const cost = estimateCallCostUsd(
+      provider.type,
+      result.tokensIn,
+      result.tokensOut,
+    );
+    this.telemetry.estimatedCostUsd = Number(
+      (this.telemetry.estimatedCostUsd + cost).toFixed(6),
+    );
+    pBucket.tokensIn += result.tokensIn;
+    pBucket.tokensOut += result.tokensOut;
+    pBucket.estimatedCostUsd = Number(
+      (pBucket.estimatedCostUsd + cost).toFixed(6),
+    );
+    return { ...result, provider };
   }
 
   getUsageMetrics(): ProviderUsageMetrics {
