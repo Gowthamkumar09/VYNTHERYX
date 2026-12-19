@@ -1,0 +1,37 @@
+import { CreateAgentSchema, UpdateAgentSchema } from '@vyntrix/shared';
+import type { FastifyInstance } from 'fastify';
+import type { VyntrixRuntime } from '../app.js';
+
+export function registerAgentRoutes(
+  app: FastifyInstance,
+  rt: VyntrixRuntime,
+): void {
+  app.get('/api/v1/agents', async (req) => {
+    const { workspaceId } = req.query as { workspaceId?: string };
+    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    return {
+      agents: wsId ? rt.store.listAgents(wsId) : [],
+    };
+  });
+
+  app.post('/api/v1/agents', async (req, reply) => {
+    const parsed = CreateAgentSchema.parse(req.body);
+    const agent = rt.store.createAgent(parsed, false);
+    return reply.code(201).send({ agent });
+  });
+
+  app.patch('/api/v1/agents/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = UpdateAgentSchema.parse(req.body);
+    const updated = rt.store.updateAgent(id, parsed);
+    if (!updated) return reply.code(404).send({ error: 'Agent not found' });
+    return { agent: updated };
+  });
+
+  app.delete('/api/v1/agents/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const deleted = rt.store.deleteAgent(id);
+    if (!deleted) return reply.code(404).send({ error: 'Agent not found' });
+    return { deleted: true };
+  });
+}

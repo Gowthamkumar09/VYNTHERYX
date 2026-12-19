@@ -1,0 +1,663 @@
+import net from 'node:net';
+import type { ToolDescriptorDTO } from '@vyntrix/shared';
+import {
+  computeLocalVector,
+  cosineSimilarity,
+  type EmbeddingService,
+} from '../ai/embeddings.js';
+import type { ToolSchema } from '../ai/types.js';
+import type { VyntrixStore } from '../db/repositories.js';
+
+export interface ToolContext {
+  workspaceId: string;
+  thinkspaceId?: string;
+  sourceLabel?: string;
+}
+
+export interface ToolExecutionResult {
+  ok: boolean;
+  data: unknown;
+  durationMs: number;
+}
+
+interface RegisteredTool extends ToolSchema {
+  execute: (
+    args: Record<string, unknown>,
+    ctx: ToolContext,
+  ) => Promise<unknown>;
+}
+
+/**
+ * Safe mathematical expression parser (no eval / new Function).
+ */
+export function safeEvaluateMath(expression: string): number {
+  const input = expression.trim();
+  if (!input) throw new Error('Empty math expression.');
+  let pos = 0;
+
+  const skipWs = () => {
+    while (pos < input.length && /\s/.test(input[pos])) pos++;
+  };
+
+  const parseIdent = (): string => {
+    const start = pos;
+    while (pos < input.length && /[a-zA-Z0-9_]/.test(input[pos])) pos++;
+    return input.slice(start, pos);
+  };
+
+  const parseNumber = (): number => {
+    const start = pos;
+    while (pos < input.length && /[0-9.]/.test(input[pos])) pos++;
+    if (pos < input.length && (input[pos] === 'e' || input[pos] === 'E')) {
+      pos++;
+      if (input[pos] === '+' || input[pos] === '-') pos++;
+      while (pos < input.length && /[0-9]/.test(input[pos])) pos++;
+    }
+    const val = Number(input.slice(start, pos));
+    if (Number.isNaN(val)) {
+      throw new Error(`Invalid number at position ${start}`);
+    }
+    return val;
+  };
+
+  const parseExpr = (): number => parseAddSub();
+
+  const parseAddSub = (): number => {
+    let left = parseMulDiv();
+    while (true) {
+      skipWs();
+      const ch = input[pos];
+      if (ch === '+' || ch === '-') {
+        pos++;
+        const right = parseMulDiv();
+        left = ch === '+' ? left + right : left - right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseMulDiv = (): number => {
+    let left = parsePow();
+    while (true) {
+      skipWs();
+      const ch = input[pos];
+      if (ch === '*' || ch === '/' || ch === '%') {
+        pos++;
+        const right = parsePow();
+        if (ch === '*') left *= right;
+        else if (ch === '/') {
+          if (right === 0) throw new Error('Division by zero');
+          left /= right;
+        } else {
+          left %= right;
+        }
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parsePow = (): number => {
+    let left = parseUnary();
+    skipWs();
+    if (input[pos] === '^') {
+      pos++;
+      const right = parsePow();
+      left = Math.pow(left, right);
+    }
+    return left;
+  };
+
+  const parseUnary = (): number => {
+    skipWs();
+    if (input[pos] === '-') {
+      pos++;
+      return -parseUnary();
+    }
+    if (input[pos] === '+') {
+      pos++;
+      return parseUnary();
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): number => {
+    skipWs();
+    const ch = input[pos];
+    if (ch === '(') {
+      pos++;
+      const val = parseExpr();
+      skipWs();
+      if (input[pos] !== ')') {
+        throw new Error('Missing closing parenthesis');
+      }
+      pos++;
+      return val;
+    }
+    if (ch !== undefined && /[0-9.]/.test(ch)) {
+      return parseNumber();
+    }
+    if (ch !== undefined && /[a-zA-Z_]/.test(ch)) {
+      const ident = parseIdent().toLowerCase();
+      skipWs();
+      if (ident === 'pi') return Math.PI;
+      if (ident === 'e') return Math.E;
+      if (input[pos] !== '(') {
+        throw new Error(`Unknown identifier: ${ident}`);
+      }
+      pos++;
+      const args: number[] = [];
+      skipWs();
+      if (input[pos] !== ')') {
+        while (true) {
+          args.push(parseExpr());
+          skipWs();
+          if (input[pos] === ',') {
+            pos++;
+            continue;
+          }
+          break;
+        }
+      }
+      if (input[pos] !== ')') {
+        throw new Error(`Expected ')' after ${ident} arguments`);
+      }
+      pos++;
+      switch (ident) {
+        case 'sqrt':
+          return Math.sqrt(args[0]);
+        case 'abs':
+          return Math.abs(args[0]);
+        case 'round':
+          return Math.round(args[0]);
+        case 'floor':
+          return Math.floor(args[0]);
+        case 'ceil':
+          return Math.ceil(args[0]);
+        case 'log':
+        case 'log10':
+          return Math.log10(args[0]);
+        case 'ln':
+          return Math.log(args[0]);
+        case 'exp':
+          return Math.exp(args[0]);
+        case 'sin':
+          return Math.sin(args[0]);
+        case 'cos':
+          return Math.cos(args[0]);
+        case 'tan':
+          return Math.tan(args[0]);
+        case 'min':
+          return Math.min(...args);
+        case 'max':
+          return Math.max(...args);
+        case 'pow':
+          return Math.pow(args[0], args[1]);
+        default:
+          throw new Error(`Unsupported math function: ${ident}`);
+      }
+    }
+    throw new Error(`Unexpected token at position ${pos}`);
+  };
+
+  const result = parseExpr();
+  skipWs();
+  if (pos < input.length) {
+    throw new Error(`Unexpected trailing character "${input[pos]}"`);
+  }
+  if (!Number.isFinite(result)) {
+    throw new Error('Expression evaluated to non-finite number');
+  }
+  return result;
+}
+
+function isPrivateOrBlockedHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === 'localhost' ||
+    lower === '127.0.0.1' ||
+    lower === '::1' ||
+    lower === '0.0.0.0' ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (net.isIPv4(lower)) {
+    const parts = lower.split('.').map(Number);
+    if (parts[0] === 10) return true;
+    if (parts[0] === 127) return true;
+    if (parts[0] === 169 && parts[1] === 254) return true;
+    if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+  }
+  return false;
+}
+
+export class ToolRegistry {
+  private readonly tools = new Map<string, RegisteredTool>();
+
+  constructor(
+    private readonly store: VyntrixStore,
+    private readonly embeddings: EmbeddingService,
+  ) {
+    this.registerBuiltins();
+  }
+
+  private registerBuiltins(): void {
+    this.register({
+      name: 'memory_search',
+      description:
+        'Search VYNTRIX persistent semantic memory in the current workspace for relevant prior facts, insights, and decisions.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'Natural language search query.',
+          },
+          limit: {
+            type: 'number',
+            description: 'Maximum number of matching memory items (1-15).',
+          },
+        },
+        required: ['query'],
+      },
+      execute: async (args, ctx) => {
+        const query = String(args.query ?? '').trim();
+        const limit = Math.min(15, Math.max(1, Number(args.limit ?? 5)));
+        if (!query) return { results: [] };
+
+        const records = this.store.listMemoryNodes(ctx.workspaceId);
+        if (records.length === 0) return { results: [] };
+
+        const queryVec = (await this.embeddings.embed(query)).vector;
+        const localQueryVec = computeLocalVector(query);
+        const queryTerms = query
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((t) => t.length >= 2);
+
+        const scored = records.map((rec) => {
+          const textBlob = `${rec.title} ${rec.content} ${rec.tags.join(' ')}`;
+          let sim = 0;
+          if (rec.embedding && rec.embedding.length === queryVec.length) {
+            sim = cosineSimilarity(queryVec, rec.embedding);
+          } else {
+            sim = cosineSimilarity(localQueryVec, computeLocalVector(textBlob));
+          }
+          const lowerBlob = textBlob.toLowerCase();
+          const keywordHits = queryTerms.reduce(
+            (acc, term) => (lowerBlob.includes(term) ? acc + 1 : acc),
+            0,
+          );
+          const keywordBoost =
+            queryTerms.length > 0 ? (keywordHits / queryTerms.length) * 0.35 : 0;
+          const score = Number((sim * 0.65 + keywordBoost).toFixed(4));
+          return {
+            id: rec.id,
+            kind: rec.kind,
+            title: rec.title,
+            content: rec.content,
+            tags: rec.tags,
+            importance: rec.importance,
+            similarity: score,
+          };
+        });
+
+        scored.sort((a, b) => b.similarity - a.similarity);
+        return { results: scored.slice(0, limit) };
+      },
+    });
+
+    this.register({
+      name: 'memory_store',
+      description:
+        'Persist a verified fact, architectural decision, insight, or procedure into VYNTRIX workspace memory.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short descriptive title.' },
+          content: {
+            type: 'string',
+            description: 'Detailed factual content to persist.',
+          },
+          kind: {
+            type: 'string',
+            enum: ['fact', 'insight', 'decision', 'procedure', 'reference'],
+          },
+          tags: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          importance: {
+            type: 'number',
+            description: 'Importance score between 0 and 1.',
+          },
+        },
+        required: ['title', 'content'],
+      },
+      execute: async (args, ctx) => {
+        const title = String(args.title ?? '').trim().slice(0, 160);
+        const content = String(args.content ?? '').trim().slice(0, 20000);
+        if (!title || !content) {
+          throw new Error('memory_store requires non-empty title and content.');
+        }
+        const emb = await this.embeddings.embed(`${title}\n${content}`);
+        const saved = this.store.createMemoryNode({
+          workspaceId: ctx.workspaceId,
+          kind:
+            (args.kind as
+              | 'fact'
+              | 'insight'
+              | 'decision'
+              | 'procedure'
+              | 'reference') || 'insight',
+          title,
+          content,
+          tags: Array.isArray(args.tags) ? args.tags.map(String) : [],
+          importance:
+            typeof args.importance === 'number'
+              ? Math.min(1, Math.max(0, args.importance))
+              : 0.75,
+          source: ctx.sourceLabel || 'agent_tool',
+          embedding: emb.vector,
+          embeddingModel: emb.model,
+        });
+        return {
+          id: saved.id,
+          title: saved.title,
+          kind: saved.kind,
+          embeddingModel: saved.embeddingModel,
+        };
+      },
+    });
+
+    this.register({
+      name: 'calculator_eval',
+      description:
+        'Evaluate a mathematical expression deterministically (supports arithmetic, powers ^, sqrt, abs, round, floor, ceil, log, ln, min, max, pi, e).',
+      parameters: {
+        type: 'object',
+        properties: {
+          expression: {
+            type: 'string',
+            description: 'Mathematical expression such as "(1250 * 0.18) / sqrt(16)".',
+          },
+        },
+        required: ['expression'],
+      },
+      execute: async (args) => {
+        const expression = String(args.expression ?? '');
+        const value = safeEvaluateMath(expression);
+        return { expression, value };
+      },
+    });
+
+    this.register({
+      name: 'json_transform',
+      description:
+        'Analyze or aggregate an array of numbers or JSON objects deterministically (operations: stats, count, sum, avg, min, max, pick_keys).',
+      parameters: {
+        type: 'object',
+        properties: {
+          operation: {
+            type: 'string',
+            enum: ['stats', 'count', 'sum', 'avg', 'min', 'max', 'pick_keys'],
+          },
+          data: {
+            type: 'array',
+            description: 'Array of numbers or objects.',
+          },
+          field: {
+            type: 'string',
+            description: 'Numeric field name when data contains objects.',
+          },
+          keys: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Keys to pick when operation is pick_keys.',
+          },
+        },
+        required: ['operation', 'data'],
+      },
+      execute: async (args) => {
+        const op = String(args.operation);
+        const data = Array.isArray(args.data) ? args.data : [];
+        const field = args.field ? String(args.field) : null;
+
+        if (op === 'count') {
+          return { count: data.length };
+        }
+        if (op === 'pick_keys') {
+          const keys = Array.isArray(args.keys) ? args.keys.map(String) : [];
+          return {
+            items: data.map((row) => {
+              if (!row || typeof row !== 'object') return row;
+              const out: Record<string, unknown> = {};
+              for (const k of keys) {
+                out[k] = (row as Record<string, unknown>)[k];
+              }
+              return out;
+            }),
+          };
+        }
+
+        const nums = data
+          .map((item) => {
+            if (typeof item === 'number') return item;
+            if (item && typeof item === 'object' && field) {
+              return Number((item as Record<string, unknown>)[field]);
+            }
+            return NaN;
+          })
+          .filter((n) => Number.isFinite(n));
+
+        if (nums.length === 0) {
+          throw new Error('No finite numeric values found for aggregation.');
+        }
+
+        const sum = nums.reduce((a, b) => a + b, 0);
+        const avg = sum / nums.length;
+        const min = Math.min(...nums);
+        const max = Math.max(...nums);
+        const variance =
+          nums.reduce((acc, v) => acc + (v - avg) ** 2, 0) / nums.length;
+
+        if (op === 'sum') return { sum };
+        if (op === 'avg') return { avg };
+        if (op === 'min') return { min };
+        if (op === 'max') return { max };
+        return {
+          count: nums.length,
+          sum,
+          avg,
+          min,
+          max,
+          stdDev: Math.sqrt(variance),
+        };
+      },
+    });
+
+    this.register({
+      name: 'web_fetch',
+      description:
+        'Fetch public HTTP/HTTPS web content and extract readable plain text (blocks private/loopback networks).',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'Public http:// or https:// URL.' },
+          maxChars: {
+            type: 'number',
+            description: 'Max characters to return (default 6000, max 16000).',
+          },
+        },
+        required: ['url'],
+      },
+      execute: async (args) => {
+        const rawUrl = String(args.url ?? '').trim();
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          throw new Error('Only http and https URLs are allowed.');
+        }
+        if (isPrivateOrBlockedHost(parsed.hostname)) {
+          throw new Error(
+            `Refused to fetch private or loopback host: ${parsed.hostname}`,
+          );
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+          const res = await fetch(parsed.toString(), {
+            signal: controller.signal,
+            headers: {
+              'User-Agent': 'VYNTRIX-Agent/1.0',
+              Accept: 'text/html,application/json,text/plain,*/*',
+            },
+          });
+          const contentType = res.headers.get('content-type') || '';
+          const rawText = await res.text();
+          const cleaned = contentType.includes('html')
+            ? rawText
+                .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+                .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+            : rawText.trim();
+
+          const maxChars = Math.min(
+            16000,
+            Math.max(200, Number(args.maxChars ?? 6000)),
+          );
+          return {
+            url: parsed.toString(),
+            status: res.status,
+            contentType,
+            text: cleaned.slice(0, maxChars),
+            truncated: cleaned.length > maxChars,
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+    });
+
+    this.register({
+      name: 'thinkspace_add_node',
+      description:
+        'Create a new reasoning node on the active ThinkSpace canvas (or the first ThinkSpace in the workspace).',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          content: { type: 'string' },
+          type: {
+            type: 'string',
+            enum: ['hypothesis', 'evidence', 'question', 'synthesis', 'agent_output', 'note'],
+          },
+          x: { type: 'number' },
+          y: { type: 'number' },
+        },
+        required: ['title', 'content'],
+      },
+      execute: async (args, ctx) => {
+        let targetId = ctx.thinkspaceId;
+        if (!targetId) {
+          const list = this.store.listThinkSpaces(ctx.workspaceId);
+          targetId = list[0]?.id;
+        }
+        if (!targetId) {
+          const created = this.store.createThinkSpace(
+            ctx.workspaceId,
+            'Autonomous ThinkSpace',
+          );
+          targetId = created.id;
+        }
+        const graph = this.store.getThinkSpaceGraph(targetId);
+        const existingCount = graph?.nodes.length ?? 0;
+        const node = this.store.createThinkSpaceNode(targetId, {
+          type:
+            (args.type as
+              | 'hypothesis'
+              | 'evidence'
+              | 'question'
+              | 'synthesis'
+              | 'agent_output'
+              | 'note') || 'agent_output',
+          title: String(args.title ?? '').slice(0, 160),
+          content: String(args.content ?? '').slice(0, 16000),
+          x:
+            typeof args.x === 'number'
+              ? args.x
+              : 140 + (existingCount % 3) * 340,
+          y:
+            typeof args.y === 'number'
+              ? args.y
+              : 140 + Math.floor(existingCount / 3) * 230,
+          metadata: { source: ctx.sourceLabel || 'tool' },
+        });
+        return { thinkspaceId: targetId, nodeId: node.id, title: node.title };
+      },
+    });
+  }
+
+  register(tool: RegisteredTool): void {
+    this.tools.set(tool.name, tool);
+  }
+
+  listDescriptors(): ToolDescriptorDTO[] {
+    return Array.from(this.tools.values()).map((t) => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters,
+    }));
+  }
+
+  getSchemas(names?: string[]): ToolSchema[] {
+    const selected = names
+      ? names
+          .map((n) => this.tools.get(n))
+          .filter((t): t is RegisteredTool => Boolean(t))
+      : Array.from(this.tools.values());
+    return selected.map((t) => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters,
+    }));
+  }
+
+  async execute(
+    name: string,
+    args: Record<string, unknown>,
+    ctx: ToolContext,
+  ): Promise<ToolExecutionResult> {
+    const start = Date.now();
+    const tool = this.tools.get(name);
+    if (!tool) {
+      return {
+        ok: false,
+        data: { error: `Unknown tool "${name}"` },
+        durationMs: Date.now() - start,
+      };
+    }
+    try {
+      const data = await tool.execute(args, ctx);
+      return {
+        ok: true,
+        data,
+        durationMs: Date.now() - start,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        data: { error: err instanceof Error ? err.message : String(err) },
+        durationMs: Date.now() - start,
+      };
+    }
+  }
+}

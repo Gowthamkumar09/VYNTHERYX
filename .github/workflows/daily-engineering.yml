@@ -1,0 +1,34 @@
+name: VYNTRIX Daily Autonomous Engineering (06:00 AM IST)
+
+on:
+  schedule:
+    # 00:30 UTC == 06:00 AM IST (Asia/Kolkata, UTC+05:30)
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  daily-autonomous-engineering:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Run VYNTRIX Daily Engineering Verification
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Running VYNTRIX test suite and ecosystem audit..."
+          npm test
+          node apps/api/dist/cli-daily.js || echo "Configure GEMINI_API_KEY in GitHub Repository Secrets for cloud AI daily commits."

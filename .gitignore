@@ -1,0 +1,13 @@
+node_modules/
+dist/
+data/
+*.db
+*.db-wal
+*.db-shm
+.vyntrix.key
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+bots-staging/

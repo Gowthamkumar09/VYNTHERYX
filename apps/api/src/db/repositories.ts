@@ -1,0 +1,2459 @@
+import crypto from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+  AgentDefinitionDTO,
+  AgentTaskDTO,
+  BugReportDTO,
+  BugSeverity,
+  BugStatus,
+  CognitiveMode,
+  CognitiveSessionDTO,
+  CognitiveStepDTO,
+  CognitiveStepType,
+  CreateAgentInput,
+  CreateMemoryInput,
+  CreateProviderInput,
+  CreateWorkspaceInput,
+  EngineeringReportDTO,
+  ExecutionEventDTO,
+  GeneratedApplicationDTO,
+  GrowthAnalyticsSnapshotDTO,
+  GrowthAssetDTO,
+  GrowthCampaignItemDTO,
+  GrowthChannel,
+  GrowthProfileDTO,
+  MemoryKind,
+  MemoryNodeDTO,
+  OrchestrationRunDTO,
+  OrchestrationStrategy,
+  ProviderDTO,
+  ProviderType,
+  RunStatus,
+  SchedulerRunDTO,
+  TaskStatus,
+  ThinkSpaceDTO,
+  ThinkSpaceEdgeDTO,
+  ThinkSpaceEdgeType,
+  ThinkSpaceLabSessionDTO,
+  ThinkSpaceNodeDTO,
+  ThinkSpaceNodeType,
+  UpdateProviderInput,
+  UpdateWorkspaceSettingsInput,
+  WorkspaceDTO,
+  WorkspaceSettingsDTO,
+} from '@vyntrix/shared';
+import { SecretVault } from '../security/vault.js';
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function newId(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+}
+
+function parseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export interface StoredProviderSecret {
+  id: string;
+  name: string;
+  type: ProviderType;
+  baseUrl: string | null;
+  apiKey: string;
+  defaultModel: string;
+  isDefault: boolean;
+  source: 'database' | 'environment';
+}
+
+export interface StoredMemoryRecord extends MemoryNodeDTO {
+  embedding: number[] | null;
+}
+
+const BUILTIN_12_AGENTS: Array<
+  Omit<CreateAgentInput, 'workspaceId'> & { isBuiltin: boolean }
+> = [
+  {
+    name: 'Idea Intelligence Agent',
+    role: 'Idea Intelligence Agent',
+    description:
+      'Discovers high-utility software opportunities, evaluates uniqueness, and frames product problem statements.',
+    systemPrompt:
+      'You are VYNTRIX Idea Intelligence Agent. Identify real user pain points, verify problem clarity, evaluate novelty, and output crisp problem definitions and target user personas.',
+    inputSchemaJson: { type: 'object', properties: { domain: { type: 'string' }, constraints: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { title: { type: 'string' }, problem: { type: 'string' }, uniquenessScore: { type: 'number' } } },
+    enabledTools: ['memory_search', 'memory_store', 'thinkspace_add_node'],
+    temperature: 0.5,
+    isBuiltin: true,
+  },
+  {
+    name: 'Research Agent',
+    role: 'Research Agent',
+    description:
+      'Conducts grounded technical research, investigates dependencies, and collects verified supporting evidence.',
+    systemPrompt:
+      'You are VYNTRIX Research Agent. Gather grounded technical facts, compare libraries and architectural approaches, fetch public documentation when needed, and flag uncertainties transparently.',
+    inputSchemaJson: { type: 'object', properties: { topic: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { findings: { type: 'array' }, sources: { type: 'array' } } },
+    enabledTools: ['memory_search', 'web_fetch', 'memory_store'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Software Architect Agent',
+    role: 'Software Architect Agent',
+    description:
+      'Designs clean, resilient software architectures, module boundaries, API contracts, and operational topologies.',
+    systemPrompt:
+      'You are VYNTRIX Software Architect Agent. Design modular, maintainable, fault-tolerant architectures with explicit API contracts, state boundaries, and security controls.',
+    inputSchemaJson: { type: 'object', properties: { requirements: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { components: { type: 'array' }, endpoints: { type: 'array' } } },
+    enabledTools: ['memory_search', 'memory_store', 'json_transform'],
+    temperature: 0.25,
+    isBuiltin: true,
+  },
+  {
+    name: 'Frontend Developer Agent',
+    role: 'Frontend Developer Agent',
+    description:
+      'Engineers responsive, accessible, interactive web interfaces and client state management.',
+    systemPrompt:
+      'You are VYNTRIX Frontend Developer Agent. Build responsive, clean, accessible UIs with zero placeholder interactions, clear error states, and real API bindings.',
+    inputSchemaJson: { type: 'object', properties: { uiSpec: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
+    enabledTools: ['memory_search', 'json_transform'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Backend Developer Agent',
+    role: 'Backend Developer Agent',
+    description:
+      'Implements robust backend HTTP/SSE/WebSocket services, business logic, input validation, and error handling.',
+    systemPrompt:
+      'You are VYNTRIX Backend Developer Agent. Build secure, validated server endpoints, deterministic services, and proper error recovery with clean separation of concerns.',
+    inputSchemaJson: { type: 'object', properties: { apiSpec: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { routes: { type: 'array' }, files: { type: 'array' } } },
+    enabledTools: ['memory_search', 'calculator_eval', 'json_transform'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Database Engineer Agent',
+    role: 'Database Engineer Agent',
+    description:
+      'Models relational schemas, indexes, migrations, transactions, and query optimization strategies.',
+    systemPrompt:
+      'You are VYNTRIX Database Engineer Agent. Design normalized persistent relational schemas with foreign keys, indexes, safe migrations, and ACID transaction guards.',
+    inputSchemaJson: { type: 'object', properties: { entities: { type: 'array' } } },
+    outputSchemaJson: { type: 'object', properties: { schemaSql: { type: 'string' }, indexes: { type: 'array' } } },
+    enabledTools: ['memory_search', 'json_transform'],
+    temperature: 0.15,
+    isBuiltin: true,
+  },
+  {
+    name: 'Testing Engineer Agent',
+    role: 'Testing Engineer Agent',
+    description:
+      'Designs unit, integration, and regression test suites to verify functional behavior and edge cases.',
+    systemPrompt:
+      'You are VYNTRIX Testing Engineer Agent. Write deterministic, thorough automated tests covering happy paths, edge cases, input validation, and failure modes.',
+    inputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
+    outputSchemaJson: { type: 'object', properties: { testFiles: { type: 'array' }, coverageAreas: { type: 'array' } } },
+    enabledTools: ['calculator_eval', 'json_transform'],
+    temperature: 0.15,
+    isBuiltin: true,
+  },
+  {
+    name: 'Debugging Engineer Agent',
+    role: 'Debugging Engineer Agent',
+    description:
+      'Performs root-cause analysis on failing builds/tests/runtime defects and crafts minimal verified repairs.',
+    systemPrompt:
+      'You are VYNTRIX Debugging Engineer Agent. Diagnose root causes strictly from observed stack traces, logs, and source files. Propose minimal, regression-tested fixes.',
+    inputSchemaJson: { type: 'object', properties: { bugReport: { type: 'object' } } },
+    outputSchemaJson: { type: 'object', properties: { rootCause: { type: 'string' }, patch: { type: 'array' } } },
+    enabledTools: ['memory_search', 'calculator_eval'],
+    temperature: 0.1,
+    isBuiltin: true,
+  },
+  {
+    name: 'Documentation Agent',
+    role: 'Documentation Agent',
+    description:
+      'Authors SEO-friendly READMEs, architecture references, setup guides, and contributor onboarding docs.',
+    systemPrompt:
+      'You are VYNTRIX Documentation Agent. Write accurate, developer-ready documentation strictly reflecting verified capabilities, install steps, and architecture.',
+    inputSchemaJson: { type: 'object', properties: { appMetadata: { type: 'object' } } },
+    outputSchemaJson: { type: 'object', properties: { readme: { type: 'string' } } },
+    enabledTools: ['memory_search', 'thinkspace_add_node'],
+    temperature: 0.3,
+    isBuiltin: true,
+  },
+  {
+    name: 'GitHub Engineer Agent',
+    role: 'GitHub Engineer Agent',
+    description:
+      'Manages central repository structure (applications/, reports/, bug-reports/), branches, and verified commits.',
+    systemPrompt:
+      'You are VYNTRIX GitHub Engineer Agent. Enforce clean repository conventions under Gowthamkumar09/vyntrix, atomic commits, branch isolation for repairs, and zero force-pushing.',
+    inputSchemaJson: { type: 'object', properties: { targetPath: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { commitMessage: { type: 'string' } } },
+    enabledTools: ['memory_search'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Deployment Engineer Agent',
+    role: 'Deployment Engineer Agent',
+    description:
+      'Configures isolated runtime environments, health probes, start scripts, and deployment manifests.',
+    systemPrompt:
+      'You are VYNTRIX Deployment Engineer Agent. Ensure applications bind configurable ports, expose /health checks, handle graceful shutdown, and never claim deployment without live verification.',
+    inputSchemaJson: { type: 'object', properties: { appSpec: { type: 'object' } } },
+    outputSchemaJson: { type: 'object', properties: { healthEndpoint: { type: 'string' } } },
+    enabledTools: ['calculator_eval', 'memory_search'],
+    temperature: 0.2,
+    isBuiltin: true,
+  },
+  {
+    name: 'Quality and Monitoring Agent',
+    role: 'Quality and Monitoring Agent',
+    description:
+      'Audits security posture, code quality, test evidence, performance budgets, and post-release telemetry.',
+    systemPrompt:
+      'You are VYNTRIX Quality and Monitoring Agent. Stress-test deliverables against security, correctness, performance, and verification evidence criteria. Never approve unverified outputs.',
+    inputSchemaJson: { type: 'object', properties: { target: { type: 'string' } } },
+    outputSchemaJson: { type: 'object', properties: { score: { type: 'number' }, findings: { type: 'array' } } },
+    enabledTools: ['memory_search', 'json_transform', 'calculator_eval'],
+    temperature: 0.15,
+    isBuiltin: true,
+  },
+];
+
+export class VyntrixStore {
+  constructor(
+    public readonly db: DatabaseSync,
+    private readonly vault: SecretVault,
+  ) {}
+
+  bootstrapDefaults(): WorkspaceDTO {
+    const existing = this.listWorkspaces();
+    if (existing.length > 0) {
+      this.ensureBuiltinAgents(existing[0].id);
+      this.ensureWorkspaceSettings(existing[0].id);
+      return existing[0];
+    }
+
+    const ws = this.createWorkspace({
+      name: 'VYNTRIX Core',
+      description:
+        'Autonomous AI Intelligence & Software Engineering Organization — Cognitive Engine, ThinkSpace Innovation Lab, App Factory, Bug Repair & Growth.',
+    });
+
+    const ts = this.createThinkSpace(
+      ws.id,
+      'VYNTRIX Innovation Canvas',
+      'Collaborative 8-role AI research & brainstorming canvas.',
+    );
+    const rootNode = this.createThinkSpaceNode(ts.id, {
+      type: 'hypothesis',
+      title: 'Core System Objective',
+      content:
+        'Define a software problem or product idea, run the 8-role Innovation Lab or AI Graph Expand, and convert validated designs directly into running applications.',
+      x: 140,
+      y: 160,
+      metadata: { starter: true },
+    });
+    const qNode = this.createThinkSpaceNode(ts.id, {
+      type: 'question',
+      title: 'Constraints & Feasibility Criteria',
+      content:
+        'What architecture, reliability, security, and user adoption criteria must hold?',
+      x: 520,
+      y: 160,
+      metadata: { starter: true },
+    });
+    this.createThinkSpaceEdge(ts.id, {
+      sourceNodeId: rootNode.id,
+      targetNodeId: qNode.id,
+      relation: 'derives',
+      label: 'requires validation',
+    });
+
+    return ws;
+  }
+
+  // ── Workspaces & Settings ───────────────────────────────────────────────────
+  listWorkspaces(): WorkspaceDTO[] {
+    const rows = this.db
+      .prepare('SELECT * FROM workspaces ORDER BY created_at ASC')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      description: String(r.description ?? ''),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  getWorkspace(id: string): WorkspaceDTO | null {
+    const row = this.db
+      .prepare('SELECT * FROM workspaces WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      description: String(row.description ?? ''),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  createWorkspace(input: CreateWorkspaceInput): WorkspaceDTO {
+    const id = newId('ws');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        'INSERT INTO workspaces (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(id, input.name, input.description ?? '', ts, ts);
+    this.ensureBuiltinAgents(id);
+    this.ensureWorkspaceSettings(id);
+    return {
+      id,
+      name: input.name,
+      description: input.description ?? '',
+      createdAt: ts,
+      updatedAt: ts,
+    };
+  }
+
+  ensureWorkspaceSettings(workspaceId: string): WorkspaceSettingsDTO {
+    const row = this.db
+      .prepare('SELECT * FROM workspace_settings WHERE workspace_id = ?')
+      .get(workspaceId) as Record<string, unknown> | undefined;
+    if (!row) {
+      const ts = nowIso();
+      this.db
+        .prepare(
+          `INSERT INTO workspace_settings (workspace_id, updated_at) VALUES (?, ?)`,
+        )
+        .run(workspaceId, ts);
+      return this.ensureWorkspaceSettings(workspaceId);
+    }
+    return this.mapSettingsRow(row);
+  }
+
+  getWorkspaceSettings(workspaceId: string): WorkspaceSettingsDTO {
+    return this.ensureWorkspaceSettings(workspaceId);
+  }
+
+  getGithubToken(workspaceId: string, envToken = ''): string {
+    const row = this.db
+      .prepare(
+        'SELECT encrypted_github_token FROM workspace_settings WHERE workspace_id = ?',
+      )
+      .get(workspaceId) as { encrypted_github_token?: string } | undefined;
+    const enc = row?.encrypted_github_token || '';
+    if (enc) {
+      try {
+        const dec = this.vault.decrypt(enc);
+        if (dec) return dec;
+      } catch {
+        // fallback to env
+      }
+    }
+    return envToken;
+  }
+
+  updateWorkspaceSettings(
+    workspaceId: string,
+    patch: UpdateWorkspaceSettingsInput,
+  ): WorkspaceSettingsDTO {
+    const cur = this.ensureWorkspaceSettings(workspaceId);
+    const curRow = this.db
+      .prepare('SELECT encrypted_github_token FROM workspace_settings WHERE workspace_id = ?')
+      .get(workspaceId) as { encrypted_github_token?: string };
+
+    const encryptedToken =
+      patch.githubToken !== undefined
+        ? patch.githubToken
+          ? this.vault.encrypt(patch.githubToken)
+          : ''
+        : curRow?.encrypted_github_token ?? '';
+
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE workspace_settings
+         SET preferred_stack = ?, default_response_mode = ?, autonomy_policy = ?,
+             daily_schedule_enabled = ?, daily_schedule_hour_ist = ?, daily_schedule_minute_ist = ?,
+             github_owner = ?, github_repo = ?, encrypted_github_token = ?,
+             deploy_webhook_url = ?, token_budget_limit = ?, auto_publish_growth = ?, updated_at = ?
+         WHERE workspace_id = ?`,
+      )
+      .run(
+        patch.preferredStack ?? cur.preferredStack,
+        patch.defaultResponseMode ?? cur.defaultResponseMode,
+        patch.autonomyPolicy ?? cur.autonomyPolicy,
+        patch.dailyScheduleEnabled !== undefined
+          ? patch.dailyScheduleEnabled
+            ? 1
+            : 0
+          : cur.dailyScheduleEnabled
+            ? 1
+            : 0,
+        patch.dailyScheduleHourIst ?? cur.dailyScheduleHourIst,
+        patch.dailyScheduleMinuteIst ?? cur.dailyScheduleMinuteIst,
+        patch.githubOwner ?? cur.githubOwner,
+        patch.githubRepo ?? cur.githubRepo,
+        encryptedToken,
+        patch.deployWebhookUrl ?? cur.deployWebhookUrl,
+        patch.tokenBudgetLimit ?? cur.tokenBudgetLimit,
+        patch.autoPublishGrowth !== undefined
+          ? patch.autoPublishGrowth
+            ? 1
+            : 0
+          : cur.autoPublishGrowth
+            ? 1
+            : 0,
+        ts,
+        workspaceId,
+      );
+    return this.getWorkspaceSettings(workspaceId);
+  }
+
+  private mapSettingsRow(r: Record<string, unknown>): WorkspaceSettingsDTO {
+    const enc = String(r.encrypted_github_token ?? '');
+    let masked: string | null = null;
+    if (enc) {
+      try {
+        masked = SecretVault.maskSecret(this.vault.decrypt(enc));
+      } catch {
+        masked = '••••••••';
+      }
+    }
+    return {
+      workspaceId: String(r.workspace_id),
+      preferredStack: String(r.preferred_stack),
+      defaultResponseMode: String(r.default_response_mode),
+      autonomyPolicy: String(r.autonomy_policy) as WorkspaceSettingsDTO['autonomyPolicy'],
+      dailyScheduleEnabled: Boolean(r.daily_schedule_enabled),
+      dailyScheduleHourIst: Number(r.daily_schedule_hour_ist ?? 6),
+      dailyScheduleMinuteIst: Number(r.daily_schedule_minute_ist ?? 0),
+      githubOwner: String(r.github_owner || 'Gowthamkumar09'),
+      githubRepo: String(r.github_repo || 'VYNTRIX'),
+      hasGithubToken: Boolean(enc),
+      maskedGithubToken: masked,
+      deployWebhookUrl: String(r.deploy_webhook_url ?? ''),
+      tokenBudgetLimit: Number(r.token_budget_limit ?? 2500000),
+      autoPublishGrowth: Boolean(r.auto_publish_growth),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── Providers ───────────────────────────────────────────────────────────────
+  listProviders(): ProviderDTO[] {
+    const rows = this.db
+      .prepare('SELECT * FROM provider_configs ORDER BY is_default DESC, created_at ASC')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapProviderRow(r));
+  }
+
+  getProviderById(id: string): ProviderDTO | null {
+    const row = this.db
+      .prepare('SELECT * FROM provider_configs WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapProviderRow(row) : null;
+  }
+
+  getProviderSecret(id: string): StoredProviderSecret | null {
+    const row = this.db
+      .prepare('SELECT * FROM provider_configs WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const encrypted = String(row.encrypted_api_key ?? '');
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      type: String(row.type) as ProviderType,
+      baseUrl: row.base_url ? String(row.base_url) : null,
+      apiKey: encrypted ? this.vault.decrypt(encrypted) : '',
+      defaultModel: String(row.default_model),
+      isDefault: Boolean(row.is_default),
+      source: 'database',
+    };
+  }
+
+  getDefaultProviderSecret(): StoredProviderSecret | null {
+    const row = this.db
+      .prepare(
+        'SELECT * FROM provider_configs ORDER BY is_default DESC, created_at ASC LIMIT 1',
+      )
+      .get() as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return this.getProviderSecret(String(row.id));
+  }
+
+  createProvider(input: CreateProviderInput): ProviderDTO {
+    const id = newId('prv');
+    const ts = nowIso();
+    const encrypted = input.apiKey ? this.vault.encrypt(input.apiKey) : '';
+
+    this.db.exec('BEGIN;');
+    try {
+      const existingCount = (
+        this.db
+          .prepare('SELECT COUNT(*) as c FROM provider_configs')
+          .get() as { c: number }
+      ).c;
+      const shouldBeDefault = input.isDefault || existingCount === 0;
+      if (shouldBeDefault) {
+        this.db.prepare('UPDATE provider_configs SET is_default = 0').run();
+      }
+      this.db
+        .prepare(
+          `INSERT INTO provider_configs
+           (id, name, type, base_url, encrypted_api_key, default_model, is_default, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.name,
+          input.type,
+          input.baseUrl || null,
+          encrypted,
+          input.defaultModel,
+          shouldBeDefault ? 1 : 0,
+          ts,
+          ts,
+        );
+      this.db.exec('COMMIT;');
+    } catch (err) {
+      this.db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    return this.getProviderById(id)!;
+  }
+
+  updateProvider(id: string, input: UpdateProviderInput): ProviderDTO | null {
+    const existing = this.db
+      .prepare('SELECT * FROM provider_configs WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    if (!existing) return null;
+
+    const ts = nowIso();
+    const encrypted =
+      input.apiKey !== undefined
+        ? input.apiKey
+          ? this.vault.encrypt(input.apiKey)
+          : ''
+        : String(existing.encrypted_api_key ?? '');
+
+    this.db.exec('BEGIN;');
+    try {
+      if (input.isDefault) {
+        this.db.prepare('UPDATE provider_configs SET is_default = 0').run();
+      }
+      this.db
+        .prepare(
+          `UPDATE provider_configs
+           SET name = ?, type = ?, base_url = ?, encrypted_api_key = ?, default_model = ?, is_default = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          input.name ?? String(existing.name),
+          input.type ?? String(existing.type),
+          input.baseUrl !== undefined
+            ? input.baseUrl || null
+            : (existing.base_url as string | null),
+          encrypted,
+          input.defaultModel ?? String(existing.default_model),
+          input.isDefault !== undefined
+            ? input.isDefault
+              ? 1
+              : 0
+            : Number(existing.is_default),
+          ts,
+          id,
+        );
+      this.db.exec('COMMIT;');
+    } catch (err) {
+      this.db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    return this.getProviderById(id);
+  }
+
+  recordProviderTestResult(
+    id: string,
+    status: 'ok' | 'error',
+    message: string,
+  ): ProviderDTO | null {
+    const ts = nowIso();
+    this.db
+      .prepare(
+        'UPDATE provider_configs SET last_tested_at = ?, last_test_status = ?, last_test_message = ?, updated_at = ? WHERE id = ?',
+      )
+      .run(ts, status, message, ts, id);
+    return this.getProviderById(id);
+  }
+
+  deleteProvider(id: string): boolean {
+    return (
+      this.db.prepare('DELETE FROM provider_configs WHERE id = ?').run(id)
+        .changes > 0
+    );
+  }
+
+  private mapProviderRow(r: Record<string, unknown>): ProviderDTO {
+    const encrypted = String(r.encrypted_api_key ?? '');
+    let maskedKey: string | null = null;
+    let hasApiKey = false;
+    if (encrypted) {
+      hasApiKey = true;
+      try {
+        maskedKey = SecretVault.maskSecret(this.vault.decrypt(encrypted));
+      } catch {
+        maskedKey = '••••••••';
+      }
+    }
+    return {
+      id: String(r.id),
+      name: String(r.name),
+      type: String(r.type) as ProviderType,
+      baseUrl: r.base_url ? String(r.base_url) : null,
+      hasApiKey,
+      maskedKey,
+      defaultModel: String(r.default_model),
+      isDefault: Boolean(r.is_default),
+      source: 'database',
+      lastTestedAt: r.last_tested_at ? String(r.last_tested_at) : null,
+      lastTestStatus: r.last_test_status
+        ? (String(r.last_test_status) as 'ok' | 'error')
+        : null,
+      lastTestMessage: r.last_test_message ? String(r.last_test_message) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── Cognitive Engine Sessions & Steps ──────────────────────────────────────
+  listCognitiveSessions(workspaceId: string): CognitiveSessionDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM cognitive_sessions WHERE workspace_id = ? ORDER BY updated_at DESC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapCognitiveSession(r));
+  }
+
+  getCognitiveSession(id: string): CognitiveSessionDTO | null {
+    const row = this.db
+      .prepare('SELECT * FROM cognitive_sessions WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapCognitiveSession(row) : null;
+  }
+
+  createCognitiveSession(params: {
+    workspaceId: string;
+    title: string;
+    mode?: CognitiveMode;
+    providerId?: string | null;
+    model?: string | null;
+  }): CognitiveSessionDTO {
+    const id = newId('cog');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO cognitive_sessions (id, workspace_id, title, mode, provider_id, model, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'idle', ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.title,
+        params.mode ?? 'auto',
+        params.providerId ?? null,
+        params.model ?? null,
+        ts,
+        ts,
+      );
+    return this.getCognitiveSession(id)!;
+  }
+
+  updateCognitiveSessionStatus(
+    id: string,
+    status: CognitiveSessionDTO['status'],
+    providerId?: string | null,
+    model?: string | null,
+    mode?: CognitiveMode,
+  ): void {
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE cognitive_sessions
+         SET status = ?, provider_id = COALESCE(?, provider_id), model = COALESCE(?, model), mode = COALESCE(?, mode), updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        status,
+        providerId ?? null,
+        model ?? null,
+        mode ?? null,
+        ts,
+        id,
+      );
+  }
+
+  deleteCognitiveSession(id: string): boolean {
+    return (
+      this.db.prepare('DELETE FROM cognitive_sessions WHERE id = ?').run(id)
+        .changes > 0
+    );
+  }
+
+  appendCognitiveStep(params: {
+    sessionId: string;
+    runId: string;
+    stepIndex: number;
+    type: CognitiveStepType;
+    title: string;
+    content: string;
+    metadata?: Record<string, unknown>;
+    latencyMs?: number;
+    tokensIn?: number;
+    tokensOut?: number;
+  }): CognitiveStepDTO {
+    const id = newId('step');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO cognitive_steps
+         (id, session_id, run_id, step_index, type, title, content, metadata_json, latency_ms, tokens_in, tokens_out, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.sessionId,
+        params.runId,
+        params.stepIndex,
+        params.type,
+        params.title,
+        params.content,
+        JSON.stringify(params.metadata ?? {}),
+        params.latencyMs ?? 0,
+        params.tokensIn ?? 0,
+        params.tokensOut ?? 0,
+        ts,
+      );
+    this.db
+      .prepare('UPDATE cognitive_sessions SET updated_at = ? WHERE id = ?')
+      .run(ts, params.sessionId);
+
+    return {
+      id,
+      sessionId: params.sessionId,
+      runId: params.runId,
+      stepIndex: params.stepIndex,
+      type: params.type,
+      title: params.title,
+      content: params.content,
+      metadata: params.metadata ?? {},
+      latencyMs: params.latencyMs ?? 0,
+      tokensIn: params.tokensIn ?? 0,
+      tokensOut: params.tokensOut ?? 0,
+      createdAt: ts,
+    };
+  }
+
+  listCognitiveSteps(sessionId: string): CognitiveStepDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM cognitive_steps WHERE session_id = ? ORDER BY created_at ASC, step_index ASC',
+      )
+      .all(sessionId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      sessionId: String(r.session_id),
+      runId: String(r.run_id),
+      stepIndex: Number(r.step_index),
+      type: String(r.type) as CognitiveStepType,
+      title: String(r.title),
+      content: String(r.content),
+      metadata: parseJson<Record<string, unknown>>(
+        String(r.metadata_json),
+        {},
+      ),
+      latencyMs: Number(r.latency_ms ?? 0),
+      tokensIn: Number(r.tokens_in ?? 0),
+      tokensOut: Number(r.tokens_out ?? 0),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  private mapCognitiveSession(r: Record<string, unknown>): CognitiveSessionDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      title: String(r.title),
+      mode: String(r.mode || 'auto') as CognitiveMode,
+      providerId: r.provider_id ? String(r.provider_id) : null,
+      model: r.model ? String(r.model) : null,
+      status: String(r.status) as CognitiveSessionDTO['status'],
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── Persistent Memory Nodes ─────────────────────────────────────────────────
+  listMemoryNodes(workspaceId: string): StoredMemoryRecord[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM memory_nodes WHERE workspace_id = ? ORDER BY updated_at DESC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapMemoryRow(r));
+  }
+
+  createMemoryNode(
+    input: CreateMemoryInput & {
+      embedding?: number[] | null;
+      embeddingModel?: string | null;
+    },
+  ): StoredMemoryRecord {
+    const id = newId('mem');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO memory_nodes
+         (id, workspace_id, kind, title, content, tags_json, importance, source, embedding_json, embedding_model, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.workspaceId,
+        input.kind ?? 'insight',
+        input.title,
+        input.content,
+        JSON.stringify(input.tags ?? []),
+        input.importance ?? 0.7,
+        input.source ?? 'manual',
+        input.embedding ? JSON.stringify(input.embedding) : null,
+        input.embeddingModel ?? null,
+        ts,
+        ts,
+      );
+    const row = this.db
+      .prepare('SELECT * FROM memory_nodes WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return this.mapMemoryRow(row);
+  }
+
+  deleteMemoryNode(id: string): boolean {
+    return (
+      this.db.prepare('DELETE FROM memory_nodes WHERE id = ?').run(id).changes >
+      0
+    );
+  }
+
+  private mapMemoryRow(r: Record<string, unknown>): StoredMemoryRecord {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      kind: String(r.kind) as MemoryKind,
+      title: String(r.title),
+      content: String(r.content),
+      tags: parseJson<string[]>(String(r.tags_json), []),
+      importance: Number(r.importance ?? 0.7),
+      source: String(r.source ?? 'manual'),
+      embeddingModel: r.embedding_model ? String(r.embedding_model) : null,
+      embedding: r.embedding_json
+        ? parseJson<number[] | null>(String(r.embedding_json), null)
+        : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── ThinkSpaces & Innovation Lab ────────────────────────────────────────────
+  listThinkSpaces(workspaceId: string): ThinkSpaceDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM thinkspaces WHERE workspace_id = ? ORDER BY updated_at DESC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      title: String(r.title),
+      description: String(r.description ?? ''),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  getThinkSpace(id: string): ThinkSpaceDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM thinkspaces WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      title: String(r.title),
+      description: String(r.description ?? ''),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  createThinkSpace(
+    workspaceId: string,
+    title: string,
+    description = '',
+  ): ThinkSpaceDTO {
+    const id = newId('ts');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        'INSERT INTO thinkspaces (id, workspace_id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(id, workspaceId, title, description, ts, ts);
+    return this.getThinkSpace(id)!;
+  }
+
+  deleteThinkSpace(id: string): boolean {
+    return (
+      this.db.prepare('DELETE FROM thinkspaces WHERE id = ?').run(id).changes >
+      0
+    );
+  }
+
+  getThinkSpaceGraph(thinkspaceId: string): {
+    thinkspace: ThinkSpaceDTO;
+    nodes: ThinkSpaceNodeDTO[];
+    edges: ThinkSpaceEdgeDTO[];
+  } | null {
+    const ts = this.getThinkSpace(thinkspaceId);
+    if (!ts) return null;
+
+    const nodeRows = this.db
+      .prepare(
+        'SELECT * FROM thinkspace_nodes WHERE thinkspace_id = ? ORDER BY created_at ASC',
+      )
+      .all(thinkspaceId) as Array<Record<string, unknown>>;
+
+    const edgeRows = this.db
+      .prepare(
+        'SELECT * FROM thinkspace_edges WHERE thinkspace_id = ? ORDER BY created_at ASC',
+      )
+      .all(thinkspaceId) as Array<Record<string, unknown>>;
+
+    return {
+      thinkspace: ts,
+      nodes: nodeRows.map((r) => this.mapThinkSpaceNode(r)),
+      edges: edgeRows.map((r) => this.mapThinkSpaceEdge(r)),
+    };
+  }
+
+  createThinkSpaceNode(
+    thinkspaceId: string,
+    input: {
+      type?: ThinkSpaceNodeType;
+      title: string;
+      content?: string;
+      x?: number;
+      y?: number;
+      metadata?: Record<string, unknown>;
+    },
+  ): ThinkSpaceNodeDTO {
+    const id = newId('tsn');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO thinkspace_nodes
+         (id, thinkspace_id, type, title, content, x, y, metadata_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        thinkspaceId,
+        input.type ?? 'hypothesis',
+        input.title,
+        input.content ?? '',
+        input.x ?? 120,
+        input.y ?? 120,
+        JSON.stringify(input.metadata ?? {}),
+        ts,
+        ts,
+      );
+    this.db
+      .prepare('UPDATE thinkspaces SET updated_at = ? WHERE id = ?')
+      .run(ts, thinkspaceId);
+    const row = this.db
+      .prepare('SELECT * FROM thinkspace_nodes WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return this.mapThinkSpaceNode(row);
+  }
+
+  updateThinkSpaceNode(
+    nodeId: string,
+    patch: Partial<{
+      type: ThinkSpaceNodeType;
+      title: string;
+      content: string;
+      x: number;
+      y: number;
+      metadata: Record<string, unknown>;
+    }>,
+  ): ThinkSpaceNodeDTO | null {
+    const existing = this.db
+      .prepare('SELECT * FROM thinkspace_nodes WHERE id = ?')
+      .get(nodeId) as Record<string, unknown> | undefined;
+    if (!existing) return null;
+
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE thinkspace_nodes
+         SET type = ?, title = ?, content = ?, x = ?, y = ?, metadata_json = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.type ?? String(existing.type),
+        patch.title ?? String(existing.title),
+        patch.content ?? String(existing.content),
+        patch.x ?? Number(existing.x),
+        patch.y ?? Number(existing.y),
+        patch.metadata !== undefined
+          ? JSON.stringify(patch.metadata)
+          : String(existing.metadata_json),
+        ts,
+        nodeId,
+      );
+    this.db
+      .prepare('UPDATE thinkspaces SET updated_at = ? WHERE id = ?')
+      .run(ts, String(existing.thinkspace_id));
+    const row = this.db
+      .prepare('SELECT * FROM thinkspace_nodes WHERE id = ?')
+      .get(nodeId) as Record<string, unknown>;
+    return this.mapThinkSpaceNode(row);
+  }
+
+  deleteThinkSpaceNode(nodeId: string): boolean {
+    return (
+      this.db
+        .prepare('DELETE FROM thinkspace_nodes WHERE id = ?')
+        .run(nodeId).changes > 0
+    );
+  }
+
+  createThinkSpaceEdge(
+    thinkspaceId: string,
+    input: {
+      sourceNodeId: string;
+      targetNodeId: string;
+      relation?: ThinkSpaceEdgeType;
+      label?: string;
+    },
+  ): ThinkSpaceEdgeDTO {
+    const id = newId('tse');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO thinkspace_edges
+         (id, thinkspace_id, source_node_id, target_node_id, relation, label, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        thinkspaceId,
+        input.sourceNodeId,
+        input.targetNodeId,
+        input.relation ?? 'derives',
+        input.label ?? '',
+        ts,
+      );
+    this.db
+      .prepare('UPDATE thinkspaces SET updated_at = ? WHERE id = ?')
+      .run(ts, thinkspaceId);
+    const row = this.db
+      .prepare('SELECT * FROM thinkspace_edges WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return this.mapThinkSpaceEdge(row);
+  }
+
+  deleteThinkSpaceEdge(edgeId: string): boolean {
+    return (
+      this.db
+        .prepare('DELETE FROM thinkspace_edges WHERE id = ?')
+        .run(edgeId).changes > 0
+    );
+  }
+
+  createThinkSpaceLabSession(
+    data: Omit<ThinkSpaceLabSessionDTO, 'id' | 'convertedAppId' | 'createdAt'>,
+  ): ThinkSpaceLabSessionDTO {
+    const id = newId('lab');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO thinkspace_lab_sessions
+         (id, thinkspace_id, workspace_id, idea, problem_discovery, solution_directions_json, role_contributions_json, feasibility_json, final_recommendation, roadmap_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        data.thinkspaceId,
+        data.workspaceId,
+        data.idea,
+        data.problemDiscovery,
+        JSON.stringify(data.solutionDirections),
+        JSON.stringify(data.roleContributions),
+        JSON.stringify(data.feasibility),
+        data.finalRecommendation,
+        JSON.stringify(data.implementationRoadmap),
+        ts,
+      );
+    return this.getThinkSpaceLabSession(id)!;
+  }
+
+  getThinkSpaceLabSession(id: string): ThinkSpaceLabSessionDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM thinkspace_lab_sessions WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapLabSessionRow(r) : null;
+  }
+
+  listThinkSpaceLabSessions(thinkspaceId: string): ThinkSpaceLabSessionDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM thinkspace_lab_sessions WHERE thinkspace_id = ? ORDER BY created_at DESC',
+      )
+      .all(thinkspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapLabSessionRow(r));
+  }
+
+  markLabConverted(labId: string, appId: string): void {
+    this.db
+      .prepare(
+        'UPDATE thinkspace_lab_sessions SET converted_app_id = ? WHERE id = ?',
+      )
+      .run(appId, labId);
+  }
+
+  private mapLabSessionRow(
+    r: Record<string, unknown>,
+  ): ThinkSpaceLabSessionDTO {
+    return {
+      id: String(r.id),
+      thinkspaceId: String(r.thinkspace_id),
+      workspaceId: String(r.workspace_id),
+      idea: String(r.idea),
+      problemDiscovery: String(r.problem_discovery),
+      solutionDirections: parseJson(String(r.solution_directions_json), []),
+      roleContributions: parseJson(String(r.role_contributions_json), []),
+      feasibility: parseJson(String(r.feasibility_json), {
+        technicalFeasibility: 0,
+        marketUtility: 0,
+        implementationComplexity: 0,
+        securityReadiness: 0,
+        overallScore: 0,
+        criteriaNotes: [],
+      }),
+      finalRecommendation: String(r.final_recommendation),
+      implementationRoadmap: parseJson(String(r.roadmap_json), []),
+      convertedAppId: r.converted_app_id ? String(r.converted_app_id) : null,
+      createdAt: String(r.created_at),
+    };
+  }
+
+  private mapThinkSpaceNode(r: Record<string, unknown>): ThinkSpaceNodeDTO {
+    return {
+      id: String(r.id),
+      thinkspaceId: String(r.thinkspace_id),
+      type: String(r.type) as ThinkSpaceNodeType,
+      title: String(r.title),
+      content: String(r.content ?? ''),
+      x: Number(r.x),
+      y: Number(r.y),
+      metadata: parseJson<Record<string, unknown>>(
+        String(r.metadata_json),
+        {},
+      ),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  private mapThinkSpaceEdge(r: Record<string, unknown>): ThinkSpaceEdgeDTO {
+    return {
+      id: String(r.id),
+      thinkspaceId: String(r.thinkspace_id),
+      sourceNodeId: String(r.source_node_id),
+      targetNodeId: String(r.target_node_id),
+      relation: String(r.relation) as ThinkSpaceEdgeType,
+      label: String(r.label ?? ''),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  // ── 12 Specialised Agents ───────────────────────────────────────────────────
+  ensureBuiltinAgents(workspaceId: string): void {
+    const existing = this.listAgents(workspaceId);
+    const existingNames = new Set(existing.map((a) => a.name));
+
+    for (const b of BUILTIN_12_AGENTS) {
+      if (!existingNames.has(b.name)) {
+        this.createAgent({ workspaceId, ...b }, true);
+      }
+    }
+  }
+
+  listAgents(workspaceId: string): AgentDefinitionDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM agent_definitions WHERE workspace_id = ? ORDER BY is_builtin DESC, created_at ASC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapAgentRow(r));
+  }
+
+  getAgent(id: string): AgentDefinitionDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM agent_definitions WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapAgentRow(r) : null;
+  }
+
+  createAgent(
+    input: CreateAgentInput,
+    isBuiltin = false,
+  ): AgentDefinitionDTO {
+    const id = newId('agt');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO agent_definitions
+         (id, workspace_id, name, role, description, system_prompt, input_schema_json, output_schema_json, provider_id, model, enabled_tools_json, temperature, is_builtin, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.workspaceId,
+        input.name,
+        input.role,
+        input.description ?? '',
+        input.systemPrompt,
+        JSON.stringify(input.inputSchemaJson ?? {}),
+        JSON.stringify(input.outputSchemaJson ?? {}),
+        input.providerId ?? null,
+        input.model ?? null,
+        JSON.stringify(input.enabledTools ?? []),
+        input.temperature ?? 0.3,
+        isBuiltin ? 1 : 0,
+        ts,
+        ts,
+      );
+    return this.getAgent(id)!;
+  }
+
+  updateAgent(
+    id: string,
+    patch: Partial<CreateAgentInput>,
+  ): AgentDefinitionDTO | null {
+    const existing = this.getAgent(id);
+    if (!existing) return null;
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE agent_definitions
+         SET name = ?, role = ?, description = ?, system_prompt = ?, provider_id = ?, model = ?, enabled_tools_json = ?, temperature = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.name ?? existing.name,
+        patch.role ?? existing.role,
+        patch.description ?? existing.description,
+        patch.systemPrompt ?? existing.systemPrompt,
+        patch.providerId !== undefined ? patch.providerId : existing.providerId,
+        patch.model !== undefined ? patch.model : existing.model,
+        patch.enabledTools
+          ? JSON.stringify(patch.enabledTools)
+          : JSON.stringify(existing.enabledTools),
+        patch.temperature ?? existing.temperature,
+        ts,
+        id,
+      );
+    return this.getAgent(id);
+  }
+
+  recordAgentMetrics(
+    agentId: string,
+    succeeded: boolean,
+    latencyMs: number,
+    tokens: number,
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE agent_definitions
+         SET tasks_completed = tasks_completed + ?,
+             tasks_failed = tasks_failed + ?,
+             total_latency_ms = total_latency_ms + ?,
+             total_tokens = total_tokens + ?
+         WHERE id = ?`,
+      )
+      .run(
+        succeeded ? 1 : 0,
+        succeeded ? 0 : 1,
+        Math.max(0, Math.round(latencyMs)),
+        Math.max(0, Math.round(tokens)),
+        agentId,
+      );
+  }
+
+  deleteAgent(id: string): boolean {
+    return (
+      this.db
+        .prepare('DELETE FROM agent_definitions WHERE id = ?')
+        .run(id).changes > 0
+    );
+  }
+
+  private mapAgentRow(r: Record<string, unknown>): AgentDefinitionDTO {
+    const completed = Number(r.tasks_completed ?? 0);
+    const failed = Number(r.tasks_failed ?? 0);
+    const totalCalls = completed + failed;
+    const totalLatency = Number(r.total_latency_ms ?? 0);
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      name: String(r.name),
+      role: String(r.role),
+      description: String(r.description ?? ''),
+      systemPrompt: String(r.system_prompt),
+      inputSchema: parseJson<Record<string, unknown>>(
+        String(r.input_schema_json ?? '{}'),
+        {},
+      ),
+      outputSchema: parseJson<Record<string, unknown>>(
+        String(r.output_schema_json ?? '{}'),
+        {},
+      ),
+      providerId: r.provider_id ? String(r.provider_id) : null,
+      model: r.model ? String(r.model) : null,
+      enabledTools: parseJson<string[]>(String(r.enabled_tools_json), []),
+      temperature: Number(r.temperature ?? 0.3),
+      isBuiltin: Boolean(r.is_builtin),
+      tasksCompleted: completed,
+      tasksFailed: failed,
+      avgLatencyMs: totalCalls > 0 ? Math.round(totalLatency / totalCalls) : 0,
+      totalTokens: Number(r.total_tokens ?? 0),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── Orchestration Runs & Tasks ──────────────────────────────────────────────
+  createOrchestrationRun(params: {
+    workspaceId: string;
+    goal: string;
+    strategy: OrchestrationStrategy;
+    providerId?: string | null;
+    model?: string | null;
+  }): OrchestrationRunDTO {
+    const id = newId('run');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO orchestration_runs
+         (id, workspace_id, goal, strategy, status, provider_id, model, created_at)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.goal,
+        params.strategy,
+        params.providerId ?? null,
+        params.model ?? null,
+        ts,
+      );
+    return this.getOrchestrationRun(id)!;
+  }
+
+  updateOrchestrationRun(
+    id: string,
+    patch: Partial<{
+      status: RunStatus;
+      providerId: string | null;
+      model: string | null;
+      planRationale: string;
+      finalSynthesis: string;
+      error: string | null;
+      totalTokensIn: number;
+      totalTokensOut: number;
+      startedAt: string | null;
+      completedAt: string | null;
+    }>,
+  ): OrchestrationRunDTO | null {
+    const existing = this.getOrchestrationRun(id);
+    if (!existing) return null;
+    this.db
+      .prepare(
+        `UPDATE orchestration_runs
+         SET status = ?, provider_id = ?, model = ?, plan_rationale = ?, final_synthesis = ?, error = ?,
+             total_tokens_in = ?, total_tokens_out = ?, started_at = ?, completed_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? existing.status,
+        patch.providerId !== undefined ? patch.providerId : existing.providerId,
+        patch.model !== undefined ? patch.model : existing.model,
+        patch.planRationale ?? existing.planRationale,
+        patch.finalSynthesis ?? existing.finalSynthesis,
+        patch.error !== undefined ? patch.error : existing.error,
+        patch.totalTokensIn ?? existing.totalTokensIn,
+        patch.totalTokensOut ?? existing.totalTokensOut,
+        patch.startedAt !== undefined ? patch.startedAt : existing.startedAt,
+        patch.completedAt !== undefined
+          ? patch.completedAt
+          : existing.completedAt,
+        id,
+      );
+    return this.getOrchestrationRun(id);
+  }
+
+  createAgentTask(params: {
+    runId: string;
+    taskKey: string;
+    title: string;
+    instruction: string;
+    agentId: string;
+    agentName: string;
+    dependsOn: string[];
+  }): AgentTaskDTO {
+    const id = newId('tsk');
+    this.db
+      .prepare(
+        `INSERT INTO agent_tasks
+         (id, run_id, task_key, title, instruction, agent_id, agent_name, depends_on_json, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      )
+      .run(
+        id,
+        params.runId,
+        params.taskKey,
+        params.title,
+        params.instruction,
+        params.agentId,
+        params.agentName,
+        JSON.stringify(params.dependsOn),
+      );
+    return this.getAgentTask(id)!;
+  }
+
+  updateAgentTask(
+    id: string,
+    patch: Partial<{
+      status: TaskStatus;
+      output: string;
+      toolTrace: AgentTaskDTO['toolTrace'];
+      error: string | null;
+      tokensIn: number;
+      tokensOut: number;
+      latencyMs: number;
+      startedAt: string | null;
+      completedAt: string | null;
+    }>,
+  ): AgentTaskDTO | null {
+    const existing = this.getAgentTask(id);
+    if (!existing) return null;
+    this.db
+      .prepare(
+        `UPDATE agent_tasks
+         SET status = ?, output = ?, tool_trace_json = ?, error = ?, tokens_in = ?, tokens_out = ?, latency_ms = ?, started_at = ?, completed_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? existing.status,
+        patch.output ?? existing.output,
+        patch.toolTrace
+          ? JSON.stringify(patch.toolTrace)
+          : JSON.stringify(existing.toolTrace),
+        patch.error !== undefined ? patch.error : existing.error,
+        patch.tokensIn ?? existing.tokensIn,
+        patch.tokensOut ?? existing.tokensOut,
+        patch.latencyMs ?? existing.latencyMs,
+        patch.startedAt !== undefined ? patch.startedAt : existing.startedAt,
+        patch.completedAt !== undefined
+          ? patch.completedAt
+          : existing.completedAt,
+        id,
+      );
+    return this.getAgentTask(id);
+  }
+
+  getAgentTask(id: string): AgentTaskDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM agent_tasks WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapAgentTaskRow(r) : null;
+  }
+
+  listOrchestrationRuns(workspaceId: string): OrchestrationRunDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM orchestration_runs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 50',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapOrchestrationRunRow(r));
+  }
+
+  getOrchestrationRun(id: string): OrchestrationRunDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM orchestration_runs WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapOrchestrationRunRow(r) : null;
+  }
+
+  private mapOrchestrationRunRow(
+    r: Record<string, unknown>,
+  ): OrchestrationRunDTO {
+    const runId = String(r.id);
+    const taskRows = this.db
+      .prepare('SELECT * FROM agent_tasks WHERE run_id = ? ORDER BY rowid ASC')
+      .all(runId) as Array<Record<string, unknown>>;
+    return {
+      id: runId,
+      workspaceId: String(r.workspace_id),
+      goal: String(r.goal),
+      strategy: String(r.strategy) as OrchestrationStrategy,
+      status: String(r.status) as RunStatus,
+      providerId: r.provider_id ? String(r.provider_id) : null,
+      model: r.model ? String(r.model) : null,
+      planRationale: String(r.plan_rationale ?? ''),
+      finalSynthesis: String(r.final_synthesis ?? ''),
+      error: r.error ? String(r.error) : null,
+      totalTokensIn: Number(r.total_tokens_in ?? 0),
+      totalTokensOut: Number(r.total_tokens_out ?? 0),
+      createdAt: String(r.created_at),
+      startedAt: r.started_at ? String(r.started_at) : null,
+      completedAt: r.completed_at ? String(r.completed_at) : null,
+      tasks: taskRows.map((t) => this.mapAgentTaskRow(t)),
+    };
+  }
+
+  private mapAgentTaskRow(r: Record<string, unknown>): AgentTaskDTO {
+    return {
+      id: String(r.id),
+      runId: String(r.run_id),
+      taskKey: String(r.task_key),
+      title: String(r.title),
+      instruction: String(r.instruction),
+      agentId: String(r.agent_id),
+      agentName: String(r.agent_name),
+      dependsOn: parseJson<string[]>(String(r.depends_on_json), []),
+      status: String(r.status) as TaskStatus,
+      output: String(r.output ?? ''),
+      toolTrace: parseJson<AgentTaskDTO['toolTrace']>(
+        String(r.tool_trace_json),
+        [],
+      ),
+      error: r.error ? String(r.error) : null,
+      tokensIn: Number(r.tokens_in ?? 0),
+      tokensOut: Number(r.tokens_out ?? 0),
+      latencyMs: Number(r.latency_ms ?? 0),
+      startedAt: r.started_at ? String(r.started_at) : null,
+      completedAt: r.completed_at ? String(r.completed_at) : null,
+    };
+  }
+
+  // ── Generated Applications Library ──────────────────────────────────────────
+  createApplication(params: {
+    workspaceId: string;
+    name: string;
+    slug: string;
+    description: string;
+    category: string;
+    techStack: string[];
+    rootPath: string;
+    githubRepo: string;
+    readmeMarkdown?: string;
+  }): GeneratedApplicationDTO {
+    const id = newId('app');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO generated_applications
+         (id, workspace_id, name, slug, description, category, tech_stack_json, root_path, github_repo, readme_markdown, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.name,
+        params.slug,
+        params.description,
+        params.category,
+        JSON.stringify(params.techStack),
+        params.rootPath,
+        params.githubRepo,
+        params.readmeMarkdown ?? '',
+        ts,
+        ts,
+      );
+    return this.getApplication(id)!;
+  }
+
+  updateApplication(
+    id: string,
+    patch: Partial<{
+      buildStatus: GeneratedApplicationDTO['buildStatus'];
+      testStatus: GeneratedApplicationDTO['testStatus'];
+      deploymentStatus: GeneratedApplicationDTO['deploymentStatus'];
+      previewPort: number | null;
+      previewUrl: string | null;
+      githubBranch: string;
+      latestCommitSha: string | null;
+      buildLog: string;
+      testLog: string;
+      readmeMarkdown: string;
+      techStack: string[];
+      description: string;
+    }>,
+  ): GeneratedApplicationDTO | null {
+    const cur = this.getApplication(id);
+    if (!cur) return null;
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE generated_applications
+         SET build_status = ?, test_status = ?, deployment_status = ?,
+             preview_port = ?, preview_url = ?, github_branch = ?, latest_commit_sha = ?,
+             build_log = ?, test_log = ?, readme_markdown = ?, tech_stack_json = ?, description = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.buildStatus ?? cur.buildStatus,
+        patch.testStatus ?? cur.testStatus,
+        patch.deploymentStatus ?? cur.deploymentStatus,
+        patch.previewPort !== undefined ? patch.previewPort : cur.previewPort,
+        patch.previewUrl !== undefined ? patch.previewUrl : cur.previewUrl,
+        patch.githubBranch ?? cur.githubBranch,
+        patch.latestCommitSha !== undefined
+          ? patch.latestCommitSha
+          : cur.latestCommitSha,
+        patch.buildLog ?? cur.buildLog,
+        patch.testLog ?? cur.testLog,
+        patch.readmeMarkdown ?? cur.readmeMarkdown,
+        patch.techStack
+          ? JSON.stringify(patch.techStack)
+          : JSON.stringify(cur.techStack),
+        patch.description ?? cur.description,
+        ts,
+        id,
+      );
+    return this.getApplication(id);
+  }
+
+  listApplications(workspaceId: string): GeneratedApplicationDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM generated_applications WHERE workspace_id = ? ORDER BY created_at DESC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapAppRow(r));
+  }
+
+  getApplication(id: string): GeneratedApplicationDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM generated_applications WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapAppRow(r) : null;
+  }
+
+  deleteApplication(id: string): boolean {
+    return (
+      this.db.prepare('DELETE FROM generated_applications WHERE id = ?').run(id)
+        .changes > 0
+    );
+  }
+
+  private mapAppRow(r: Record<string, unknown>): GeneratedApplicationDTO {
+    const id = String(r.id);
+    const bugTotal = Number(
+      (
+        this.db
+          .prepare('SELECT COUNT(*) as c FROM bug_reports WHERE application_id = ?')
+          .get(id) as { c: number }
+      ).c,
+    );
+    const bugOpen = Number(
+      (
+        this.db
+          .prepare(
+            "SELECT COUNT(*) as c FROM bug_reports WHERE application_id = ? AND status != 'resolved'",
+          )
+          .get(id) as { c: number }
+      ).c,
+    );
+
+    return {
+      id,
+      workspaceId: String(r.workspace_id),
+      name: String(r.name),
+      slug: String(r.slug),
+      description: String(r.description),
+      category: String(r.category),
+      techStack: parseJson<string[]>(String(r.tech_stack_json), []),
+      rootPath: String(r.root_path),
+      buildStatus: String(r.build_status) as GeneratedApplicationDTO['buildStatus'],
+      testStatus: String(r.test_status) as GeneratedApplicationDTO['testStatus'],
+      deploymentStatus: String(
+        r.deployment_status,
+      ) as GeneratedApplicationDTO['deploymentStatus'],
+      previewPort: r.preview_port !== null ? Number(r.preview_port) : null,
+      previewUrl: r.preview_url ? String(r.preview_url) : null,
+      githubRepo: String(r.github_repo),
+      githubBranch: String(r.github_branch),
+      latestCommitSha: r.latest_commit_sha ? String(r.latest_commit_sha) : null,
+      bugCount: bugTotal,
+      openBugCount: bugOpen,
+      buildLog: String(r.build_log ?? ''),
+      testLog: String(r.test_log ?? ''),
+      readmeMarkdown: String(r.readme_markdown ?? ''),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── Bug Intelligence & Repairs ──────────────────────────────────────────────
+  createBugReport(params: {
+    workspaceId: string;
+    applicationId: string;
+    applicationName: string;
+    title: string;
+    severity: BugSeverity;
+    category: string;
+    affectedFiles: string[];
+    rootCause: string;
+    evidence: string;
+    proposedRepair?: string;
+    status?: BugStatus;
+  }): BugReportDTO {
+    const id = newId('bug');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO bug_reports
+         (id, workspace_id, application_id, application_name, title, severity, category, affected_files_json, root_cause, evidence, proposed_repair, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.applicationId,
+        params.applicationName,
+        params.title,
+        params.severity,
+        params.category,
+        JSON.stringify(params.affectedFiles),
+        params.rootCause,
+        params.evidence,
+        params.proposedRepair ?? '',
+        params.status ?? 'open',
+        ts,
+        ts,
+      );
+    return this.getBugReport(id)!;
+  }
+
+  updateBugReport(
+    id: string,
+    patch: Partial<{
+      rootCause: string;
+      proposedRepair: string;
+      repairBranch: string | null;
+      repairCommitSha: string | null;
+      verificationLog: string;
+      status: BugStatus;
+    }>,
+  ): BugReportDTO | null {
+    const cur = this.getBugReport(id);
+    if (!cur) return null;
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE bug_reports
+         SET root_cause = ?, proposed_repair = ?, repair_branch = ?, repair_commit_sha = ?, verification_log = ?, status = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.rootCause ?? cur.rootCause,
+        patch.proposedRepair ?? cur.proposedRepair,
+        patch.repairBranch !== undefined ? patch.repairBranch : cur.repairBranch,
+        patch.repairCommitSha !== undefined
+          ? patch.repairCommitSha
+          : cur.repairCommitSha,
+        patch.verificationLog ?? cur.verificationLog,
+        patch.status ?? cur.status,
+        ts,
+        id,
+      );
+    return this.getBugReport(id);
+  }
+
+  listBugReports(workspaceId: string, applicationId?: string): BugReportDTO[] {
+    const rows = applicationId
+      ? (this.db
+          .prepare(
+            'SELECT * FROM bug_reports WHERE workspace_id = ? AND application_id = ? ORDER BY created_at DESC',
+          )
+          .all(workspaceId, applicationId) as Array<Record<string, unknown>>)
+      : (this.db
+          .prepare(
+            'SELECT * FROM bug_reports WHERE workspace_id = ? ORDER BY created_at DESC',
+          )
+          .all(workspaceId) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapBugRow(r));
+  }
+
+  getBugReport(id: string): BugReportDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM bug_reports WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapBugRow(r) : null;
+  }
+
+  private mapBugRow(r: Record<string, unknown>): BugReportDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      applicationId: String(r.application_id),
+      applicationName: String(r.application_name),
+      title: String(r.title),
+      severity: String(r.severity) as BugSeverity,
+      category: String(r.category),
+      affectedFiles: parseJson<string[]>(String(r.affected_files_json), []),
+      rootCause: String(r.root_cause ?? ''),
+      evidence: String(r.evidence ?? ''),
+      proposedRepair: String(r.proposed_repair ?? ''),
+      repairBranch: r.repair_branch ? String(r.repair_branch) : null,
+      repairCommitSha: r.repair_commit_sha ? String(r.repair_commit_sha) : null,
+      verificationLog: String(r.verification_log ?? ''),
+      status: String(r.status) as BugStatus,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  // ── Scheduler Runs & Engineering Reports ────────────────────────────────────
+  createSchedulerRun(params: {
+    workspaceId: string;
+    jobName: string;
+    runDateIst: string;
+    triggerType: SchedulerRunDTO['triggerType'];
+  }): SchedulerRunDTO {
+    const id = newId('sch');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO scheduler_runs
+         (id, workspace_id, job_name, run_date_ist, status, trigger_type, started_at)
+         VALUES (?, ?, ?, ?, 'running', ?, ?)`,
+      )
+      .run(id, params.workspaceId, params.jobName, params.runDateIst, params.triggerType, ts);
+    return this.getSchedulerRun(id)!;
+  }
+
+  updateSchedulerRun(
+    id: string,
+    patch: Partial<{
+      status: SchedulerRunDTO['status'];
+      summary: string;
+      generatedAppId: string | null;
+      reportId: string | null;
+      error: string | null;
+      completedAt: string | null;
+    }>,
+  ): SchedulerRunDTO | null {
+    const cur = this.getSchedulerRun(id);
+    if (!cur) return null;
+    this.db
+      .prepare(
+        `UPDATE scheduler_runs
+         SET status = ?, summary = ?, generated_app_id = ?, report_id = ?, error = ?, completed_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? cur.status,
+        patch.summary ?? cur.summary,
+        patch.generatedAppId !== undefined
+          ? patch.generatedAppId
+          : cur.generatedAppId,
+        patch.reportId !== undefined ? patch.reportId : cur.reportId,
+        patch.error !== undefined ? patch.error : cur.error,
+        patch.completedAt !== undefined ? patch.completedAt : cur.completedAt,
+        id,
+      );
+    return this.getSchedulerRun(id);
+  }
+
+  getSchedulerRun(id: string): SchedulerRunDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM scheduler_runs WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapSchedulerRunRow(r) : null;
+  }
+
+  listSchedulerRuns(workspaceId: string): SchedulerRunDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM scheduler_runs WHERE workspace_id = ? ORDER BY started_at DESC LIMIT 50',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapSchedulerRunRow(r));
+  }
+
+  hasRunForIstDate(workspaceId: string, runDateIst: string): boolean {
+    const row = this.db
+      .prepare(
+        "SELECT id FROM scheduler_runs WHERE workspace_id = ? AND run_date_ist = ? AND status IN ('running', 'completed') LIMIT 1",
+      )
+      .get(workspaceId, runDateIst) as { id?: string } | undefined;
+    return Boolean(row?.id);
+  }
+
+  private mapSchedulerRunRow(r: Record<string, unknown>): SchedulerRunDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      jobName: String(r.job_name),
+      runDateIst: String(r.run_date_ist),
+      status: String(r.status) as SchedulerRunDTO['status'],
+      triggerType: String(r.trigger_type) as SchedulerRunDTO['triggerType'],
+      summary: String(r.summary ?? ''),
+      generatedAppId: r.generated_app_id ? String(r.generated_app_id) : null,
+      reportId: r.report_id ? String(r.report_id) : null,
+      error: r.error ? String(r.error) : null,
+      startedAt: String(r.started_at),
+      completedAt: r.completed_at ? String(r.completed_at) : null,
+    };
+  }
+
+  createEngineeringReport(params: {
+    workspaceId: string;
+    title: string;
+    reportType: EngineeringReportDTO['reportType'];
+    markdown: string;
+    metrics?: Record<string, unknown>;
+    filePath?: string | null;
+  }): EngineeringReportDTO {
+    const id = newId('rep');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO engineering_reports (id, workspace_id, title, report_type, markdown, metrics_json, file_path, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.title,
+        params.reportType,
+        params.markdown,
+        JSON.stringify(params.metrics ?? {}),
+        params.filePath ?? null,
+        ts,
+      );
+    return {
+      id,
+      workspaceId: params.workspaceId,
+      title: params.title,
+      reportType: params.reportType,
+      markdown: params.markdown,
+      metrics: params.metrics ?? {},
+      filePath: params.filePath ?? null,
+      createdAt: ts,
+    };
+  }
+
+  listEngineeringReports(workspaceId: string): EngineeringReportDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM engineering_reports WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 50',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      title: String(r.title),
+      reportType: String(r.report_type) as EngineeringReportDTO['reportType'],
+      markdown: String(r.markdown),
+      metrics: parseJson<Record<string, unknown>>(String(r.metrics_json), {}),
+      filePath: r.file_path ? String(r.file_path) : null,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  // ── Growth & Publicity Engine ───────────────────────────────────────────────
+  upsertGrowthProfile(params: {
+    workspaceId: string;
+    applicationId: string;
+    applicationName: string;
+    seoDescription: string;
+    topics: string[];
+    readmeScore: number;
+    readmeRecommendations: string[];
+    targetCommunities: GrowthProfileDTO['targetCommunities'];
+  }): GrowthProfileDTO {
+    const ts = nowIso();
+    const existing = this.db
+      .prepare('SELECT id FROM growth_profiles WHERE application_id = ?')
+      .get(params.applicationId) as { id?: string } | undefined;
+
+    if (existing?.id) {
+      this.db
+        .prepare(
+          `UPDATE growth_profiles
+           SET seo_description = ?, topics_json = ?, readme_score = ?, readme_recommendations_json = ?, target_communities_json = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          params.seoDescription,
+          JSON.stringify(params.topics),
+          params.readmeScore,
+          JSON.stringify(params.readmeRecommendations),
+          JSON.stringify(params.targetCommunities),
+          ts,
+          existing.id,
+        );
+      return this.getGrowthProfileByApp(params.applicationId)!;
+    }
+
+    const id = newId('grp');
+    this.db
+      .prepare(
+        `INSERT INTO growth_profiles
+         (id, workspace_id, application_id, application_name, seo_description, topics_json, readme_score, readme_recommendations_json, target_communities_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.applicationId,
+        params.applicationName,
+        params.seoDescription,
+        JSON.stringify(params.topics),
+        params.readmeScore,
+        JSON.stringify(params.readmeRecommendations),
+        JSON.stringify(params.targetCommunities),
+        ts,
+      );
+    return this.getGrowthProfileByApp(params.applicationId)!;
+  }
+
+  getGrowthProfileByApp(applicationId: string): GrowthProfileDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM growth_profiles WHERE application_id = ?')
+      .get(applicationId) as Record<string, unknown> | undefined;
+    return r ? this.mapGrowthProfileRow(r) : null;
+  }
+
+  listGrowthProfiles(workspaceId: string): GrowthProfileDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM growth_profiles WHERE workspace_id = ? ORDER BY updated_at DESC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapGrowthProfileRow(r));
+  }
+
+  private mapGrowthProfileRow(r: Record<string, unknown>): GrowthProfileDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      applicationId: String(r.application_id),
+      applicationName: String(r.application_name),
+      seoDescription: String(r.seo_description),
+      topics: parseJson<string[]>(String(r.topics_json), []),
+      readmeScore: Number(r.readme_score ?? 0),
+      readmeRecommendations: parseJson<string[]>(
+        String(r.readme_recommendations_json),
+        [],
+      ),
+      targetCommunities: parseJson(String(r.target_communities_json), []),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  createGrowthCampaignItem(params: {
+    workspaceId: string;
+    applicationId: string;
+    channel: GrowthChannel;
+    title: string;
+    bodyMarkdown: string;
+    hashtags: string[];
+    scheduledFor?: string | null;
+  }): GrowthCampaignItemDTO {
+    const id = newId('cmp');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO growth_campaigns
+         (id, workspace_id, application_id, channel, title, body_markdown, hashtags_json, approval_status, scheduled_for, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.applicationId,
+        params.channel,
+        params.title,
+        params.bodyMarkdown,
+        JSON.stringify(params.hashtags),
+        params.scheduledFor ?? null,
+        ts,
+      );
+    const row = this.db
+      .prepare('SELECT * FROM growth_campaigns WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return this.mapGrowthCampaignRow(row);
+  }
+
+  listGrowthCampaigns(
+    workspaceId: string,
+    applicationId?: string,
+  ): GrowthCampaignItemDTO[] {
+    const rows = applicationId
+      ? (this.db
+          .prepare(
+            'SELECT * FROM growth_campaigns WHERE workspace_id = ? AND application_id = ? ORDER BY created_at DESC',
+          )
+          .all(workspaceId, applicationId) as Array<Record<string, unknown>>)
+      : (this.db
+          .prepare(
+            'SELECT * FROM growth_campaigns WHERE workspace_id = ? ORDER BY created_at DESC',
+          )
+          .all(workspaceId) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapGrowthCampaignRow(r));
+  }
+
+  updateGrowthCampaignStatus(
+    id: string,
+    approvalStatus: GrowthCampaignItemDTO['approvalStatus'],
+    scheduledFor?: string | null,
+  ): GrowthCampaignItemDTO | null {
+    const row = this.db
+      .prepare('SELECT * FROM growth_campaigns WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const publishedAt =
+      approvalStatus === 'published'
+        ? nowIso()
+        : (row.published_at as string | null);
+    this.db
+      .prepare(
+        `UPDATE growth_campaigns
+         SET approval_status = ?, scheduled_for = COALESCE(?, scheduled_for), published_at = ?
+         WHERE id = ?`,
+      )
+      .run(approvalStatus, scheduledFor ?? null, publishedAt, id);
+    const updated = this.db
+      .prepare('SELECT * FROM growth_campaigns WHERE id = ?')
+      .get(id) as Record<string, unknown>;
+    return this.mapGrowthCampaignRow(updated);
+  }
+
+  private mapGrowthCampaignRow(
+    r: Record<string, unknown>,
+  ): GrowthCampaignItemDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      applicationId: String(r.application_id),
+      channel: String(r.channel) as GrowthChannel,
+      title: String(r.title),
+      bodyMarkdown: String(r.body_markdown),
+      hashtags: parseJson<string[]>(String(r.hashtags_json), []),
+      approvalStatus: String(
+        r.approval_status,
+      ) as GrowthCampaignItemDTO['approvalStatus'],
+      scheduledFor: r.scheduled_for ? String(r.scheduled_for) : null,
+      publishedAt: r.published_at ? String(r.published_at) : null,
+      createdAt: String(r.created_at),
+    };
+  }
+
+  createGrowthAsset(params: {
+    workspaceId: string;
+    applicationId: string;
+    assetType: GrowthAssetDTO['assetType'];
+    title: string;
+    content: string;
+    mimeType: string;
+    filePath?: string | null;
+  }): GrowthAssetDTO {
+    const id = newId('ast');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO growth_assets (id, workspace_id, application_id, asset_type, title, content, mime_type, file_path, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.applicationId,
+        params.assetType,
+        params.title,
+        params.content,
+        params.mimeType,
+        params.filePath ?? null,
+        ts,
+      );
+    return {
+      id,
+      workspaceId: params.workspaceId,
+      applicationId: params.applicationId,
+      assetType: params.assetType,
+      title: params.title,
+      content: params.content,
+      mimeType: params.mimeType,
+      filePath: params.filePath ?? null,
+      createdAt: ts,
+    };
+  }
+
+  listGrowthAssets(
+    workspaceId: string,
+    applicationId?: string,
+  ): GrowthAssetDTO[] {
+    const rows = applicationId
+      ? (this.db
+          .prepare(
+            'SELECT * FROM growth_assets WHERE workspace_id = ? AND application_id = ? ORDER BY created_at DESC',
+          )
+          .all(workspaceId, applicationId) as Array<Record<string, unknown>>)
+      : (this.db
+          .prepare(
+            'SELECT * FROM growth_assets WHERE workspace_id = ? ORDER BY created_at DESC',
+          )
+          .all(workspaceId) as Array<Record<string, unknown>>);
+    return rows.map((r) => ({
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      applicationId: String(r.application_id),
+      assetType: String(r.asset_type) as GrowthAssetDTO['assetType'],
+      title: String(r.title),
+      content: String(r.content),
+      mimeType: String(r.mime_type),
+      filePath: r.file_path ? String(r.file_path) : null,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  recordGrowthAnalyticsSnapshot(
+    data: Omit<GrowthAnalyticsSnapshotDTO, 'id' | 'capturedAt'>,
+  ): GrowthAnalyticsSnapshotDTO {
+    const id = newId('gan');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO growth_analytics
+         (id, application_id, github_repo, connected, stars, forks, watchers, open_issues, open_pull_requests, views_14d, clones_14d, note, captured_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        data.applicationId,
+        data.githubRepo,
+        data.connected ? 1 : 0,
+        data.stars,
+        data.forks,
+        data.watchers,
+        data.openIssues,
+        data.openPullRequests,
+        data.views14d,
+        data.clones14d,
+        data.note,
+        ts,
+      );
+    return { id, ...data, capturedAt: ts };
+  }
+
+  listGrowthAnalytics(applicationId: string): GrowthAnalyticsSnapshotDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM growth_analytics WHERE application_id = ? ORDER BY captured_at DESC LIMIT 30',
+      )
+      .all(applicationId) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      applicationId: String(r.application_id),
+      githubRepo: String(r.github_repo),
+      connected: Boolean(r.connected),
+      stars: Number(r.stars ?? 0),
+      forks: Number(r.forks ?? 0),
+      watchers: Number(r.watchers ?? 0),
+      openIssues: Number(r.open_issues ?? 0),
+      openPullRequests: Number(r.open_pull_requests ?? 0),
+      views14d: r.views_14d !== null ? Number(r.views_14d) : null,
+      clones14d: r.clones_14d !== null ? Number(r.clones_14d) : null,
+      note: String(r.note ?? ''),
+      capturedAt: String(r.captured_at),
+    }));
+  }
+
+  // ── Execution Events Telemetry & Workspace Metrics ──────────────────────────
+  appendExecutionEvent(params: {
+    workspaceId: string;
+    sourceType: ExecutionEventDTO['sourceType'];
+    sourceId: string;
+    eventType: string;
+    payload?: Record<string, unknown>;
+  }): ExecutionEventDTO {
+    const id = newId('evt');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO execution_events (id, workspace_id, source_type, source_id, event_type, payload_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.sourceType,
+        params.sourceId,
+        params.eventType,
+        JSON.stringify(params.payload ?? {}),
+        ts,
+      );
+    return {
+      id,
+      workspaceId: params.workspaceId,
+      sourceType: params.sourceType,
+      sourceId: params.sourceId,
+      eventType: params.eventType,
+      payload: params.payload ?? {},
+      createdAt: ts,
+    };
+  }
+
+  listExecutionEvents(workspaceId: string, limit = 60): ExecutionEventDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM execution_events WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?',
+      )
+      .all(workspaceId, limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      sourceType: String(r.source_type) as ExecutionEventDTO['sourceType'],
+      sourceId: String(r.source_id),
+      eventType: String(r.event_type),
+      payload: parseJson<Record<string, unknown>>(String(r.payload_json), {}),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  getWorkspaceMetrics(workspaceId: string) {
+    const scalar = (sql: string, ...args: (string | number)[]) =>
+      Number(
+        (this.db.prepare(sql).get(...args) as { val: number | null })?.val ?? 0,
+      );
+
+    return {
+      cognitiveSessions: scalar(
+        'SELECT COUNT(*) as val FROM cognitive_sessions WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      cognitiveSteps: scalar(
+        `SELECT COUNT(*) as val FROM cognitive_steps cs
+         JOIN cognitive_sessions s ON s.id = cs.session_id
+         WHERE s.workspace_id = ?`,
+        workspaceId,
+      ),
+      memoryNodes: scalar(
+        'SELECT COUNT(*) as val FROM memory_nodes WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      thinkspaces: scalar(
+        'SELECT COUNT(*) as val FROM thinkspaces WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      thinkspaceNodes: scalar(
+        `SELECT COUNT(*) as val FROM thinkspace_nodes tn
+         JOIN thinkspaces t ON t.id = tn.thinkspace_id
+         WHERE t.workspace_id = ?`,
+        workspaceId,
+      ),
+      agents: scalar(
+        'SELECT COUNT(*) as val FROM agent_definitions WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      orchestrationRuns: scalar(
+        'SELECT COUNT(*) as val FROM orchestration_runs WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      activeMissions: scalar(
+        "SELECT COUNT(*) as val FROM orchestration_runs WHERE workspace_id = ? AND status IN ('pending','planning','running','synthesizing')",
+        workspaceId,
+      ),
+      completedRuns: scalar(
+        "SELECT COUNT(*) as val FROM orchestration_runs WHERE workspace_id = ? AND status = 'completed'",
+        workspaceId,
+      ),
+      runningAgents: scalar(
+        `SELECT COUNT(*) as val FROM agent_tasks at
+         JOIN orchestration_runs r ON r.id = at.run_id
+         WHERE r.workspace_id = ? AND at.status = 'running'`,
+        workspaceId,
+      ),
+      totalApplications: scalar(
+        'SELECT COUNT(*) as val FROM generated_applications WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      successfulBuilds: scalar(
+        "SELECT COUNT(*) as val FROM generated_applications WHERE workspace_id = ? AND build_status = 'passed'",
+        workspaceId,
+      ),
+      deployedApplications: scalar(
+        "SELECT COUNT(*) as val FROM generated_applications WHERE workspace_id = ? AND deployment_status IN ('running_local', 'deployed')",
+        workspaceId,
+      ),
+      detectedBugs: scalar(
+        'SELECT COUNT(*) as val FROM bug_reports WHERE workspace_id = ?',
+        workspaceId,
+      ),
+      resolvedBugs: scalar(
+        "SELECT COUNT(*) as val FROM bug_reports WHERE workspace_id = ? AND status = 'resolved'",
+        workspaceId,
+      ),
+      totalTokens:
+        scalar(
+          `SELECT SUM(cs.tokens_in + cs.tokens_out) as val FROM cognitive_steps cs
+           JOIN cognitive_sessions s ON s.id = cs.session_id
+           WHERE s.workspace_id = ?`,
+          workspaceId,
+        ) +
+        scalar(
+          'SELECT SUM(total_tokens_in + total_tokens_out) as val FROM orchestration_runs WHERE workspace_id = ?',
+          workspaceId,
+        ),
+    };
+  }
+}

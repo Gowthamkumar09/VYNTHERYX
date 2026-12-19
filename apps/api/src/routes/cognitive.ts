@@ -1,0 +1,81 @@
+import { CognitiveRunRequestSchema } from '@vyntrix/shared';
+import type { FastifyInstance } from 'fastify';
+import type { VyntrixRuntime } from '../app.js';
+
+export function registerCognitiveRoutes(
+  app: FastifyInstance,
+  rt: VyntrixRuntime,
+): void {
+  app.get('/api/v1/cognitive/sessions', async (req) => {
+    const { workspaceId } = req.query as { workspaceId?: string };
+    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    return {
+      sessions: wsId ? rt.store.listCognitiveSessions(wsId) : [],
+    };
+  });
+
+  app.get('/api/v1/cognitive/sessions/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const session = rt.store.getCognitiveSession(id);
+    if (!session) {
+      return reply.code(404).send({ error: 'Cognitive session not found' });
+    }
+    return {
+      session,
+      steps: rt.store.listCognitiveSteps(id),
+    };
+  });
+
+  app.delete('/api/v1/cognitive/sessions/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const deleted = rt.store.deleteCognitiveSession(id);
+    if (!deleted) {
+      return reply.code(404).send({ error: 'Cognitive session not found' });
+    }
+    return { deleted: true };
+  });
+
+  app.post('/api/v1/cognitive/run', async (req) => {
+    const parsed = CognitiveRunRequestSchema.parse(req.body);
+    const result = await rt.cognitive.execute(parsed, () => {});
+    return result;
+  });
+
+  app.post('/api/v1/cognitive/stream', async (req, reply) => {
+    const parsed = CognitiveRunRequestSchema.parse(req.body);
+
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+
+    const controller = new AbortController();
+    req.raw.on('close', () => controller.abort());
+
+    const writeEvent = (event: string, data: unknown) => {
+      if (reply.raw.writableEnded) return;
+      reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      await rt.cognitive.execute(
+        parsed,
+        (ev) => writeEvent(ev.type, ev),
+        controller.signal,
+      );
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      writeEvent('error', {
+        type: 'error',
+        code: code || 'COGNITIVE_ERROR',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      if (!reply.raw.writableEnded) {
+        reply.raw.end();
+      }
+    }
+  });
+}

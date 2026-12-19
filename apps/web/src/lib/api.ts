@@ -1,0 +1,564 @@
+import type {
+  AgentDefinitionDTO,
+  BugReportDTO,
+  CognitiveDepth,
+  CognitiveMode,
+  CognitiveSessionDTO,
+  CognitiveStepDTO,
+  CreateAgentInput,
+  CreateApplicationInput,
+  CreateMemoryInput,
+  CreateOrchestrationInput,
+  CreateProviderInput,
+  EngineeringReportDTO,
+  ExecutionEventDTO,
+  GeneratedApplicationDTO,
+  GrowthAnalyticsSnapshotDTO,
+  GrowthAssetDTO,
+  GrowthCampaignItemDTO,
+  GrowthProfileDTO,
+  MemoryNodeDTO,
+  OrchestrationRunDTO,
+  ProviderDTO,
+  SchedulerRunDTO,
+  ThinkSpaceDTO,
+  ThinkSpaceEdgeDTO,
+  ThinkSpaceEdgeType,
+  ThinkSpaceLabSessionDTO,
+  ThinkSpaceNodeDTO,
+  ThinkSpaceNodeType,
+  ToolDescriptorDTO,
+  UpdateWorkspaceSettingsInput,
+  WorkspaceDTO,
+  WorkspaceSettingsDTO,
+} from '@vyntrix/shared';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers ?? {}),
+    },
+  });
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  if (text) {
+    try {
+      json = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      json = { error: text };
+    }
+  }
+  if (!res.ok) {
+    throw new ApiError(
+      String(json.error || res.statusText || 'API request failed'),
+      res.status,
+      json.code ? String(json.code) : undefined,
+    );
+  }
+  return json as T;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  timestamp: string;
+  hasConfiguredProvider: boolean;
+  providerCount: number;
+  toolsCount: number;
+}
+
+export interface WorkspaceMetricsResponse {
+  workspace: WorkspaceDTO;
+  metrics: {
+    cognitiveSessions: number;
+    cognitiveSteps: number;
+    memoryNodes: number;
+    thinkspaces: number;
+    thinkspaceNodes: number;
+    agents: number;
+    orchestrationRuns: number;
+    activeMissions: number;
+    completedRuns: number;
+    runningAgents: number;
+    totalApplications: number;
+    successfulBuilds: number;
+    deployedApplications: number;
+    detectedBugs: number;
+    resolvedBugs: number;
+    totalTokens: number;
+  };
+  events: ExecutionEventDTO[];
+  reports: EngineeringReportDTO[];
+  schedule: {
+    timezone: string;
+    currentIstTime: string;
+    enabled: boolean;
+    scheduledTimeIst: string;
+    nextExecutionIst: string;
+    isLockedRunning: boolean;
+    hostingNotice: string;
+    runs: SchedulerRunDTO[];
+  };
+}
+
+export interface GithubStatusResponse {
+  configuredOwner: string;
+  configuredRepo: string;
+  hasGithubToken: boolean;
+  localGitInitialized: boolean;
+  currentBranch: string | null;
+  localCommits: Array<{
+    sha: string;
+    message: string;
+    author: string;
+    date: string;
+  }>;
+  remoteConnected: boolean;
+  remoteMessage: string;
+  remoteStats?: {
+    stars: number;
+    forks: number;
+    watchers: number;
+    openIssues: number;
+    htmlUrl: string;
+    defaultBranch: string;
+  };
+  structureReady: {
+    applicationsDir: boolean;
+    reportsDir: boolean;
+    documentationDir: boolean;
+    bugReportsDir: boolean;
+    issueTemplatesDir: boolean;
+  };
+}
+
+export const api = {
+  health: () => request<HealthResponse>('/api/v1/health'),
+  listTools: () => request<{ tools: ToolDescriptorDTO[] }>('/api/v1/tools'),
+
+  // Workspaces & Settings
+  listWorkspaces: () =>
+    request<{ workspaces: WorkspaceDTO[] }>('/api/v1/workspaces'),
+  createWorkspace: (input: { name: string; description?: string }) =>
+    request<{ workspace: WorkspaceDTO }>('/api/v1/workspaces', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  getWorkspaceMetrics: (workspaceId: string) =>
+    request<WorkspaceMetricsResponse>(
+      `/api/v1/workspaces/${workspaceId}/metrics`,
+    ),
+  getWorkspaceSettings: (workspaceId: string) =>
+    request<{ settings: WorkspaceSettingsDTO }>(
+      `/api/v1/workspaces/${workspaceId}/settings`,
+    ),
+  updateWorkspaceSettings: (
+    workspaceId: string,
+    patch: UpdateWorkspaceSettingsInput,
+  ) =>
+    request<{ settings: WorkspaceSettingsDTO }>(
+      `/api/v1/workspaces/${workspaceId}/settings`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    ),
+
+  // Providers
+  listProviders: () =>
+    request<{
+      providers: ProviderDTO[];
+      recommendedModels: Record<string, string[]>;
+    }>('/api/v1/providers'),
+  createProvider: (input: CreateProviderInput) =>
+    request<{ provider: ProviderDTO }>('/api/v1/providers', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateProvider: (id: string, input: Partial<CreateProviderInput>) =>
+    request<{ provider: ProviderDTO }>(`/api/v1/providers/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  testProvider: (id: string) =>
+    request<{
+      result: {
+        ok: boolean;
+        latencyMs: number;
+        message: string;
+        availableModels?: string[];
+      };
+    }>(`/api/v1/providers/${id}/test`, { method: 'POST' }),
+  deleteProvider: (id: string) =>
+    request<{ deleted: boolean }>(`/api/v1/providers/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Cognitive Engine
+  listCognitiveSessions: (workspaceId: string) =>
+    request<{ sessions: CognitiveSessionDTO[] }>(
+      `/api/v1/cognitive/sessions?workspaceId=${encodeURIComponent(workspaceId)}`,
+    ),
+  getCognitiveSession: (sessionId: string) =>
+    request<{ session: CognitiveSessionDTO; steps: CognitiveStepDTO[] }>(
+      `/api/v1/cognitive/sessions/${sessionId}`,
+    ),
+  deleteCognitiveSession: (sessionId: string) =>
+    request<{ deleted: boolean }>(`/api/v1/cognitive/sessions/${sessionId}`, {
+      method: 'DELETE',
+    }),
+
+  async streamCognitiveRun(
+    payload: {
+      workspaceId: string;
+      sessionId?: string;
+      prompt: string;
+      providerId?: string;
+      model?: string;
+      depth: CognitiveDepth;
+      mode?: CognitiveMode;
+      enableTools: boolean;
+      enableMemoryRecall: boolean;
+      autoConsolidateMemory: boolean;
+      thinkspaceId?: string;
+    },
+    onEvent: (eventType: string, data: Record<string, unknown>) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const res = await fetch('/api/v1/cognitive/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    if (!res.ok || !res.body) {
+      throw new ApiError(
+        `Stream connection failed (${res.status})`,
+        res.status,
+      );
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() ?? '';
+      for (const block of blocks) {
+        if (!block.trim() || block.startsWith(':')) continue;
+        let eventName = 'message';
+        let dataStr = '';
+        for (const line of block.split('\n')) {
+          if (line.startsWith('event:')) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith('data:')) {
+            dataStr += line.slice(5).trim();
+          }
+        }
+        if (dataStr) {
+          try {
+            const parsed = JSON.parse(dataStr) as Record<string, unknown>;
+            onEvent(eventName, parsed);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  },
+
+  // Memory
+  listMemory: (workspaceId: string, q?: string) =>
+    request<{ items: MemoryNodeDTO[] }>(
+      `/api/v1/memory?workspaceId=${encodeURIComponent(workspaceId)}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
+    ),
+  createMemory: (input: CreateMemoryInput) =>
+    request<{ item: MemoryNodeDTO }>('/api/v1/memory', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  deleteMemory: (id: string) =>
+    request<{ deleted: boolean }>(`/api/v1/memory/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // ThinkSpace & Innovation Lab
+  listThinkSpaces: (workspaceId: string) =>
+    request<{ thinkspaces: ThinkSpaceDTO[] }>(
+      `/api/v1/thinkspaces?workspaceId=${encodeURIComponent(workspaceId)}`,
+    ),
+  createThinkSpace: (input: {
+    workspaceId: string;
+    title: string;
+    description?: string;
+  }) =>
+    request<{ thinkspace: ThinkSpaceDTO }>('/api/v1/thinkspaces', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  getThinkSpace: (id: string) =>
+    request<{
+      thinkspace: ThinkSpaceDTO;
+      nodes: ThinkSpaceNodeDTO[];
+      edges: ThinkSpaceEdgeDTO[];
+    }>(`/api/v1/thinkspaces/${id}`),
+  createThinkSpaceNode: (
+    thinkspaceId: string,
+    input: {
+      type: ThinkSpaceNodeType;
+      title: string;
+      content?: string;
+      x: number;
+      y: number;
+    },
+  ) =>
+    request<{ node: ThinkSpaceNodeDTO }>(
+      `/api/v1/thinkspaces/${thinkspaceId}/nodes`,
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
+  updateThinkSpaceNode: (
+    thinkspaceId: string,
+    nodeId: string,
+    patch: Partial<{
+      type: ThinkSpaceNodeType;
+      title: string;
+      content: string;
+      x: number;
+      y: number;
+    }>,
+  ) =>
+    request<{ node: ThinkSpaceNodeDTO }>(
+      `/api/v1/thinkspaces/${thinkspaceId}/nodes/${nodeId}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    ),
+  deleteThinkSpaceNode: (thinkspaceId: string, nodeId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/v1/thinkspaces/${thinkspaceId}/nodes/${nodeId}`,
+      { method: 'DELETE' },
+    ),
+  createThinkSpaceEdge: (
+    thinkspaceId: string,
+    input: {
+      sourceNodeId: string;
+      targetNodeId: string;
+      relation: ThinkSpaceEdgeType;
+      label?: string;
+    },
+  ) =>
+    request<{ edge: ThinkSpaceEdgeDTO }>(
+      `/api/v1/thinkspaces/${thinkspaceId}/edges`,
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
+  runThinkSpaceAi: (
+    thinkspaceId: string,
+    input: {
+      action: 'expand' | 'synthesize' | 'critique' | 'alternatives';
+      nodeIds: string[];
+      instruction?: string;
+      providerId?: string;
+      model?: string;
+    },
+  ) =>
+    request<{
+      createdNodes: ThinkSpaceNodeDTO[];
+      createdEdges: ThinkSpaceEdgeDTO[];
+      rationale: string;
+    }>(`/api/v1/thinkspaces/${thinkspaceId}/ai`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  listThinkSpaceLabs: (thinkspaceId: string) =>
+    request<{ sessions: ThinkSpaceLabSessionDTO[] }>(
+      `/api/v1/thinkspaces/${thinkspaceId}/lab`,
+    ),
+  runThinkSpaceLab: (
+    thinkspaceId: string,
+    input: { idea: string; constraints?: string; providerId?: string; model?: string },
+  ) =>
+    request<{ lab: ThinkSpaceLabSessionDTO }>(
+      `/api/v1/thinkspaces/${thinkspaceId}/lab`,
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
+
+  // Agents & Orchestration
+  listAgents: (workspaceId: string) =>
+    request<{ agents: AgentDefinitionDTO[] }>(
+      `/api/v1/agents?workspaceId=${encodeURIComponent(workspaceId)}`,
+    ),
+  createAgent: (input: CreateAgentInput) =>
+    request<{ agent: AgentDefinitionDTO }>('/api/v1/agents', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  deleteAgent: (id: string) =>
+    request<{ deleted: boolean }>(`/api/v1/agents/${id}`, {
+      method: 'DELETE',
+    }),
+  listOrchestrations: (workspaceId: string) =>
+    request<{ runs: OrchestrationRunDTO[] }>(
+      `/api/v1/orchestrations?workspaceId=${encodeURIComponent(workspaceId)}`,
+    ),
+  getOrchestration: (id: string) =>
+    request<{ run: OrchestrationRunDTO }>(`/api/v1/orchestrations/${id}`),
+  startOrchestration: (input: CreateOrchestrationInput) =>
+    request<{ run: OrchestrationRunDTO }>('/api/v1/orchestrations', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  cancelOrchestration: (id: string) =>
+    request<{ cancelled: boolean; run: OrchestrationRunDTO }>(
+      `/api/v1/orchestrations/${id}/cancel`,
+      { method: 'POST' },
+    ),
+
+  // Autonomous Application Factory & Library
+  listApplications: (workspaceId: string) =>
+    request<{ applications: GeneratedApplicationDTO[] }>(
+      `/api/v1/applications?workspaceId=${encodeURIComponent(workspaceId)}`,
+    ),
+  createApplication: (input: CreateApplicationInput) =>
+    request<{ application: GeneratedApplicationDTO }>('/api/v1/applications', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  getApplication: (id: string) =>
+    request<{
+      application: GeneratedApplicationDTO;
+      files: Array<{ path: string; size: number }>;
+      logs: string[];
+    }>(`/api/v1/applications/${id}`),
+  readApplicationFile: (id: string, filePath: string) =>
+    request<{ path: string; content: string }>(
+      `/api/v1/applications/${id}/file?path=${encodeURIComponent(filePath)}`,
+    ),
+  startApplication: (id: string) =>
+    request<{ application: GeneratedApplicationDTO; logs: string[] }>(
+      `/api/v1/applications/${id}/start`,
+      { method: 'POST' },
+    ),
+  stopApplication: (id: string) =>
+    request<{ application: GeneratedApplicationDTO }>(
+      `/api/v1/applications/${id}/stop`,
+      { method: 'POST' },
+    ),
+  deployApplication: (id: string) =>
+    request<{
+      result: { ok: boolean; message: string };
+      application: GeneratedApplicationDTO;
+    }>(`/api/v1/applications/${id}/deploy`, { method: 'POST' }),
+  scanApplication: (id: string) =>
+    request<{
+      scan: { buildOk: boolean; testOk: boolean; bugsDetected: BugReportDTO[] };
+      application: GeneratedApplicationDTO;
+    }>(`/api/v1/applications/${id}/scan`, { method: 'POST' }),
+  deleteApplication: (id: string) =>
+    request<{ deleted: boolean }>(`/api/v1/applications/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Bug Intelligence
+  listBugs: (workspaceId: string, applicationId?: string) =>
+    request<{ bugs: BugReportDTO[] }>(
+      `/api/v1/bugs?workspaceId=${encodeURIComponent(workspaceId)}${applicationId ? `&applicationId=${encodeURIComponent(applicationId)}` : ''}`,
+    ),
+  repairBug: (id: string) =>
+    request<{ bug: BugReportDTO }>(`/api/v1/bugs/${id}/repair`, {
+      method: 'POST',
+    }),
+
+  // GitHub Control
+  getGithubStatus: (workspaceId: string) =>
+    request<{ status: GithubStatusResponse }>(
+      `/api/v1/github/status?workspaceId=${encodeURIComponent(workspaceId)}`,
+    ),
+  initGithubLocal: () =>
+    request<{ initialized: boolean; branch: string }>('/api/v1/github/init', {
+      method: 'POST',
+    }),
+  commitApplicationToGithub: (
+    appId: string,
+    workspaceId: string,
+    pushRemote = false,
+  ) =>
+    request<{
+      result: {
+        committed: boolean;
+        pushed: boolean;
+        commitSha: string | null;
+        message: string;
+      };
+    }>(`/api/v1/github/applications/${appId}/commit`, {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId, pushRemote }),
+    }),
+
+  // Scheduler & Reports
+  getSchedulerOverview: (workspaceId: string) =>
+    request<{
+      overview: WorkspaceMetricsResponse['schedule'];
+      reports: EngineeringReportDTO[];
+    }>(`/api/v1/scheduler/overview?workspaceId=${encodeURIComponent(workspaceId)}`),
+  triggerSchedulerNow: (workspaceId: string) =>
+    request<{ run: SchedulerRunDTO }>('/api/v1/scheduler/trigger', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    }),
+
+  // Growth & Publicity Engine
+  getGrowthOverview: (workspaceId: string, applicationId?: string) =>
+    request<{
+      profiles: GrowthProfileDTO[];
+      campaigns: GrowthCampaignItemDTO[];
+      assets: GrowthAssetDTO[];
+      analytics: GrowthAnalyticsSnapshotDTO[];
+      recommendations: string[];
+    }>(
+      `/api/v1/growth/overview?workspaceId=${encodeURIComponent(workspaceId)}${applicationId ? `&applicationId=${encodeURIComponent(applicationId)}` : ''}`,
+    ),
+  optimizeAppVisibility: (appId: string) =>
+    request<{ profile: GrowthProfileDTO }>(
+      `/api/v1/growth/applications/${appId}/optimize`,
+      { method: 'POST' },
+    ),
+  generateAppCampaign: (appId: string) =>
+    request<{ items: GrowthCampaignItemDTO[] }>(
+      `/api/v1/growth/applications/${appId}/campaign`,
+      { method: 'POST' },
+    ),
+  generateAppStudioAssets: (appId: string) =>
+    request<{ assets: GrowthAssetDTO[] }>(
+      `/api/v1/growth/applications/${appId}/studio`,
+      { method: 'POST' },
+    ),
+  captureAppAnalytics: (appId: string) =>
+    request<{ snapshot: GrowthAnalyticsSnapshotDTO }>(
+      `/api/v1/growth/applications/${appId}/analytics`,
+      { method: 'POST' },
+    ),
+  updateGrowthCampaignStatus: (
+    id: string,
+    approvalStatus: GrowthCampaignItemDTO['approvalStatus'],
+    scheduledFor?: string | null,
+  ) =>
+    request<{ item: GrowthCampaignItemDTO }>(`/api/v1/growth/campaigns/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ approvalStatus, scheduledFor }),
+    }),
+};

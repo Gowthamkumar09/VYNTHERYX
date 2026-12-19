@@ -1,0 +1,318 @@
+import type { ExecutionEventDTO, ProviderDTO } from '@vyntrix/shared';
+import {
+  Activity,
+  AppWindow,
+  ArrowUpRight,
+  Bot,
+  Bug,
+  CalendarClock,
+  CheckCircle2,
+  Cpu,
+  FileText,
+  Rocket,
+  Sparkles,
+  Wrench,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { NavSection } from '../components/BrandLogo';
+import { ProviderSetupBanner } from '../components/ProviderSetupBanner';
+import { StatusBadge } from '../components/StatusBadge';
+import { api, type HealthResponse, type WorkspaceMetricsResponse } from '../lib/api';
+
+interface CommandCenterPageProps {
+  workspaceId: string;
+  providers: ProviderDTO[];
+  onNavigate: (s: NavSection) => void;
+}
+
+export function CommandCenterPage({
+  workspaceId,
+  providers,
+  onNavigate,
+}: CommandCenterPageProps) {
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [metricsData, setMetricsData] =
+    useState<WorkspaceMetricsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    setLoading(true);
+    Promise.all([api.health(), api.getWorkspaceMetrics(workspaceId)])
+      .then(([h, m]) => {
+        if (!mounted) return;
+        setHealth(h);
+        setMetricsData(m);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [workspaceId, providers.length]);
+
+  const m = metricsData?.metrics;
+  const sched = metricsData?.schedule;
+  const hasProvider = providers.length > 0;
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[11px] font-mono text-cyan-300 mb-2.5">
+            <Sparkles className="w-3 h-3" />
+            AUTONOMOUS INTELLIGENCE · INFINITE ENGINEERING
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            {metricsData?.workspace.name || 'VYNTRIX Control Center'}
+          </h1>
+          <p className="text-sm text-slate-400 mt-1 max-w-2xl">
+            {metricsData?.workspace.description}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0C1018] border border-slate-800 text-xs">
+            <span className="text-slate-400 font-mono">API</span>
+            <StatusBadge status={health?.status === 'ok' ? 'ready' : 'error'} size="xs" />
+          </div>
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0C1018] border border-slate-800 text-xs">
+            <Wrench className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="font-mono text-slate-200">
+              {health?.toolsCount ?? 6} Tools · {m?.agents ?? 12} Agents
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {!hasProvider && (
+        <ProviderSetupBanner onOpenProviders={() => onNavigate('settings')} />
+      )}
+
+      {/* Primary Engineering Telemetry Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+        {[
+          {
+            label: 'Total Applications',
+            value: m?.totalApplications ?? 0,
+            sub: `${m?.successfulBuilds ?? 0} successful builds`,
+            icon: AppWindow,
+            accent: 'text-cyan-400',
+          },
+          {
+            label: 'Active Missions',
+            value: m?.activeMissions ?? 0,
+            sub: `${m?.runningAgents ?? 0} running agents · ${m?.completedRuns ?? 0} done`,
+            icon: Cpu,
+            accent: 'text-violet-400',
+          },
+          {
+            label: 'Bug Intelligence',
+            value: m?.detectedBugs ?? 0,
+            sub: `${m?.resolvedBugs ?? 0} resolved & verified`,
+            icon: Bug,
+            accent: 'text-amber-400',
+          },
+          {
+            label: 'Deployed / Live Previews',
+            value: m?.deployedApplications ?? 0,
+            sub: `${(m?.totalTokens ?? 0).toLocaleString()} total tokens`,
+            icon: Rocket,
+            accent: 'text-emerald-400',
+          },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className="rounded-2xl border border-slate-800/90 bg-[#0C1018] p-4 hover:border-slate-700/80 transition"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-400">
+                  {card.label}
+                </span>
+                <Icon className={`w-4 h-4 ${card.accent}`} />
+              </div>
+              <div className="font-display text-2xl sm:text-3xl font-bold text-white mt-2">
+                {loading ? '—' : card.value.toLocaleString()}
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 mt-1">
+                {card.sub}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Next Scheduled 06:00 AM IST Execution + Quick Launch */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-5 rounded-2xl border border-cyan-500/25 bg-gradient-to-br from-cyan-500/10 via-[#0C1018] to-[#0C1018] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-cyan-300">
+                <CalendarClock className="w-4 h-4" />
+                Daily Autonomous Operations
+              </span>
+              <StatusBadge
+                status={sched?.enabled ? 'ready' : 'cancelled'}
+                size="xs"
+              />
+            </div>
+            <div className="font-display text-lg font-bold text-white">
+              Next Run: {sched?.nextExecutionIst || '06:00 IST (Asia/Kolkata)'}
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Current IST: <span className="font-mono text-slate-200">{sched?.currentIstTime || '—'}</span>. Generates, builds, tests, audits, and reports a new software product daily without needing an open browser tab.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => onNavigate('automation')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/35 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/30 cursor-pointer"
+            >
+              Open Automation Center
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => onNavigate('create_app')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+            >
+              Create App Now
+            </button>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {[
+            {
+              id: 'cognitive' as NavSection,
+              title: 'AI Workspace (9 Modes)',
+              desc: 'Adaptive Cognitive Engine with intent routing, tools, memory recall, and verification.',
+              badge: `${m?.cognitiveSteps ?? 0} steps`,
+            },
+            {
+              id: 'thinkspace' as NavSection,
+              title: 'ThinkSpace Innovation Lab',
+              desc: '8 specialized brainstorming roles, feasibility scorecards & spatial synthesis.',
+              badge: `${m?.thinkspaceNodes ?? 0} nodes`,
+            },
+            {
+              id: 'workforce' as NavSection,
+              title: '12-Agent Workforce',
+              desc: 'Architect, Frontend, Backend, DB, QA, Debug, Docs, GitHub & Deploy agents.',
+              badge: `${m?.agents ?? 12} active`,
+            },
+            {
+              id: 'growth' as NavSection,
+              title: 'Growth & Publicity Engine',
+              desc: 'GitHub SEO, 7-channel launch campaigns, SVG Content Studio & analytics.',
+              badge: 'Gowthamkumar09/vyntrix',
+            },
+          ].map((tile) => (
+            <button
+              key={tile.id}
+              onClick={() => onNavigate(tile.id)}
+              className="group text-left rounded-2xl border border-slate-800 bg-[#0C1018] p-4 hover:border-cyan-500/40 transition cursor-pointer flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-800 text-cyan-300">
+                  {tile.badge}
+                </span>
+                <ArrowUpRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-300 transition" />
+              </div>
+              <div>
+                <h3 className="font-display text-sm font-semibold text-white">
+                  {tile.title}
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">{tile.desc}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Recent Engineering Reports & Live Telemetry */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-5 rounded-2xl border border-slate-800/90 bg-[#0C1018] overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-violet-400" />
+              <h2 className="font-display text-sm font-semibold text-white">
+                Recent Engineering Reports
+              </h2>
+            </div>
+            <button
+              onClick={() => onNavigate('history')}
+              className="text-[11px] font-mono text-cyan-400 hover:underline cursor-pointer"
+            >
+              View All
+            </button>
+          </div>
+          <div className="divide-y divide-slate-800/60 max-h-72 overflow-y-auto">
+            {(metricsData?.reports ?? []).length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No daily or audit reports generated yet. Trigger an autonomous build or run the scheduler to produce persisted reports.
+              </div>
+            ) : (
+              metricsData!.reports.map((rep) => (
+                <div key={rep.id} className="p-3.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-100 truncate">
+                      {rep.title}
+                    </span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500">
+                    {rep.reportType} · {new Date(rep.createdAt).toLocaleString()}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 rounded-2xl border border-slate-800/90 bg-[#0C1018] overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-cyan-400" />
+              <h2 className="font-display text-sm font-semibold text-white">
+                Latest Persisted Activity Stream
+              </h2>
+            </div>
+            <span className="font-mono text-[10px] text-slate-500">
+              SQLite WAL Telemetry
+            </span>
+          </div>
+          <div className="divide-y divide-slate-800/60 max-h-72 overflow-y-auto">
+            {(metricsData?.events ?? []).length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No activity events recorded yet.
+              </div>
+            ) : (
+              metricsData!.events.map((ev: ExecutionEventDTO) => (
+                <div
+                  key={ev.id}
+                  className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-900/40"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-slate-800 text-cyan-300 shrink-0">
+                      {ev.sourceType}
+                    </span>
+                    <span className="font-mono text-slate-200 truncate">
+                      {ev.eventType}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                    {new Date(ev.createdAt).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

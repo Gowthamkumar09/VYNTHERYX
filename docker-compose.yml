@@ -1,0 +1,19 @@
+services:
+  vyntrix:
+    build: .
+    container_name: vyntrix-platform
+    restart: unless-stopped
+    ports:
+      - "4310:4310"
+    env_file:
+      - .env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=4310
+      - VYNTRIX_DB_PATH=/app/data/vyntrix.db
+      - VYNTRIX_KEY_PATH=/app/data/.vyntrix.key
+    volumes:
+      - vyntrix_data:/app/data
+
+volumes:
+  vyntrix_data:

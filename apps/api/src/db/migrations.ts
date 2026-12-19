@@ -1,0 +1,392 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+interface Migration {
+  version: number;
+  name: string;
+  sql: string;
+}
+
+const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'initial_vyntrix_schema',
+    sql: `
+      CREATE TABLE IF NOT EXISTS workspaces (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS provider_configs (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        base_url TEXT,
+        encrypted_api_key TEXT NOT NULL DEFAULT '',
+        default_model TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        last_tested_at TEXT,
+        last_test_status TEXT,
+        last_test_message TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cognitive_sessions (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        provider_id TEXT,
+        model TEXT,
+        status TEXT NOT NULL DEFAULT 'idle',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_cognitive_sessions_ws ON cognitive_sessions(workspace_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS cognitive_steps (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES cognitive_sessions(id) ON DELETE CASCADE,
+        run_id TEXT NOT NULL,
+        step_index INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_cognitive_steps_session ON cognitive_steps(session_id, created_at ASC, step_index ASC);
+
+      CREATE TABLE IF NOT EXISTS memory_nodes (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        importance REAL NOT NULL DEFAULT 0.7,
+        source TEXT NOT NULL DEFAULT 'manual',
+        embedding_json TEXT,
+        embedding_model TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_memory_nodes_ws ON memory_nodes(workspace_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS thinkspaces (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_thinkspaces_ws ON thinkspaces(workspace_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS thinkspace_nodes (
+        id TEXT PRIMARY KEY,
+        thinkspace_id TEXT NOT NULL REFERENCES thinkspaces(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        x REAL NOT NULL DEFAULT 120,
+        y REAL NOT NULL DEFAULT 120,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ts_nodes_ts ON thinkspace_nodes(thinkspace_id);
+
+      CREATE TABLE IF NOT EXISTS thinkspace_edges (
+        id TEXT PRIMARY KEY,
+        thinkspace_id TEXT NOT NULL REFERENCES thinkspaces(id) ON DELETE CASCADE,
+        source_node_id TEXT NOT NULL REFERENCES thinkspace_nodes(id) ON DELETE CASCADE,
+        target_node_id TEXT NOT NULL REFERENCES thinkspace_nodes(id) ON DELETE CASCADE,
+        relation TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ts_edges_ts ON thinkspace_edges(thinkspace_id);
+
+      CREATE TABLE IF NOT EXISTS agent_definitions (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        system_prompt TEXT NOT NULL,
+        provider_id TEXT,
+        model TEXT,
+        enabled_tools_json TEXT NOT NULL DEFAULT '[]',
+        temperature REAL NOT NULL DEFAULT 0.3,
+        is_builtin INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_agents_ws ON agent_definitions(workspace_id);
+
+      CREATE TABLE IF NOT EXISTS orchestration_runs (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        goal TEXT NOT NULL,
+        strategy TEXT NOT NULL,
+        status TEXT NOT NULL,
+        provider_id TEXT,
+        model TEXT,
+        plan_rationale TEXT NOT NULL DEFAULT '',
+        final_synthesis TEXT NOT NULL DEFAULT '',
+        error TEXT,
+        total_tokens_in INTEGER NOT NULL DEFAULT 0,
+        total_tokens_out INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        completed_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_orch_runs_ws ON orchestration_runs(workspace_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS agent_tasks (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL REFERENCES orchestration_runs(id) ON DELETE CASCADE,
+        task_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        instruction TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        agent_name TEXT NOT NULL,
+        depends_on_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL,
+        output TEXT NOT NULL DEFAULT '',
+        tool_trace_json TEXT NOT NULL DEFAULT '[]',
+        error TEXT,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT,
+        completed_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_agent_tasks_run ON agent_tasks(run_id);
+
+      CREATE TABLE IF NOT EXISTS execution_events (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        source_type TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_exec_events_ws ON execution_events(workspace_id, created_at DESC);
+    `,
+  },
+  {
+    version: 2,
+    name: 'vyntrix_full_ecosystem_v2',
+    sql: `
+      ALTER TABLE cognitive_sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto';
+
+      ALTER TABLE agent_definitions ADD COLUMN input_schema_json TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE agent_definitions ADD COLUMN output_schema_json TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE agent_definitions ADD COLUMN tasks_completed INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agent_definitions ADD COLUMN tasks_failed INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agent_definitions ADD COLUMN total_latency_ms INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agent_definitions ADD COLUMN total_tokens INTEGER NOT NULL DEFAULT 0;
+
+      CREATE TABLE IF NOT EXISTS workspace_settings (
+        workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        preferred_stack TEXT NOT NULL DEFAULT 'TypeScript + React + Node.js + SQLite',
+        default_response_mode TEXT NOT NULL DEFAULT 'auto',
+        autonomy_policy TEXT NOT NULL DEFAULT 'manual_approval',
+        daily_schedule_enabled INTEGER NOT NULL DEFAULT 1,
+        daily_schedule_hour_ist INTEGER NOT NULL DEFAULT 6,
+        daily_schedule_minute_ist INTEGER NOT NULL DEFAULT 0,
+        github_owner TEXT NOT NULL DEFAULT 'Gowthamkumar09',
+        github_repo TEXT NOT NULL DEFAULT 'VYNTRIX',
+        encrypted_github_token TEXT NOT NULL DEFAULT '',
+        deploy_webhook_url TEXT NOT NULL DEFAULT '',
+        token_budget_limit INTEGER NOT NULL DEFAULT 2500000,
+        auto_publish_growth INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS thinkspace_lab_sessions (
+        id TEXT PRIMARY KEY,
+        thinkspace_id TEXT NOT NULL REFERENCES thinkspaces(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        idea TEXT NOT NULL,
+        problem_discovery TEXT NOT NULL,
+        solution_directions_json TEXT NOT NULL DEFAULT '[]',
+        role_contributions_json TEXT NOT NULL DEFAULT '[]',
+        feasibility_json TEXT NOT NULL DEFAULT '{}',
+        final_recommendation TEXT NOT NULL,
+        roadmap_json TEXT NOT NULL DEFAULT '[]',
+        converted_app_id TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ts_lab_ws ON thinkspace_lab_sessions(workspace_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS generated_applications (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        tech_stack_json TEXT NOT NULL DEFAULT '[]',
+        root_path TEXT NOT NULL,
+        build_status TEXT NOT NULL DEFAULT 'pending',
+        test_status TEXT NOT NULL DEFAULT 'pending',
+        deployment_status TEXT NOT NULL DEFAULT 'not_deployed',
+        preview_port INTEGER,
+        preview_url TEXT,
+        github_repo TEXT NOT NULL DEFAULT 'Gowthamkumar09/vyntrix',
+        github_branch TEXT NOT NULL DEFAULT 'main',
+        latest_commit_sha TEXT,
+        build_log TEXT NOT NULL DEFAULT '',
+        test_log TEXT NOT NULL DEFAULT '',
+        readme_markdown TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_gen_apps_ws ON generated_applications(workspace_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS bug_reports (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        application_id TEXT NOT NULL REFERENCES generated_applications(id) ON DELETE CASCADE,
+        application_name TEXT NOT NULL,
+        title TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        category TEXT NOT NULL,
+        affected_files_json TEXT NOT NULL DEFAULT '[]',
+        root_cause TEXT NOT NULL DEFAULT '',
+        evidence TEXT NOT NULL DEFAULT '',
+        proposed_repair TEXT NOT NULL DEFAULT '',
+        repair_branch TEXT,
+        repair_commit_sha TEXT,
+        verification_log TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bugs_ws ON bug_reports(workspace_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS scheduler_runs (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        job_name TEXT NOT NULL,
+        run_date_ist TEXT NOT NULL,
+        status TEXT NOT NULL,
+        trigger_type TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        generated_app_id TEXT,
+        report_id TEXT,
+        error TEXT,
+        started_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_sched_runs_ws ON scheduler_runs(workspace_id, started_at DESC);
+
+      CREATE TABLE IF NOT EXISTS engineering_reports (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        report_type TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        metrics_json TEXT NOT NULL DEFAULT '{}',
+        file_path TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_eng_reports_ws ON engineering_reports(workspace_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS growth_profiles (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        application_id TEXT NOT NULL UNIQUE REFERENCES generated_applications(id) ON DELETE CASCADE,
+        application_name TEXT NOT NULL,
+        seo_description TEXT NOT NULL DEFAULT '',
+        topics_json TEXT NOT NULL DEFAULT '[]',
+        readme_score INTEGER NOT NULL DEFAULT 0,
+        readme_recommendations_json TEXT NOT NULL DEFAULT '[]',
+        target_communities_json TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS growth_campaigns (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        application_id TEXT NOT NULL REFERENCES generated_applications(id) ON DELETE CASCADE,
+        channel TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body_markdown TEXT NOT NULL,
+        hashtags_json TEXT NOT NULL DEFAULT '[]',
+        approval_status TEXT NOT NULL DEFAULT 'pending_approval',
+        scheduled_for TEXT,
+        published_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_growth_camp_app ON growth_campaigns(application_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS growth_assets (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        application_id TEXT NOT NULL REFERENCES generated_applications(id) ON DELETE CASCADE,
+        asset_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        file_path TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS growth_analytics (
+        id TEXT PRIMARY KEY,
+        application_id TEXT NOT NULL REFERENCES generated_applications(id) ON DELETE CASCADE,
+        github_repo TEXT NOT NULL,
+        connected INTEGER NOT NULL DEFAULT 0,
+        stars INTEGER NOT NULL DEFAULT 0,
+        forks INTEGER NOT NULL DEFAULT 0,
+        watchers INTEGER NOT NULL DEFAULT 0,
+        open_issues INTEGER NOT NULL DEFAULT 0,
+        open_pull_requests INTEGER NOT NULL DEFAULT 0,
+        views_14d INTEGER,
+        clones_14d INTEGER,
+        note TEXT NOT NULL DEFAULT '',
+        captured_at TEXT NOT NULL
+      );
+    `,
+  },
+];
+
+export function runMigrations(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  const appliedRows = db
+    .prepare('SELECT version FROM schema_migrations')
+    .all() as Array<{ version: number }>;
+  const applied = new Set(appliedRows.map((r) => r.version));
+
+  for (const migration of MIGRATIONS) {
+    if (applied.has(migration.version)) continue;
+    db.exec('BEGIN;');
+    try {
+      db.exec(migration.sql);
+      db.prepare(
+        'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+      ).run(migration.version, migration.name, new Date().toISOString());
+      db.exec('COMMIT;');
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+  }
+}
