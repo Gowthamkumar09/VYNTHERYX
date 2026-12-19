@@ -79,7 +79,7 @@ export class ProviderNotConfiguredError extends Error {
   readonly statusCode = 428;
 
   constructor(
-    message = 'No AI model provider is configured. Add an API key in Providers & Models or set GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / OLLAMA_BASE_URL in .env.',
+    message = 'No AI model provider is configured. Add an API key in Providers & Models or set GROQ_API_KEY (preferred free provider) / GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY / OLLAMA_BASE_URL in .env.',
   ) {
     super(message);
     this.name = 'ProviderNotConfiguredError';

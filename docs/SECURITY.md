@@ -26,3 +26,8 @@
 ## Input Validation & Secret Redaction (issue #3)
 - GitHub owner, repository, `owner/repo` full names, branch names, and repository-relative file paths are validated against strict allowlists in `apps/api/src/security/validation.ts` before any git or GitHub API operation. Traversal segments (`..`), absolute paths, backslashes, and null bytes are rejected with HTTP 400.
 - Error responses and git/GitHub error messages pass through `redactSecrets()`, which strips Authorization headers, GitHub tokens (`ghp_…`, `github_pat_…`, …), AI provider keys, URL-embedded credentials, and exact configured token values.
+
+## AI Provider Privacy (Groq preferred)
+- **Groq is the preferred free provider.** When `GROQ_API_KEY` is set (local `.env` or GitHub repository secret `GROQ_API_KEY`), VYNTRIX resolves it first and calls Groq's OpenAI-compatible endpoint (`https://api.groq.com/openai/v1`, default model `openai/gpt-oss-120b`, overridable via `GROQ_MODEL` / `GROQ_BASE_URL`). Groq states it does not train on API inputs/outputs, does not retain inference data by default, and offers Zero Data Retention — enable ZDR in the Groq console (Data Controls) for the strongest setting.
+- **Gemini free tier is different:** Google's terms say unpaid-tier content is used to improve its products and may be read by human reviewers; the paid tier is excluded from product improvement. Prefer Groq (or paid Gemini) for private code, and never send secrets or personal data to any provider.
+- Provider keys belong only in `.env` (git-ignored) or GitHub Actions secrets — never in code, commits, issues, or chat. Groq keys (`gsk_…`) are covered by `redactSecrets()`.

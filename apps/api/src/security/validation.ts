@@ -134,6 +134,7 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   [/\bsk-ant-[A-Za-z0-9_-]{16,}\b/g, '[REDACTED]'],
   [/\bsk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED]'],
   [/\bAIza[0-9A-Za-z_-]{30,}\b/g, '[REDACTED]'],
+  [/\bgsk_[A-Za-z0-9_-]{20,}\b/g, '[REDACTED]'],
   // key=value style secrets
   [
     /\b(api[_-]?key|access[_-]?token|auth[_-]?token|github[_-]?token|token|secret|password)\s*[:=]\s*\S+/gi,

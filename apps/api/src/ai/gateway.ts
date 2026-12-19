@@ -118,6 +118,19 @@ export class ModelGateway {
 
   getEnvironmentProviders(): ResolvedProvider[] {
     const list: ResolvedProvider[] = [];
+    // Groq first: preferred free provider (no training on inputs/outputs,
+    // zero-data-retention available). Uses the OpenAI-compatible adapter.
+    if (this.config.envProviders.groqApiKey) {
+      list.push({
+        id: 'env_groq',
+        name: 'Groq (.env)',
+        type: 'openai',
+        baseUrl: this.config.envProviders.groqBaseUrl,
+        apiKey: this.config.envProviders.groqApiKey,
+        defaultModel: this.config.envProviders.groqModel,
+        source: 'environment',
+      });
+    }
     if (this.config.envProviders.geminiApiKey) {
       list.push({
         id: 'env_gemini',

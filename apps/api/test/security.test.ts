@@ -11,6 +11,9 @@ import {
 } from '../src/security/validation.js';
 
 const emptyProviders = {
+  groqApiKey: '',
+  groqBaseUrl: 'https://api.groq.com/openai/v1',
+  groqModel: 'openai/gpt-oss-120b',
   geminiApiKey: '',
   openaiApiKey: '',
   openaiBaseUrl: 'https://api.openai.com/v1',

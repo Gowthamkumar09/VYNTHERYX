@@ -87,7 +87,7 @@ Implemented in `apps/api/src/engine/global-intelligence.ts` (`research_sources` 
 
 ## Cognitive Engine & Provider Routing
 
-The Cognitive Engine (`apps/api/src/engine/cognitive-engine.ts` + `apps/api/src/ai/gateway.ts`) supports **Google Gemini**, **OpenAI-compatible APIs**, **Anthropic**, and **Ollama**, tracking real request counts, token input/output counts, failure/rate-limit events, latency averages, and estimated USD cost at `/api/v1/providers/usage`.
+The Cognitive Engine (`apps/api/src/engine/cognitive-engine.ts` + `apps/api/src/ai/gateway.ts`) supports **Groq** (preferred free provider, via its OpenAI-compatible API), **Google Gemini**, **OpenAI-compatible APIs**, **Anthropic**, and **Ollama**. When `GROQ_API_KEY` is set it is resolved first, ahead of Gemini/OpenAI/Anthropic environment providers, tracking real request counts, token input/output counts, failure/rate-limit events, latency averages, and estimated USD cost at `/api/v1/providers/usage`.
 
 ---
 
@@ -178,7 +178,7 @@ npm run dev:api   # Serves API + Control Center UI at http://127.0.0.1:4310
 
 - **Docker Compose:** `docker compose up --build -d`
 - **Render Blueprint:** Uses [render.yaml](./render.yaml) targeting `/api/v1/health`
-- **Cloud Autonomy Requirement:** For continuous execution while local hardware is powered off, deploy the container to cloud hosting (`render.yaml`) and set `GEMINI_API_KEY` and `VYNTRIX_PAT` in GitHub Repository Secrets for `.github/workflows/global-discovery.yml` and `.github/workflows/daily-engineering.yml`.
+- **Cloud Autonomy Requirement:** For continuous execution while local hardware is powered off, deploy the container to cloud hosting (`render.yaml`) and set `GROQ_API_KEY` (preferred free provider; or `GEMINI_API_KEY`) and `VYNTRIX_PAT` in GitHub Repository Secrets for `.github/workflows/global-discovery.yml` and `.github/workflows/daily-engineering.yml`.
 
 ---
 
@@ -190,7 +190,9 @@ npm run dev:api   # Serves API + Control Center UI at http://127.0.0.1:4310
 | `HOST` | Bind host (`127.0.0.1` local, `0.0.0.0` container) |
 | `VYNTRIX_DB_PATH` | SQLite database path (default `./data/vyntrix.db`) |
 | `VYNTRIX_KEY_PATH` | AES-256-GCM master key path (default `./data/.vyntrix.key`) |
-| `GEMINI_API_KEY` | Google Gemini API key |
+| `GROQ_API_KEY` | Groq API key — **preferred free provider** (no training on inputs/outputs, zero-data-retention available). Also add as GitHub repository secret `GROQ_API_KEY` for Actions automation |
+| `GROQ_MODEL` / `GROQ_BASE_URL` | Optional Groq overrides (defaults: `openai/gpt-oss-120b`, `https://api.groq.com/openai/v1`) |
+| `GEMINI_API_KEY` | Google Gemini API key (note: Gemini **free-tier** content may be used to improve Google products and may be human-reviewed; paid tier is not) |
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` | OpenAI-compatible provider credentials |
 | `ANTHROPIC_API_KEY` | Anthropic Claude API key |
 | `OLLAMA_BASE_URL` | Local Ollama endpoint |

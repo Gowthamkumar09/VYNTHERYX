@@ -24,6 +24,10 @@ export interface AppConfig {
   /** Allowed CORS origins. Defaults to local dev origins. */
   corsOrigins: string[];
   envProviders: {
+    /** Groq (OpenAI-compatible) — preferred free provider when set. */
+    groqApiKey: string;
+    groqBaseUrl: string;
+    groqModel: string;
     geminiApiKey: string;
     openaiApiKey: string;
     openaiBaseUrl: string;
@@ -71,6 +75,10 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
           'http://localhost:5173',
         ],
     envProviders: {
+      groqApiKey: process.env.GROQ_API_KEY || '',
+      groqBaseUrl:
+        process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1',
+      groqModel: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
       geminiApiKey:
         process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '',
       openaiApiKey: process.env.OPENAI_API_KEY || '',
