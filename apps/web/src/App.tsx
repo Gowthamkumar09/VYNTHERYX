@@ -3,8 +3,16 @@ import { Menu } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type NavSection, VyntrixLogo } from './components/BrandLogo';
 import { CommandPalette } from './components/CommandPalette';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
-import { api } from './lib/api';
+import {
+  api,
+  clearApiToken,
+  getApiToken,
+  isAuthError,
+  setApiToken,
+  type HealthResponse,
+} from './lib/api';
 import { AppFactoryLibraryPage } from './pages/AppFactoryLibraryPage';
 import { CognitiveEnginePage } from './pages/CognitiveEnginePage';
 import { CommandCenterPage } from './pages/CommandCenterPage';
@@ -41,25 +49,85 @@ export function App() {
     labId?: string;
   } | null>(null);
 
+  // Bootstrap lifecycle: never sit on "Initializing…" forever. A 401 from
+  // the authenticated API (no/wrong vyntrix_api_token in this browser)
+  // lands on the token prompt; other failures land on a retry panel.
+  const [bootstrapStatus, setBootstrapStatus] = useState<
+    'loading' | 'ready' | 'auth' | 'error'
+  >('loading');
+  const [bootstrapError, setBootstrapError] = useState('');
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [tokenInput, setTokenInput] = useState('');
+  const [tokenRejected, setTokenRejected] = useState(false);
+  const [submittingToken, setSubmittingToken] = useState(false);
+
   const refreshBootstrap = async () => {
-    const [wsRes, prvRes] = await Promise.all([
-      api.listWorkspaces(),
-      api.listProviders(),
-    ]);
-    setWorkspaces(wsRes.workspaces);
-    if (
-      wsRes.workspaces.length > 0 &&
-      !wsRes.workspaces.some((w) => w.id === activeWorkspaceId)
-    ) {
-      setActiveWorkspaceId(wsRes.workspaces[0].id);
+    setBootstrapStatus('loading');
+    setBootstrapError('');
+    // Public health first: tells visitors the service/provider state even
+    // before they have a token, and wakes a sleeping free host.
+    try {
+      setHealth(await api.health());
+    } catch {
+      setHealth(null);
     }
-    setProviders(prvRes.providers);
-    setRecommendedModels(prvRes.recommendedModels);
+    try {
+      const [wsRes, prvRes] = await Promise.all([
+        api.listWorkspaces(),
+        api.listProviders(),
+      ]);
+      setWorkspaces(wsRes.workspaces);
+      setActiveWorkspaceId((current) =>
+        wsRes.workspaces.some((w) => w.id === current)
+          ? current
+          : (wsRes.workspaces[0]?.id ?? ''),
+      );
+      setProviders(prvRes.providers);
+      setRecommendedModels(prvRes.recommendedModels);
+      setTokenRejected(false);
+      setBootstrapStatus('ready');
+    } catch (error) {
+      if (isAuthError(error)) {
+        setTokenRejected(Boolean(getApiToken()));
+        setBootstrapStatus('auth');
+      } else {
+        setBootstrapError(
+          error instanceof Error ? error.message : 'Could not reach the VYNTRIX API.',
+        );
+        setBootstrapStatus('error');
+      }
+    }
   };
 
   useEffect(() => {
     void refreshBootstrap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleSubmitToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenInput.trim()) return;
+    setSubmittingToken(true);
+    setApiToken(tokenInput);
+    setTokenInput('');
+    await refreshBootstrap();
+    setSubmittingToken(false);
+  };
+
+  const handleClearToken = async () => {
+    clearApiToken();
+    setTokenRejected(false);
+    await refreshBootstrap();
+  };
+
+  // Provider truth comes from public health when the authenticated
+  // provider list is unavailable (e.g. visitor without a token).
+  const hasProvider = providers.length > 0 || Boolean(health?.hasConfiguredProvider);
+  const providerStatus: 'ready' | 'unset' | 'unknown' = hasProvider
+    ? 'ready'
+    : health
+      ? 'unset'
+      : 'unknown';
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -77,15 +145,29 @@ export function App() {
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWsName.trim()) return;
-    const { workspace } = await api.createWorkspace({
-      name: newWsName.trim(),
-      description: newWsDesc.trim(),
-    });
-    setWorkspaces((prev) => [...prev, workspace]);
-    setActiveWorkspaceId(workspace.id);
-    setNewWsName('');
-    setNewWsDesc('');
-    setShowNewWorkspace(false);
+    try {
+      const { workspace } = await api.createWorkspace({
+        name: newWsName.trim(),
+        description: newWsDesc.trim(),
+      });
+      setWorkspaces((prev) => [...prev, workspace]);
+      setActiveWorkspaceId(workspace.id);
+      setNewWsName('');
+      setNewWsDesc('');
+      setShowNewWorkspace(false);
+      setBootstrapStatus('ready');
+    } catch (error) {
+      setShowNewWorkspace(false);
+      if (isAuthError(error)) {
+        setTokenRejected(Boolean(getApiToken()));
+        setBootstrapStatus('auth');
+      } else {
+        setBootstrapError(
+          error instanceof Error ? error.message : 'Could not create the workspace.',
+        );
+        setBootstrapStatus('error');
+      }
+    }
   };
 
   return (
@@ -97,7 +179,8 @@ export function App() {
         activeWorkspaceId={activeWorkspaceId}
         onSelectWorkspace={setActiveWorkspaceId}
         onCreateWorkspace={() => setShowNewWorkspace(true)}
-        hasProvider={providers.length > 0}
+        hasProvider={hasProvider}
+        providerStatus={providerStatus}
         onOpenCommandPalette={() => setPaletteOpen(true)}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
@@ -117,9 +200,108 @@ export function App() {
         </header>
 
         <main className="flex-1 min-h-0 overflow-y-auto">
-          {!activeWorkspaceId ? (
-            <div className="h-full flex items-center justify-center text-xs font-mono text-slate-400">
-              Initializing VYNTRIX Core...
+          <ErrorBoundary>
+          {bootstrapStatus === 'loading' ? (
+            <div className="h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-slate-400 p-6 text-center">
+              <span>Initializing VYNTRIX Core...</span>
+              <span className="text-[11px] text-slate-500">
+                First load on a free host can take up to a minute while the
+                server wakes up.
+              </span>
+            </div>
+          ) : bootstrapStatus === 'auth' ? (
+            <div className="h-full flex items-center justify-center p-6">
+              <form
+                onSubmit={handleSubmitToken}
+                className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3"
+              >
+                <h2 className="font-display text-base font-semibold text-white">
+                  Operator access required
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {health?.hasConfiguredProvider
+                    ? 'VYNTRIX is online and its AI provider is configured. '
+                    : 'VYNTRIX is online. '}
+                  The control centre is locked behind the operator token
+                  (<span className="font-mono">VYNTRIX_API_TOKEN</span>) set
+                  on the server. Visitors without the token can see this demo
+                  shell, but workspace data stays private.
+                </p>
+                {tokenRejected && (
+                  <p className="text-xs text-red-300">
+                    The token saved in this browser was rejected. Paste the
+                    current server token, or clear the saved one.
+                  </p>
+                )}
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder="Paste VYNTRIX_API_TOKEN"
+                  className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Saved only in this browser (localStorage), never sent
+                  anywhere except this VYNTRIX server. You only do this once
+                  per browser.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={submittingToken || !tokenInput.trim()}
+                    className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {submittingToken ? 'Checking…' : 'Unlock VYNTRIX'}
+                  </button>
+                  {tokenRejected && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearToken()}
+                      className="px-4 py-2 rounded-xl border border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      Clear saved token
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+          ) : bootstrapStatus === 'error' ? (
+            <div className="h-full flex items-center justify-center p-6">
+              <div className="w-full max-w-md rounded-2xl border border-red-500/30 bg-[#0C1018] p-5 space-y-3">
+                <h2 className="font-display text-base font-semibold text-white">
+                  Could not load VYNTRIX
+                </h2>
+                <p className="text-xs font-mono text-red-300 break-words">
+                  {bootstrapError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refreshBootstrap()}
+                  className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          ) : !activeWorkspaceId ? (
+            <div className="h-full flex items-center justify-center p-6">
+              <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3">
+                <h2 className="font-display text-base font-semibold text-white">
+                  No workspace yet
+                </h2>
+                <p className="text-xs text-slate-400">
+                  You are connected, but this server has no workspace. Create
+                  the first one to open the control centre.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowNewWorkspace(true)}
+                  className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
+                >
+                  Create workspace
+                </button>
+              </div>
             </div>
           ) : section === 'overview' ? (
             <CommandCenterPage
@@ -211,6 +393,7 @@ export function App() {
               onRefresh={refreshBootstrap}
             />
           )}
+          </ErrorBoundary>
         </main>
       </div>
 

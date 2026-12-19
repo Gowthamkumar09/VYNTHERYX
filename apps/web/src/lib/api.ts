@@ -49,29 +49,97 @@ export class ApiError extends Error {
     public readonly code?: string,
   ) {
     super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/** localStorage key holding the operator's VYNTRIX_API_TOKEN. */
+export const API_TOKEN_STORAGE_KEY = 'vyntrix_api_token';
+
+/** True when the API rejected the request for missing/invalid auth. */
+export function isAuthError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+function tokenStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function getApiToken(): string {
+  try {
+    return tokenStorage()?.getItem(API_TOKEN_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setApiToken(token: string): void {
+  try {
+    const trimmed = token.trim();
+    if (trimmed) tokenStorage()?.setItem(API_TOKEN_STORAGE_KEY, trimmed);
+    else tokenStorage()?.removeItem(API_TOKEN_STORAGE_KEY);
+  } catch {
+    // Storage unavailable (private mode etc.) — requests will surface 401.
+  }
+}
+
+export function clearApiToken(): void {
+  try {
+    tokenStorage()?.removeItem(API_TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore
   }
 }
 
 function authHeaders(): Record<string, string> {
-  // When the API is deployed with VYNTRIX_API_TOKEN set, store the same
-  // token in the browser once: localStorage.setItem('vyntrix_api_token', '…')
-  try {
-    const token = window.localStorage.getItem('vyntrix_api_token');
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  } catch {
-    return {};
-  }
+  const token = getApiToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...authHeaders(),
-      ...(init?.headers ?? {}),
-    },
-  });
+export interface ApiRequestInit extends RequestInit {
+  /** Abort the request after this many ms. Default 30s. */
+  timeoutMs?: number;
+}
+
+export async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
+  const { timeoutMs = 30_000, signal: callerSignal, ...rest } = init ?? {};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onCallerAbort = () => controller.abort();
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...rest,
+      signal: controller.signal,
+      headers: {
+        ...(rest.body ? { 'Content-Type': 'application/json' } : {}),
+        ...authHeaders(),
+        ...(rest.headers ?? {}),
+      },
+    });
+  } catch (error) {
+    if (controller.signal.aborted && !callerSignal?.aborted) {
+      throw new ApiError(
+        `Request to ${path} timed out after ${Math.round(timeoutMs / 1000)}s. ` +
+          'The server may still be waking up — try again.',
+        0,
+        'timeout',
+      );
+    }
+    throw new ApiError(
+      error instanceof Error ? error.message : 'Network request failed',
+      0,
+      'network',
+    );
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
   const text = await res.text();
   let json: Record<string, unknown> = {};
   if (text) {
@@ -96,6 +164,8 @@ export interface HealthResponse {
   service: string;
   version: string;
   timestamp: string;
+  environment?: string;
+  schedulerEnabled?: boolean;
   hasConfiguredProvider: boolean;
   providerCount: number;
   toolsCount: number;
@@ -174,7 +244,9 @@ export interface GithubStatusResponse {
 }
 
 export const api = {
-  health: () => request<HealthResponse>('/api/v1/health'),
+  // Public endpoint (no token needed). Longer timeout: free hosts can
+  // take ~50s to wake from sleep on the first request.
+  health: () => request<HealthResponse>('/api/v1/health', { timeoutMs: 65_000 }),
   listTools: () => request<{ tools: ToolDescriptorDTO[] }>('/api/v1/tools'),
 
   // Workspaces & Settings

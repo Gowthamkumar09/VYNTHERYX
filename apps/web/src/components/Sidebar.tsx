@@ -31,6 +31,8 @@ interface SidebarProps {
   onSelectWorkspace: (id: string) => void;
   onCreateWorkspace: () => void;
   hasProvider: boolean;
+  /** 'unknown' until public health responds — avoids a false 'Provider Unset'. */
+  providerStatus?: 'ready' | 'unset' | 'unknown';
   onOpenCommandPalette: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -96,6 +98,7 @@ export function Sidebar({
   onSelectWorkspace,
   onCreateWorkspace,
   hasProvider,
+  providerStatus,
   onOpenCommandPalette,
   mobileOpen,
   onCloseMobile,
@@ -207,7 +210,11 @@ export function Sidebar({
                 hasProvider ? 'bg-emerald-400' : 'bg-amber-400'
               }`}
             />
-            {hasProvider ? 'Gateway Ready' : 'Provider Unset'}
+            {providerStatus === 'unknown'
+              ? 'Checking provider…'
+              : hasProvider
+                ? 'Gateway Ready'
+                : 'Provider Unset'}
           </span>
           <span>06:00 IST</span>
         </div>
