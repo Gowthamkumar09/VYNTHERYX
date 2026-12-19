@@ -1,32 +1,75 @@
-import { readFile } from 'fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// Simple in-memory cache for file contents
-const __fileCache = new Map();
+const AGENT_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+export const DEFAULT_MODEL_DIR =
+  process.env.VYNTRIX_MODEL_DIR || path.join(AGENT_DIR, 'models');
+export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
+
 /**
- * Reads a file and caches its content in memory.
- * Subsequent calls with the same path return the cached content.
- * @param {string} path - Absolute or relative path to the file.
- * @returns {Promise<string>} File content as UTF-8 string.
+ * Bounded LRU cache with TTL. Bot-added caches must declare a size cap and
+ * expiry (enforced by the patch guardrails); this is the reference shape.
  */
-async function readFileCached(path) {
-  if (__fileCache.has(path)) {
-    return __fileCache.get(path);
-  }
-  const data = await readFile(path, 'utf8');
-  __fileCache.set(path, data);
-  return data;
+export function createBoundedCache({ maxEntries = 16, ttlMs = 60_000 } = {}) {
+  const entries = new Map();
+  return {
+    get(key, now = Date.now()) {
+      const hit = entries.get(key);
+      if (!hit) return undefined;
+      if (now - hit.storedAt > ttlMs) {
+        entries.delete(key);
+        return undefined;
+      }
+      entries.delete(key); // refresh LRU order
+      entries.set(key, hit);
+      return hit.value;
+    },
+    set(key, value, now = Date.now()) {
+      entries.delete(key);
+      entries.set(key, { value, storedAt: now });
+      while (entries.size > maxEntries) {
+        entries.delete(entries.keys().next().value); // evict oldest
+      }
+    },
+    get size() {
+      return entries.size;
+    },
+  };
 }
 
+const modelCache = createBoundedCache({ maxEntries: 8, ttlMs: 60_000 });
+
 /**
- * Load a model file using the cached reader.
- * @param {string} modelPath - Path to the model file.
- * @returns {Promise<string>} Model file content.
+ * Load model metadata from inside the allowed model directory only.
+ * Arbitrary paths are rejected and file contents are never returned to
+ * callers (which could be untrusted input) — only name/size/hash.
  */
-export async function loadModel(modelPath) {
-  if (!modelPath) {
+export async function loadModel(modelPath, { allowedDir = DEFAULT_MODEL_DIR } = {}) {
+  if (!modelPath || typeof modelPath !== 'string' || modelPath.includes('\0')) {
     throw new Error('modelPath is required to load a model');
   }
-  return await readFileCached(modelPath);
+  const root = path.resolve(allowedDir);
+  const resolved = path.resolve(root, modelPath);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+    throw new Error('modelPath must stay inside the allowed model directory');
+  }
+  const cached = modelCache.get(resolved);
+  if (cached) return cached;
+  const info = await stat(resolved);
+  if (!info.isFile()) throw new Error('modelPath is not a file');
+  if (info.size > MAX_MODEL_BYTES) {
+    throw new Error(`model file exceeds ${MAX_MODEL_BYTES} byte limit`);
+  }
+  const data = await readFile(resolved);
+  const meta = {
+    name: path.basename(resolved),
+    bytes: data.length,
+    sha256: createHash('sha256').update(data).digest('hex'),
+  };
+  modelCache.set(resolved, meta);
+  return meta;
 }
 
 export function auditExperimentConfig(cfg = {}) {
@@ -45,11 +88,11 @@ export function computeFeatureSummary(values = []) {
 }
 
 export async function runAgent(input = {}) {
-  const modelData = input.modelPath ? await loadModel(input.modelPath) : null;
+  const model = input.modelPath ? await loadModel(input.modelPath) : null;
   return {
     status: 'completed',
     configAudit: auditExperimentConfig(input.config || { normalizedBeforeSplit: false, seed: 42 }),
     summary: computeFeatureSummary(input.values || [0.2, 0.4, 0.6, 0.8]),
-    modelData,
+    model,
   };
 }

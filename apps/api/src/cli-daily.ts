@@ -7,6 +7,10 @@ import {
   dailyRunOutcome,
   shouldCommitDailyReport,
 } from './engine/daily-engineering.js';
+import {
+  checkPatchGuardrails,
+  formatGuardrailViolations,
+} from './engine/patch-guardrails.js';
 
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
@@ -47,6 +51,18 @@ async function commitGeneratedApp(
   }
   const files = listAppFiles(rt.config.rootDir, app.rootPath);
   if (files.length === 0) return null;
+  const guardrails = checkPatchGuardrails(
+    files.map((rel) => ({
+      relativePath: rel,
+      content: fs.readFileSync(path.join(rt.config.rootDir, rel), 'utf8'),
+    })),
+  );
+  if (!guardrails.ok) {
+    console.error(
+      `VYNTRIX Daily CLI: generated app ${app.name} blocked by patch guardrails: ${formatGuardrailViolations(guardrails)}`,
+    );
+    return null;
+  }
   const res = await rt.ecosystem.commitPushAndVerify({
     workspaceId,
     repoPath: rt.config.rootDir,

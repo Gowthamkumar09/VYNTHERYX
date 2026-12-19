@@ -3134,6 +3134,75 @@ export class VyntrixStore {
     };
   }
 
+  recordAgentEvaluation(params: {
+    workspaceId: string;
+    reportId?: string | null;
+    agent: string;
+    taskTitle: string;
+    score: number;
+    grade: string;
+    guardrailsOk: boolean;
+    testsPassed: boolean | null;
+    shipped: boolean;
+    tokensTotal: number;
+    reasons: string[];
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO agent_evaluations
+         (id, workspace_id, report_id, agent, task_title, score, grade, guardrails_ok, tests_passed, shipped, tokens_total, reasons_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        newId('eval'),
+        params.workspaceId,
+        params.reportId ?? null,
+        params.agent,
+        params.taskTitle,
+        params.score,
+        params.grade,
+        params.guardrailsOk ? 1 : 0,
+        params.testsPassed === null ? null : params.testsPassed ? 1 : 0,
+        params.shipped ? 1 : 0,
+        params.tokensTotal,
+        JSON.stringify(params.reasons),
+        nowIso(),
+      );
+  }
+
+  listAgentEvaluations(
+    workspaceId: string,
+    limit = 50,
+  ): Array<{
+    agent: string;
+    taskTitle: string;
+    score: number;
+    grade: string;
+    guardrailsOk: boolean;
+    testsPassed: boolean | null;
+    shipped: boolean;
+    tokensTotal: number;
+    createdAt: string;
+  }> {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM agent_evaluations WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?',
+      )
+      .all(workspaceId, limit) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      agent: String(r.agent),
+      taskTitle: String(r.task_title),
+      score: Number(r.score),
+      grade: String(r.grade),
+      guardrailsOk: Number(r.guardrails_ok) === 1,
+      testsPassed:
+        r.tests_passed === null ? null : Number(r.tests_passed) === 1,
+      shipped: Number(r.shipped) === 1,
+      tokensTotal: Number(r.tokens_total),
+      createdAt: String(r.created_at),
+    }));
+  }
+
   enqueueJob(params: {
     workspaceId: string;
     jobType: string;

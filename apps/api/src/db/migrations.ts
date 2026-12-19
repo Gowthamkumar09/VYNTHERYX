@@ -567,6 +567,28 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_deploy_targets_ws ON deployment_targets(workspace_id, updated_at DESC);
     `,
   },
+  {
+    version: 5,
+    name: 'vyntrix_agent_evaluations_v5',
+    sql: `
+      CREATE TABLE IF NOT EXISTS agent_evaluations (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        report_id TEXT,
+        agent TEXT NOT NULL,
+        task_title TEXT NOT NULL,
+        score INTEGER NOT NULL,
+        grade TEXT NOT NULL,
+        guardrails_ok INTEGER NOT NULL DEFAULT 0,
+        tests_passed INTEGER,
+        shipped INTEGER NOT NULL DEFAULT 0,
+        tokens_total INTEGER NOT NULL DEFAULT 0,
+        reasons_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_agent_evals_ws ON agent_evaluations(workspace_id, created_at DESC);
+    `,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

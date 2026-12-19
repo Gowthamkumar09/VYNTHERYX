@@ -7,3 +7,16 @@ test('validates mandatory /health route in backend spec', async () => {
   const ok = await runAgent({ spec: { name: 'api', routes: [{ method: 'GET', path: '/health' }] } });
   assert.equal(ok.status, 'completed');
 });
+
+import { isSecretKey, maskEnvValue, getEnvVar } from '../src/agent.mjs';
+
+test('secret detection covers DATABASE_URL and values are never partially shown', () => {
+  for (const k of ['DATABASE_URL', 'REDIS_URL', 'API_KEY', 'AUTH_TOKEN', 'DB_PASSWORD', 'WEBHOOK_SECRET']) {
+    assert.equal(isSecretKey(k), true, k);
+  }
+  assert.equal(maskEnvValue('postgres://user:pass@host/db'), '********');
+  process.env.VYNTRIX_TEST_SECRET = 'hunter2';
+  assert.equal(getEnvVar('VYNTRIX_TEST_SECRET'), 'hunter2');
+  delete process.env.VYNTRIX_TEST_SECRET;
+  assert.throws(() => getEnvVar('VYNTRIX_TEST_SECRET', { required: true }), /Missing required/);
+});

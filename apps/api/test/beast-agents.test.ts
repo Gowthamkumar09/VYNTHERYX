@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { checkPatchGuardrails } from '../src/engine/patch-guardrails.js';
+import { scoreAgentEval, summariseEvals } from '../src/engine/agent-evals.js';
+import {
+  buildSharedMemory,
+  filterDuplicateTasks,
+  isDuplicateTitle,
+} from '../src/engine/shared-memory.js';
+import {
+  CORE_AGENTS,
+  CORE_AGENT_SLUGS,
+  runCoreAgent,
+  runCoreAgentsSequentially,
+  type CoreAgentGateway,
+} from '../src/engine/core-agents.js';
+
+test('guardrails reject the three audited bot-commit patterns', () => {
+  const unwiredTest = checkPatchGuardrails([
+    { relativePath: 'tests/cpp_engineer_malformed_test.cpp', content: '#include <gtest/gtest.h>' },
+  ]);
+  assert.equal(unwiredTest.ok, false);
+  assert.equal(unwiredTest.violations[0].rule, 'unexecuted-test-file');
+
+  const unbounded = checkPatchGuardrails([
+    {
+      relativePath: 'agents/ai-ml-engineer/src/agent.mjs',
+      content:
+        "import { readFile } from 'fs/promises';\nconst cache = new Map();\nexport async function loadModel(modelPath) { cache.set(modelPath, await readFile(modelPath, 'utf8')); return cache.get(modelPath); }",
+    },
+  ]);
+  assert.equal(unbounded.ok, false);
+  assert.ok(unbounded.violations.some((v) => v.rule === 'unbounded-cache'));
+  assert.ok(unbounded.violations.some((v) => v.rule === 'arbitrary-file-read'));
+
+  const secretLog = checkPatchGuardrails([
+    {
+      relativePath: 'agents/backend-agent/src/agent.mjs',
+      content: 'console.debug(`Accessed env ${key}=${maskValue(raw)}`);',
+    },
+  ]);
+  assert.equal(secretLog.ok, false);
+  assert.equal(secretLog.violations[0].rule, 'secret-logging');
+});
+
+test('guardrails allow executed tests, bounded caches and guarded reads', () => {
+  const ok = checkPatchGuardrails([
+    { relativePath: 'apps/api/test/example.test.ts', content: 'test("x", () => {});' },
+    { relativePath: 'agents/security-agent/test/agent.test.mjs', content: 'test("x", () => {});' },
+    { relativePath: 'applications/demo/tests/test_app.py', content: 'def test_x(): pass' },
+    {
+      relativePath: 'agents/ai-ml-engineer/src/agent.mjs',
+      content:
+        'const cache = createBoundedCache({ maxEntries: 8, ttlMs: 60000 });\nconst root = path.resolve(allowedDir);\nif (!resolved.startsWith(root + path.sep)) throw new Error("outside");\nawait readFile(resolved);',
+    },
+  ]);
+  assert.equal(ok.ok, true, JSON.stringify(ok.violations));
+});
+
+test('evals score guardrails and tests above token spend', () => {
+  const good = scoreAgentEval({
+    agent: 'security-agent',
+    taskTitle: 'Harden env handling',
+    guardrailsOk: true,
+    testsPassed: true,
+    shipped: true,
+    tokensIn: 1000,
+    tokensOut: 500,
+  });
+  assert.ok(good.score >= 90);
+  assert.equal(good.grade, 'A');
+  const bad = scoreAgentEval({
+    agent: 'cpp-engineer',
+    taskTitle: 'Add unwired test',
+    guardrailsOk: false,
+    guardrailViolations: 1,
+    testsPassed: null,
+    shipped: false,
+    tokensIn: 9000,
+    tokensOut: 9000,
+  });
+  assert.ok(bad.score < 40);
+  assert.match(summariseEvals([good, bad]), /Average patch score/);
+});
+
+test('shared memory dedupes duplicate proposals like issues #4/#5', () => {
+  const memory = buildSharedMemory({
+    reports: [
+      {
+        summaryMarkdown: 'report',
+        items: [
+          { title: 'Consolidate 25 Modular Agents into VYNTRIX Monorepo', stage: 'verified' },
+          { title: 'Cache expensive file reads', stage: 'failed' },
+        ],
+      },
+    ],
+    openIssueTitles: ['Enforce input validation in GitHub routes'],
+  });
+  assert.equal(
+    isDuplicateTitle(
+      '[FEATURE] Consolidate 25 modular agents into VYNTRIX monorepo & add discovery',
+      memory.recentTaskTitles,
+    ),
+    true,
+  );
+  const { kept, skipped } = filterDuplicateTasks(
+    [
+      { title: 'Consolidate 25 Modular Agents into VYNTRIX Monorepo' },
+      { title: 'Add eval harness for agents' },
+      { title: 'Add eval harness for agents' },
+    ],
+    memory,
+  );
+  assert.equal(kept.length, 1);
+  assert.equal(skipped.length, 2);
+  assert.deepEqual(memory.failedTaskTitles, ['Cache expensive file reads']);
+});
+
+function mockGateway(verdict = 'proceed'): CoreAgentGateway & { calls: number } {
+  const gw = {
+    calls: 0,
+    async generateJson<T>() {
+      gw.calls++;
+      return {
+        data: {
+          summary: 'Looks sound.',
+          verdict,
+          risks: [],
+          nextSteps: ['Ship it'],
+        } as T,
+        raw: { tokensIn: 400, tokensOut: 120 },
+      };
+    },
+  };
+  return gw;
+}
+
+test('core agents: five defined, structured output, guardrail override', async () => {
+  assert.deepEqual([...CORE_AGENT_SLUGS].sort(), [
+    'backend-agent',
+    'research-agent',
+    'security-agent',
+    'software-architect',
+    'testing-agent',
+  ]);
+  for (const slug of CORE_AGENT_SLUGS) {
+    assert.ok(CORE_AGENTS[slug].tools.length >= 2);
+    assert.ok(CORE_AGENTS[slug].maxTokens <= 2048);
+  }
+  const gw = mockGateway('proceed');
+  const clean = await runCoreAgent(gw, 'security-agent', 'Review patch', {
+    patchFiles: [{ relativePath: 'apps/api/test/x.test.ts', content: 'test("x",()=>{});' }],
+  });
+  assert.equal(clean.output.verdict, 'proceed');
+
+  const dirty = await runCoreAgent(gw, 'security-agent', 'Review patch', {
+    patchFiles: [
+      { relativePath: 'tests/unwired_test.cpp', content: '#include <gtest/gtest.h>' },
+    ],
+  });
+  // LLM said proceed; deterministic guardrails override to revise.
+  assert.equal(dirty.output.verdict, 'revise');
+  assert.ok(dirty.deterministicFindings.some((f) => f.includes('unexecuted-test-file')));
+});
+
+test('core agents run sequentially (free-tier token budget)', async () => {
+  const order: string[] = [];
+  const gw: CoreAgentGateway = {
+    async generateJson<T>(options) {
+      order.push(options.systemInstruction?.match(/VYNTRIX (.+?)\./)?.[1] ?? '?');
+      await new Promise((r) => setTimeout(r, 5));
+      return {
+        data: { summary: 'ok', verdict: 'proceed', risks: [], nextSteps: [] } as T,
+        raw: { tokensIn: 10, tokensOut: 10 },
+      };
+    },
+  };
+  const results = await runCoreAgentsSequentially(
+    gw,
+    ['research-agent', 'testing-agent'],
+    'Task',
+  );
+  assert.equal(results.length, 2);
+  assert.deepEqual(order, ['Research Agent', 'Testing Engineer']);
+});

@@ -12,6 +12,20 @@ import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
 import type { GithubEcosystemEngine } from './github-ecosystem.js';
 import { getIstParts } from './scheduler.js';
+import {
+  checkPatchGuardrails,
+  formatGuardrailViolations,
+} from './patch-guardrails.js';
+import {
+  scoreAgentEval,
+  summariseEvals,
+  type AgentEvalScore,
+} from './agent-evals.js';
+import {
+  buildSharedMemory,
+  filterDuplicateTasks,
+  formatSharedMemoryForPrompt,
+} from './shared-memory.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -171,6 +185,27 @@ export class DailyEngineeringEngine {
     });
 
     const securityFindings: string[] = [];
+    const agentEvals: AgentEvalScore[] = [];
+    const recordEval = (e: AgentEvalScore) => {
+      agentEvals.push(e);
+      try {
+        this.store.recordAgentEvaluation({
+          workspaceId,
+          reportId: report.id,
+          agent: e.agent,
+          taskTitle: e.taskTitle,
+          score: e.score,
+          grade: e.grade,
+          guardrailsOk: e.guardrailsOk,
+          testsPassed: e.testsPassed,
+          shipped: e.shipped,
+          tokensTotal: e.tokensTotal,
+          reasons: e.reasons,
+        });
+      } catch {
+        // Eval persistence must never abort a run.
+      }
+    };
     const pendingWork: string[] = [];
     const failedOperations: string[] = [];
     const reposUpdated = new Set<string>();
@@ -264,6 +299,14 @@ export class DailyEngineeringEngine {
         );
       }
 
+      const sharedMemory = buildSharedMemory({
+        reports: this.store
+          .listDailyEngineeringReports(workspaceId)
+          .filter((r) => r.id !== report.id),
+        openIssueTitles: overview.issues
+          .filter((i) => i.state === 'open')
+          .map((i) => i.title),
+      });
       const openIssuesText = overview.issues
         .filter((i) => i.state === 'open')
         .slice(0, 20)
@@ -288,6 +331,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
               content: [
                 `Inspection Telemetry:\n${inspectionSummaries.join('\n')}`,
                 openIssuesText ? `\nExisting Open GitHub Issues:\n${openIssuesText}` : '',
+                `\n${formatSharedMemoryForPrompt(sharedMemory)}`,
                 securityFindings.length > 0
                   ? `\nSecurity Findings:\n${securityFindings.join('\n')}`
                   : '',
@@ -352,7 +396,16 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             required: ['improvements'],
           },
         });
-        proposedTasks = (analysis.data.improvements ?? []).slice(0, maxCommits);
+        const deduped = filterDuplicateTasks(
+          analysis.data.improvements ?? [],
+          sharedMemory,
+        );
+        for (const skipped of deduped.skipped) {
+          pendingWork.push(
+            `Skipped duplicate proposal "${skipped.task.title}" (${skipped.reason}).`,
+          );
+        }
+        proposedTasks = deduped.kept.slice(0, maxCommits);
        } catch (analysisErr) {
         // Rate limits / invalid model JSON must not abort the whole run:
         // record it, still write + commit the daily report below.
@@ -492,6 +545,30 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             continue;
           }
 
+          const guardrails = checkPatchGuardrails(validPatches);
+          if (!guardrails.ok) {
+            const reason = `Patch guardrails rejected: ${formatGuardrailViolations(guardrails)}`;
+            recordEval(
+              scoreAgentEval({
+                agent: task.assignedAgent,
+                taskTitle: task.title,
+                guardrailsOk: false,
+                guardrailViolations: guardrails.violations.length,
+                testsPassed: null,
+                shipped: false,
+                tokensIn: patchRes.raw.tokensIn,
+                tokensOut: patchRes.raw.tokensOut,
+              }),
+            );
+            failedOperations.push(`${task.title}: ${reason}`);
+            this.store.updateDailyCommitItem(item.id, {
+              stage: 'failed',
+              error: reason,
+            });
+            pendingWork.push(`${task.title} (guardrail rejection)`);
+            continue;
+          }
+
           const changedRelPaths: string[] = [];
           for (const f of validPatches) {
             const safeFull = path.resolve(targetRepoInfo.path, f.relativePath);
@@ -592,6 +669,17 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             // Rollback if no GitHub token? Keep verified local commit or note unpushed
             pendingWork.push(`${task.title} (tested locally; GITHUB_TOKEN missing for push)`);
           }
+          recordEval(
+            scoreAgentEval({
+              agent: task.assignedAgent,
+              taskTitle: task.title,
+              guardrailsOk: true,
+              testsPassed: true,
+              shipped: Boolean(token),
+              tokensIn: patchRes.raw.tokensIn,
+              tokensOut: patchRes.raw.tokensOut,
+            }),
+          );
         } catch (err) {
           testsFailed++;
           // Rollback unverified files!
@@ -635,6 +723,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         pendingWork.length > 0
           ? `## Pending / Unmet Target\n${pendingWork.map((p) => `- ${p}`).join('\n')}`
           : '',
+        `## Agent Evaluations\n${summariseEvals(agentEvals)}`,
         failedOperations.length > 0
           ? `## Failed Operations\n${failedOperations.map((f) => `- ${f}`).join('\n')}`
           : '',

@@ -203,6 +203,12 @@ npm run dev:api   # Serves API + Control Center UI at http://127.0.0.1:4310
 
 ---
 
+## Agent Guardrails, Evals & Core Agents (Phase 1)
+
+Autonomous patches must pass **patch guardrails** before they are written: test files must be executed by a real test command, caches must be bounded with TTL, caller-supplied file paths must stay inside an allowed directory, secrets must never be logged (not even partially), and workflow files are never touched by the bot. Every patch is scored by the **agent eval harness** (guardrails + tests + shipping + token efficiency), persisted to SQLite (`agent_evaluations`) and summarised in the daily report. Agents read **shared memory** (recent reports, shipped/failed titles, open issues) before proposing work, and duplicate proposals are skipped.
+
+Five **core agents** (Research, Software Architect, Backend, Testing, Security) share one LLM+tools runner (`apps/api/src/engine/core-agents.ts`) over the Groq-first gateway: structured JSON output validated by schema, capped tokens, sequential execution for free-tier limits, and deterministic guardrail findings that can override an LLM "proceed" verdict. The remaining 20 agents are still lightweight checkers until they are rolled onto this framework — depth over count.
+
 ## Security Architecture
 
 See [docs/SECURITY.md](./docs/SECURITY.md): AES-256-GCM secret vault, automated commit secret scanning, SSRF private-host filtering, path-traversal guards, zero hardcoded tokens, and isolated execution checks.
