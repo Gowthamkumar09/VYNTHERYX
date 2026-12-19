@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditFrontendMarkup(html, file = 'index.html') {
   const findings = [];
   if (file.endsWith('.html') && !/name=["']viewport["']/i.test(html)) {

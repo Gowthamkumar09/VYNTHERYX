@@ -1,5 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditSqlMigration(sql) {
   const warnings = [];
   if (!/PRIMARY\s+KEY/i.test(sql)) warnings.push('Table definition missing explicit PRIMARY KEY.');

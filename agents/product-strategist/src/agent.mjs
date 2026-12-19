@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function scoreOpportunityMatrix(m = {}) {
   const impact = Math.min(100, Math.max(0, Number(m.impact ?? 70)));
   const frequency = Math.min(100, Math.max(0, Number(m.frequency ?? 65)));

@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 const RULES = [
   { id: 'google-api-key', severity: 'critical', re: /AIza[0-9A-Za-z\-_]{30,}/ },
   { id: 'github-pat', severity: 'critical', re: /(ghp_|github_pat_)[A-Za-z0-9_]{20,}/ },

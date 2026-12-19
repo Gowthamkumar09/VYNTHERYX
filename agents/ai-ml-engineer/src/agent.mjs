@@ -8,6 +8,9 @@ export const DEFAULT_MODEL_DIR =
   process.env.VYNTHERYX_MODEL_DIR || process.env.VYNTRIX_MODEL_DIR || path.join(AGENT_DIR, 'models');
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 /**
  * Bounded LRU cache with TTL. Bot-added caches must declare a size cap and
  * expiry (enforced by the patch guardrails); this is the reference shape.

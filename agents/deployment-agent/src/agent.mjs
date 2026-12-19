@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditDockerfile(content) {
   const issues = [];
   if (!/^FROM\s+/m.test(content)) issues.push('Missing FROM base image');

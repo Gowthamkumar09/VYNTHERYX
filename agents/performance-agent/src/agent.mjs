@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function computeTelemetryStats(samples) {
   const sorted = [...samples].filter(Number.isFinite).sort((a, b) => a - b);
   if (sorted.length === 0) return { count: 0, p50: 0, p95: 0, p99: 0, max: 0 };

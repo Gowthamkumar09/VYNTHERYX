@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 /*
  * Secure environment variable handling.
  * Values are never logged — not even partially. Only the key name and

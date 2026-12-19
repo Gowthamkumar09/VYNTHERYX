@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditPackageDependencies(pkg = {}) {
   const warnings = [];
   const all = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };

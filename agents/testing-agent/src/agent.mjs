@@ -3,6 +3,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 const execFileAsync = promisify(execFile);
 
 export function discoverTests(rootDir) {

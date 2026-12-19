@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditCiWorkflow(yaml) {
   const issues = [];
   if (!/on:\s*/m.test(yaml)) issues.push('Missing workflow trigger block');

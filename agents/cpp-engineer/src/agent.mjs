@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditCppSource(code, file = 'main.cpp') {
   const warnings = [];
   if (/\.hp*$/.test(file) && /using\s+namespace\s+std\s*;/.test(code)) {

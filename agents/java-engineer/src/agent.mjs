@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditJavaSource(code, expectedClass) {
   const issues = [];
   if (/Runtime\.getRuntime\(\)\.exec/.test(code)) issues.push('Prefer ProcessBuilder with explicit arguments over Runtime.exec.');
