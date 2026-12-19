@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type {
   AgentDefinitionDTO,
   AgentTaskDTO,
+  BotRepositoryDTO,
   BugReportDTO,
   BugSeverity,
   BugStatus,
@@ -14,14 +15,20 @@ import type {
   CreateMemoryInput,
   CreateProviderInput,
   CreateWorkspaceInput,
+  DailyCommitItemDTO,
+  DailyCommitStage,
+  DailyEngineeringReportDTO,
   EngineeringReportDTO,
   ExecutionEventDTO,
   GeneratedApplicationDTO,
+  GithubIssueRecordDTO,
   GrowthAnalyticsSnapshotDTO,
   GrowthAssetDTO,
   GrowthCampaignItemDTO,
   GrowthChannel,
   GrowthProfileDTO,
+  IssueCategory,
+  JobQueueItemDTO,
   MemoryKind,
   MemoryNodeDTO,
   OrchestrationRunDTO,
@@ -2454,6 +2461,575 @@ export class VyntrixStore {
           'SELECT SUM(total_tokens_in + total_tokens_out) as val FROM orchestration_runs WHERE workspace_id = ?',
           workspaceId,
         ),
+    };
+  }
+
+  // ── Bot Repositories, GitHub Issues, Daily Engineering & Job Queue ──────────
+  upsertBotRepository(params: {
+    workspaceId: string;
+    repoOwner: string;
+    repoName: string;
+    agentRole: string;
+    description: string;
+    localPath: string;
+    htmlUrl: string;
+    defaultBranch?: string;
+    latestCommitSha?: string | null;
+    openIssuesCount?: number;
+    devStatus: BotRepositoryDTO['devStatus'];
+    technologies: string[];
+    lastVerifiedAt?: string | null;
+  }): BotRepositoryDTO {
+    const fullName = `${params.repoOwner}/${params.repoName}`;
+    const ts = nowIso();
+    const existing = this.db
+      .prepare('SELECT id FROM bot_repositories WHERE full_name = ?')
+      .get(fullName) as { id?: string } | undefined;
+
+    if (existing?.id) {
+      this.db
+        .prepare(
+          `UPDATE bot_repositories
+           SET agent_role = ?, description = ?, local_path = ?, html_url = ?, default_branch = ?,
+               latest_commit_sha = COALESCE(?, latest_commit_sha),
+               open_issues_count = ?, dev_status = ?, technologies_json = ?,
+               last_verified_at = COALESCE(?, last_verified_at), updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          params.agentRole,
+          params.description,
+          params.localPath,
+          params.htmlUrl,
+          params.defaultBranch ?? 'main',
+          params.latestCommitSha ?? null,
+          params.openIssuesCount ?? 0,
+          params.devStatus,
+          JSON.stringify(params.technologies),
+          params.lastVerifiedAt ?? null,
+          ts,
+          existing.id,
+        );
+      return this.getBotRepository(existing.id)!;
+    }
+
+    const id = newId('bot');
+    this.db
+      .prepare(
+        `INSERT INTO bot_repositories
+         (id, workspace_id, repo_owner, repo_name, full_name, agent_role, description, local_path, html_url, default_branch, latest_commit_sha, open_issues_count, dev_status, technologies_json, last_verified_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.repoOwner,
+        params.repoName,
+        fullName,
+        params.agentRole,
+        params.description,
+        params.localPath,
+        params.htmlUrl,
+        params.defaultBranch ?? 'main',
+        params.latestCommitSha ?? null,
+        params.openIssuesCount ?? 0,
+        params.devStatus,
+        JSON.stringify(params.technologies),
+        params.lastVerifiedAt ?? null,
+        ts,
+        ts,
+      );
+    return this.getBotRepository(id)!;
+  }
+
+  getBotRepository(id: string): BotRepositoryDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM bot_repositories WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapBotRepoRow(r) : null;
+  }
+
+  listBotRepositories(workspaceId: string): BotRepositoryDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM bot_repositories WHERE workspace_id = ? ORDER BY repo_name ASC',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapBotRepoRow(r));
+  }
+
+  private mapBotRepoRow(r: Record<string, unknown>): BotRepositoryDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      repoOwner: String(r.repo_owner),
+      repoName: String(r.repo_name),
+      fullName: String(r.full_name),
+      agentRole: String(r.agent_role),
+      description: String(r.description ?? ''),
+      localPath: String(r.local_path),
+      htmlUrl: String(r.html_url),
+      defaultBranch: String(r.default_branch ?? 'main'),
+      latestCommitSha: r.latest_commit_sha ? String(r.latest_commit_sha) : null,
+      openIssuesCount: Number(r.open_issues_count ?? 0),
+      devStatus: String(r.dev_status) as BotRepositoryDTO['devStatus'],
+      technologies: parseJson<string[]>(String(r.technologies_json), []),
+      lastVerifiedAt: r.last_verified_at ? String(r.last_verified_at) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  upsertGithubIssueRecord(params: {
+    workspaceId: string;
+    repoFullName: string;
+    issueNumber: number;
+    title: string;
+    body: string;
+    category: IssueCategory;
+    priority: GithubIssueRecordDTO['priority'];
+    labels: string[];
+    state: 'open' | 'closed';
+    htmlUrl: string;
+    linkedCommitSha?: string | null;
+  }): GithubIssueRecordDTO {
+    const ts = nowIso();
+    const existing = this.db
+      .prepare(
+        'SELECT id FROM github_issue_records WHERE repo_full_name = ? AND issue_number = ?',
+      )
+      .get(params.repoFullName, params.issueNumber) as
+      | { id?: string }
+      | undefined;
+
+    if (existing?.id) {
+      this.db
+        .prepare(
+          `UPDATE github_issue_records
+           SET title = ?, body = ?, category = ?, priority = ?, labels_json = ?, state = ?, html_url = ?,
+               linked_commit_sha = COALESCE(?, linked_commit_sha), updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          params.title,
+          params.body,
+          params.category,
+          params.priority,
+          JSON.stringify(params.labels),
+          params.state,
+          params.htmlUrl,
+          params.linkedCommitSha ?? null,
+          ts,
+          existing.id,
+        );
+      return this.getGithubIssueRecord(existing.id)!;
+    }
+
+    const id = newId('iss');
+    this.db
+      .prepare(
+        `INSERT INTO github_issue_records
+         (id, workspace_id, repo_full_name, issue_number, title, body, category, priority, labels_json, state, html_url, linked_commit_sha, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.repoFullName,
+        params.issueNumber,
+        params.title,
+        params.body,
+        params.category,
+        params.priority,
+        JSON.stringify(params.labels),
+        params.state,
+        params.htmlUrl,
+        params.linkedCommitSha ?? null,
+        ts,
+        ts,
+      );
+    return this.getGithubIssueRecord(id)!;
+  }
+
+  getGithubIssueRecord(id: string): GithubIssueRecordDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM github_issue_records WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapGithubIssueRow(r) : null;
+  }
+
+  listGithubIssues(
+    workspaceId: string,
+    repoFullName?: string,
+  ): GithubIssueRecordDTO[] {
+    const rows = repoFullName
+      ? (this.db
+          .prepare(
+            'SELECT * FROM github_issue_records WHERE workspace_id = ? AND repo_full_name = ? ORDER BY issue_number DESC',
+          )
+          .all(workspaceId, repoFullName) as Array<Record<string, unknown>>)
+      : (this.db
+          .prepare(
+            'SELECT * FROM github_issue_records WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 100',
+          )
+          .all(workspaceId) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapGithubIssueRow(r));
+  }
+
+  private mapGithubIssueRow(r: Record<string, unknown>): GithubIssueRecordDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      repoFullName: String(r.repo_full_name),
+      issueNumber: Number(r.issue_number),
+      title: String(r.title),
+      body: String(r.body ?? ''),
+      category: String(r.category) as IssueCategory,
+      priority: String(r.priority) as GithubIssueRecordDTO['priority'],
+      labels: parseJson<string[]>(String(r.labels_json), []),
+      state: String(r.state) as 'open' | 'closed',
+      htmlUrl: String(r.html_url),
+      linkedCommitSha: r.linked_commit_sha ? String(r.linked_commit_sha) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  createDailyEngineeringReport(params: {
+    workspaceId: string;
+    runDateIst: string;
+    triggerType: DailyEngineeringReportDTO['triggerType'];
+    targetCommits?: number;
+  }): DailyEngineeringReportDTO {
+    const id = newId('drep');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO daily_engineering_reports
+         (id, workspace_id, run_date_ist, status, trigger_type, target_commits, started_at)
+         VALUES (?, ?, ?, 'running', ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.runDateIst,
+        params.triggerType,
+        params.targetCommits ?? 10,
+        ts,
+      );
+    return this.getDailyEngineeringReport(id)!;
+  }
+
+  updateDailyEngineeringReport(
+    id: string,
+    patch: Partial<Omit<DailyEngineeringReportDTO, 'id' | 'workspaceId' | 'items'>>,
+  ): DailyEngineeringReportDTO | null {
+    const cur = this.getDailyEngineeringReport(id);
+    if (!cur) return null;
+    this.db
+      .prepare(
+        `UPDATE daily_engineering_reports
+         SET status = ?, repos_inspected = ?, issues_discovered = ?, issues_created = ?,
+             bugs_fixed = ?, features_implemented = ?, tests_executed = ?, tests_passed = ?,
+             tests_failed = ?, commits_created = ?, commits_pushed = ?, commits_verified = ?,
+             repos_updated_json = ?, security_findings_json = ?, pending_work_json = ?,
+             failed_operations_json = ?, summary_markdown = ?, completed_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? cur.status,
+        patch.reposInspected ?? cur.reposInspected,
+        patch.issuesDiscovered ?? cur.issuesDiscovered,
+        patch.issuesCreated ?? cur.issuesCreated,
+        patch.bugsFixed ?? cur.bugsFixed,
+        patch.featuresImplemented ?? cur.featuresImplemented,
+        patch.testsExecuted ?? cur.testsExecuted,
+        patch.testsPassed ?? cur.testsPassed,
+        patch.testsFailed ?? cur.testsFailed,
+        patch.commitsCreated ?? cur.commitsCreated,
+        patch.commitsPushed ?? cur.commitsPushed,
+        patch.commitsVerified ?? cur.commitsVerified,
+        JSON.stringify(patch.reposUpdated ?? cur.reposUpdated),
+        JSON.stringify(patch.securityFindings ?? cur.securityFindings),
+        JSON.stringify(patch.pendingWork ?? cur.pendingWork),
+        JSON.stringify(patch.failedOperations ?? cur.failedOperations),
+        patch.summaryMarkdown ?? cur.summaryMarkdown,
+        patch.completedAt !== undefined ? patch.completedAt : cur.completedAt,
+        id,
+      );
+    return this.getDailyEngineeringReport(id);
+  }
+
+  getDailyEngineeringReport(id: string): DailyEngineeringReportDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM daily_engineering_reports WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapDailyEngineeringReportRow(r) : null;
+  }
+
+  listDailyEngineeringReports(
+    workspaceId: string,
+  ): DailyEngineeringReportDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM daily_engineering_reports WHERE workspace_id = ? ORDER BY started_at DESC LIMIT 30',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapDailyEngineeringReportRow(r));
+  }
+
+  private mapDailyEngineeringReportRow(
+    r: Record<string, unknown>,
+  ): DailyEngineeringReportDTO {
+    const id = String(r.id);
+    const itemsRows = this.db
+      .prepare(
+        'SELECT * FROM daily_commit_items WHERE report_id = ? ORDER BY created_at ASC',
+      )
+      .all(id) as Array<Record<string, unknown>>;
+
+    return {
+      id,
+      workspaceId: String(r.workspace_id),
+      runDateIst: String(r.run_date_ist),
+      status: String(r.status) as DailyEngineeringReportDTO['status'],
+      triggerType: String(
+        r.trigger_type,
+      ) as DailyEngineeringReportDTO['triggerType'],
+      targetCommits: Number(r.target_commits ?? 10),
+      reposInspected: Number(r.repos_inspected ?? 0),
+      issuesDiscovered: Number(r.issues_discovered ?? 0),
+      issuesCreated: Number(r.issues_created ?? 0),
+      bugsFixed: Number(r.bugs_fixed ?? 0),
+      featuresImplemented: Number(r.features_implemented ?? 0),
+      testsExecuted: Number(r.tests_executed ?? 0),
+      testsPassed: Number(r.tests_passed ?? 0),
+      testsFailed: Number(r.tests_failed ?? 0),
+      commitsCreated: Number(r.commits_created ?? 0),
+      commitsPushed: Number(r.commits_pushed ?? 0),
+      commitsVerified: Number(r.commits_verified ?? 0),
+      reposUpdated: parseJson<string[]>(String(r.repos_updated_json), []),
+      securityFindings: parseJson<string[]>(
+        String(r.security_findings_json),
+        [],
+      ),
+      pendingWork: parseJson<string[]>(String(r.pending_work_json), []),
+      failedOperations: parseJson<string[]>(
+        String(r.failed_operations_json),
+        [],
+      ),
+      summaryMarkdown: String(r.summary_markdown ?? ''),
+      startedAt: String(r.started_at),
+      completedAt: r.completed_at ? String(r.completed_at) : null,
+      items: itemsRows.map((i) => this.mapDailyCommitItemRow(i)),
+    };
+  }
+
+  createDailyCommitItem(params: {
+    reportId: string;
+    workspaceId: string;
+    repoFullName: string;
+    title: string;
+    category: IssueCategory;
+    priority: DailyCommitItemDTO['priority'];
+    assignedAgent: string;
+    issueNumber?: number | null;
+    issueUrl?: string | null;
+    branchName?: string | null;
+    stage?: DailyCommitStage;
+  }): DailyCommitItemDTO {
+    const id = newId('dci');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO daily_commit_items
+         (id, report_id, workspace_id, repo_full_name, title, category, priority, assigned_agent, issue_number, issue_url, branch_name, stage, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.reportId,
+        params.workspaceId,
+        params.repoFullName,
+        params.title,
+        params.category,
+        params.priority,
+        params.assignedAgent,
+        params.issueNumber ?? null,
+        params.issueUrl ?? null,
+        params.branchName ?? null,
+        params.stage ?? 'identified',
+        ts,
+        ts,
+      );
+    return this.getDailyCommitItem(id)!;
+  }
+
+  updateDailyCommitItem(
+    id: string,
+    patch: Partial<
+      Omit<DailyCommitItemDTO, 'id' | 'reportId' | 'workspaceId' | 'createdAt'>
+    >,
+  ): DailyCommitItemDTO | null {
+    const cur = this.getDailyCommitItem(id);
+    if (!cur) return null;
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE daily_commit_items
+         SET issue_number = ?, issue_url = ?, branch_name = ?, stage = ?,
+             commit_sha = ?, commit_url = ?, files_changed_json = ?, test_output = ?, error = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        patch.issueNumber !== undefined ? patch.issueNumber : cur.issueNumber,
+        patch.issueUrl !== undefined ? patch.issueUrl : cur.issueUrl,
+        patch.branchName !== undefined ? patch.branchName : cur.branchName,
+        patch.stage ?? cur.stage,
+        patch.commitSha !== undefined ? patch.commitSha : cur.commitSha,
+        patch.commitUrl !== undefined ? patch.commitUrl : cur.commitUrl,
+        JSON.stringify(patch.filesChanged ?? cur.filesChanged),
+        patch.testOutput ?? cur.testOutput,
+        patch.error !== undefined ? patch.error : cur.error,
+        ts,
+        id,
+      );
+    return this.getDailyCommitItem(id);
+  }
+
+  getDailyCommitItem(id: string): DailyCommitItemDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM daily_commit_items WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapDailyCommitItemRow(r) : null;
+  }
+
+  private mapDailyCommitItemRow(r: Record<string, unknown>): DailyCommitItemDTO {
+    return {
+      id: String(r.id),
+      reportId: String(r.report_id),
+      workspaceId: String(r.workspace_id),
+      repoFullName: String(r.repo_full_name),
+      title: String(r.title),
+      category: String(r.category) as IssueCategory,
+      priority: String(r.priority) as DailyCommitItemDTO['priority'],
+      assignedAgent: String(r.assigned_agent),
+      issueNumber: r.issue_number !== null ? Number(r.issue_number) : null,
+      issueUrl: r.issue_url ? String(r.issue_url) : null,
+      branchName: r.branch_name ? String(r.branch_name) : null,
+      stage: String(r.stage) as DailyCommitStage,
+      commitSha: r.commit_sha ? String(r.commit_sha) : null,
+      commitUrl: r.commit_url ? String(r.commit_url) : null,
+      filesChanged: parseJson<string[]>(String(r.files_changed_json), []),
+      testOutput: String(r.test_output ?? ''),
+      error: r.error ? String(r.error) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  enqueueJob(params: {
+    workspaceId: string;
+    jobType: string;
+    payload?: Record<string, unknown>;
+    maxAttempts?: number;
+    nextRunAt?: string;
+  }): JobQueueItemDTO {
+    const id = newId('job');
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `INSERT INTO job_queue (id, workspace_id, job_type, payload_json, status, attempts, max_attempts, next_run_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        params.workspaceId,
+        params.jobType,
+        JSON.stringify(params.payload ?? {}),
+        params.maxAttempts ?? 3,
+        params.nextRunAt ?? ts,
+        ts,
+        ts,
+      );
+    return this.getJob(id)!;
+  }
+
+  getJob(id: string): JobQueueItemDTO | null {
+    const r = this.db
+      .prepare('SELECT * FROM job_queue WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return r ? this.mapJobRow(r) : null;
+  }
+
+  claimNextQueuedJob(workerId: string): JobQueueItemDTO | null {
+    const now = nowIso();
+    const row = this.db
+      .prepare(
+        `SELECT * FROM job_queue WHERE status = 'queued' AND next_run_at <= ? ORDER BY created_at ASC LIMIT 1`,
+      )
+      .get(now) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const res = this.db
+      .prepare(
+        `UPDATE job_queue SET status = 'running', attempts = attempts + 1, locked_by = ?, updated_at = ?
+         WHERE id = ? AND status = 'queued'`,
+      )
+      .run(workerId, now, String(row.id));
+    if (res.changes === 0) return null;
+    return this.getJob(String(row.id));
+  }
+
+  updateJobStatus(
+    id: string,
+    patch: Partial<{
+      status: JobQueueItemDTO['status'];
+      nextRunAt: string;
+      lockedBy: string | null;
+      error: string | null;
+    }>,
+  ): JobQueueItemDTO | null {
+    const cur = this.getJob(id);
+    if (!cur) return null;
+    const ts = nowIso();
+    this.db
+      .prepare(
+        `UPDATE job_queue SET status = ?, next_run_at = ?, locked_by = ?, error = ?, updated_at = ? WHERE id = ?`,
+      )
+      .run(
+        patch.status ?? cur.status,
+        patch.nextRunAt ?? cur.nextRunAt,
+        patch.lockedBy !== undefined ? patch.lockedBy : cur.lockedBy,
+        patch.error !== undefined ? patch.error : cur.error,
+        ts,
+        id,
+      );
+    return this.getJob(id);
+  }
+
+  listJobs(workspaceId: string): JobQueueItemDTO[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM job_queue WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 30',
+      )
+      .all(workspaceId) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapJobRow(r));
+  }
+
+  private mapJobRow(r: Record<string, unknown>): JobQueueItemDTO {
+    return {
+      id: String(r.id),
+      workspaceId: String(r.workspace_id),
+      jobType: String(r.job_type),
+      payload: parseJson<Record<string, unknown>>(String(r.payload_json), {}),
+      status: String(r.status) as JobQueueItemDTO['status'],
+      attempts: Number(r.attempts ?? 0),
+      maxAttempts: Number(r.max_attempts ?? 3),
+      nextRunAt: String(r.next_run_at),
+      lockedBy: r.locked_by ? String(r.locked_by) : null,
+      error: r.error ? String(r.error) : null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
     };
   }
 }

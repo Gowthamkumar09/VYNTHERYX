@@ -1,5 +1,6 @@
 import type {
   AgentDefinitionDTO,
+  BotRepositoryDTO,
   BugReportDTO,
   CognitiveDepth,
   CognitiveMode,
@@ -7,12 +8,15 @@ import type {
   CognitiveStepDTO,
   CreateAgentInput,
   CreateApplicationInput,
+  CreateGithubIssueInput,
   CreateMemoryInput,
   CreateOrchestrationInput,
   CreateProviderInput,
+  DailyEngineeringReportDTO,
   EngineeringReportDTO,
   ExecutionEventDTO,
   GeneratedApplicationDTO,
+  GithubIssueRecordDTO,
   GrowthAnalyticsSnapshotDTO,
   GrowthAssetDTO,
   GrowthCampaignItemDTO,
@@ -109,6 +113,8 @@ export interface WorkspaceMetricsResponse {
     scheduledTimeIst: string;
     nextExecutionIst: string;
     isLockedRunning: boolean;
+    workerStatus?: string;
+    jobs?: unknown[];
     hostingNotice: string;
     runs: SchedulerRunDTO[];
   };
@@ -520,6 +526,79 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ workspaceId }),
     }),
+
+  // GitHub Ecosystem, Bot Repos, Issues & Daily Engineering Reports
+  getEcosystemOverview: (workspaceId: string) =>
+    request<{
+      overview: {
+        connected: boolean;
+        message: string;
+        mainRepo: {
+          fullName: string;
+          htmlUrl: string;
+          defaultBranch: string;
+          latestCommitSha: string | null;
+          latestCommitMessage: string | null;
+          latestCommitUrl: string | null;
+          openIssues: number;
+          closedIssues: number;
+          openPullRequests: number;
+          latestWorkflow: {
+            name: string;
+            status: string;
+            conclusion: string | null;
+            htmlUrl: string;
+            createdAt: string;
+          } | null;
+        };
+        botRepositories: BotRepositoryDTO[];
+        issues: GithubIssueRecordDTO[];
+        recentCommits: Array<{
+          repo: string;
+          sha: string;
+          message: string;
+          author: string;
+          date: string;
+          url: string;
+        }>;
+        recentPullRequests: Array<{
+          repo: string;
+          number: number;
+          title: string;
+          state: string;
+          url: string;
+        }>;
+      };
+      reports: DailyEngineeringReportDTO[];
+      schedule: WorkspaceMetricsResponse['schedule'];
+      hasAiProvider: boolean;
+    }>(`/api/v1/ecosystem/overview?workspaceId=${encodeURIComponent(workspaceId)}`),
+  syncEcosystem: (workspaceId: string) =>
+    request<{ overview: unknown }>('/api/v1/ecosystem/sync', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    }),
+  createGithubIssue: (input: CreateGithubIssueInput) =>
+    request<{ issue: GithubIssueRecordDTO; created: boolean }>(
+      '/api/v1/ecosystem/issues',
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
+  publishAllBots: (workspaceId: string) =>
+    request<{
+      published: BotRepositoryDTO[];
+      errors: Array<{ repoName: string; error: string }>;
+    }>('/api/v1/ecosystem/bots/publish', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId }),
+    }),
+  runDailyEngineeringNow: (workspaceId: string, maxCommits = 10) =>
+    request<{ report: DailyEngineeringReportDTO }>(
+      '/api/v1/ecosystem/daily/run',
+      {
+        method: 'POST',
+        body: JSON.stringify({ workspaceId, maxCommits }),
+      },
+    ),
 
   // Growth & Publicity Engine
   getGrowthOverview: (workspaceId: string, applicationId?: string) =>

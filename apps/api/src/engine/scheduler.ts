@@ -6,6 +6,7 @@ import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
 import type { AutonomousAppFactory } from './app-factory.js';
 import type { BugIntelligenceEngine } from './bug-repair.js';
+import type { DailyEngineeringEngine } from './daily-engineering.js';
 
 interface DailyIdeaProposal {
   appName: string;
@@ -70,7 +71,10 @@ export function computeNextIstRun(
 
 export class DailyAutonomousScheduler {
   private timer: NodeJS.Timeout | null = null;
+  private workerBusy = false;
+  private readonly workerId = `wrk_${process.pid}`;
   private readonly runningLocks = new Set<string>();
+  private dailyEngine: DailyEngineeringEngine | null = null;
 
   constructor(
     private readonly store: VyntrixStore,
@@ -80,10 +84,15 @@ export class DailyAutonomousScheduler {
     private readonly config: AppConfig,
   ) {}
 
+  attachDailyEngineering(engine: DailyEngineeringEngine): void {
+    this.dailyEngine = engine;
+  }
+
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(() => {
       void this.tick();
+      void this.processNextQueuedJob();
     }, 30_000);
     this.timer.unref();
   }
@@ -107,9 +116,56 @@ export class DailyAutonomousScheduler {
         !this.runningLocks.has(ws.id)
       ) {
         if (this.gateway.hasConfiguredProvider()) {
-          void this.executeDailyMission(ws.id, 'cron_ist');
+          this.store.enqueueJob({
+            workspaceId: ws.id,
+            jobType: 'daily_autonomous_pipeline',
+            payload: { dateIst: ist.dateIst, triggerType: 'cron_ist' },
+          });
+          void this.processNextQueuedJob();
         }
       }
+    }
+  }
+
+  async processNextQueuedJob(): Promise<void> {
+    if (this.workerBusy) return;
+    const job = this.store.claimNextQueuedJob(this.workerId);
+    if (!job) return;
+    this.workerBusy = true;
+    try {
+      if (job.jobType === 'daily_autonomous_pipeline') {
+        const trigger =
+          (job.payload.triggerType as SchedulerRunDTO['triggerType']) ||
+          'cron_ist';
+        await this.executeDailyMission(job.workspaceId, trigger);
+      } else if (
+        job.jobType === 'daily_engineering_commits' &&
+        this.dailyEngine
+      ) {
+        await this.dailyEngine.runDailyWorkflow(job.workspaceId, 'cron_ist');
+      }
+      this.store.updateJobStatus(job.id, { status: 'completed', lockedBy: null });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (job.attempts < job.maxAttempts) {
+        const retryAt = new Date(
+          Date.now() + job.attempts * 60_000,
+        ).toISOString();
+        this.store.updateJobStatus(job.id, {
+          status: 'queued',
+          nextRunAt: retryAt,
+          lockedBy: null,
+          error: msg,
+        });
+      } else {
+        this.store.updateJobStatus(job.id, {
+          status: 'failed',
+          lockedBy: null,
+          error: msg,
+        });
+      }
+    } finally {
+      this.workerBusy = false;
     }
   }
 
@@ -126,8 +182,10 @@ export class DailyAutonomousScheduler {
         settings.dailyScheduleMinuteIst,
       ),
       isLockedRunning: this.runningLocks.has(workspaceId),
+      workerStatus: this.workerBusy ? 'processing' : 'idle',
+      jobs: this.store.listJobs(workspaceId),
       hostingNotice:
-        'Scheduler runs persistently inside the VYNTRIX backend process independent of any browser tab. When self-hosted locally, the host machine and API process must remain powered on.',
+        'Scheduler & SQLite background job queue run persistently inside the VYNTRIX backend process independent of any browser tab, and .github/workflows/daily-engineering.yml provides cloud scheduling at 00:30 UTC (06:00 AM IST) when repository secrets are configured.',
       runs: this.store.listSchedulerRuns(workspaceId),
     };
   }
@@ -143,7 +201,7 @@ export class DailyAutonomousScheduler {
     const ist = getIstParts();
     const run = this.store.createSchedulerRun({
       workspaceId,
-      jobName: 'VYNTRIX Daily Autonomous Build',
+      jobName: 'VYNTRIX Daily Autonomous Operations (06:00 IST)',
       runDateIst: ist.dateIst,
       triggerType,
     });
@@ -157,6 +215,17 @@ export class DailyAutonomousScheduler {
     });
 
     try {
+      // Run the 10-meaningful-commit daily engineering workflow if attached
+      let dailyEngSummary = '';
+      if (this.dailyEngine) {
+        const engReport = await this.dailyEngine.runDailyWorkflow(
+          workspaceId,
+          triggerType === 'cron_ist' ? 'cron_ist' : 'manual',
+          10,
+        );
+        dailyEngSummary = `Engineering: ${engReport.commitsVerified}/${engReport.targetCommits} verified commits across ${engReport.reposInspected} repo(s). `;
+      }
+
       const existingApps = this.store.listApplications(workspaceId);
       const existingNames = existingApps.map((a) => a.name).join(', ');
 
@@ -229,20 +298,15 @@ export class DailyAutonomousScheduler {
         '',
         `- **Trigger:** \`${triggerType}\``,
         `- **Generated Application:** **${refreshedApp.name}** (\`${refreshedApp.slug}\`)`,
-        `- **Category:** ${refreshedApp.category}`,
-        `- **Build Status:** ${refreshedApp.buildStatus}`,
-        `- **Test Status:** ${refreshedApp.testStatus}`,
-        `- **Open Defects:** ${refreshedApp.openBugCount}`,
+        `- **Build Status:** ${refreshedApp.buildStatus} · **Test Status:** ${refreshedApp.testStatus}`,
+        dailyEngSummary ? `- **${dailyEngSummary}**` : '',
         '',
         '## Idea Evaluation',
         `- **Utility Rationale:** ${ideaRes.data.utilityRationale}`,
         `- **Uniqueness Analysis:** ${ideaRes.data.uniquenessNotes}`,
-        '',
-        '## Build & Test Verification',
-        '```',
-        refreshedApp.testLog || refreshedApp.buildLog || 'No logs recorded.',
-        '```',
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       fs.mkdirSync(this.config.reportsDir, { recursive: true });
       const reportPath = path.join(
@@ -266,7 +330,7 @@ export class DailyAutonomousScheduler {
 
       const finished = this.store.updateSchedulerRun(run.id, {
         status: 'completed',
-        summary: `Generated "${refreshedApp.name}" (build=${refreshedApp.buildStatus}, tests=${refreshedApp.testStatus})`,
+        summary: `${dailyEngSummary}Generated "${refreshedApp.name}" (build=${refreshedApp.buildStatus}, tests=${refreshedApp.testStatus})`,
         generatedAppId: refreshedApp.id,
         reportId: report.id,
         completedAt: new Date().toISOString(),

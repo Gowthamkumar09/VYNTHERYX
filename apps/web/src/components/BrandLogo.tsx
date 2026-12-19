@@ -9,6 +9,7 @@ export type NavSection =
   | 'automation'
   | 'bugs'
   | 'github'
+  | 'ecosystem'
   | 'deployment'
   | 'history'
   | 'growth'

@@ -8,6 +8,7 @@ import { api } from './lib/api';
 import { AppFactoryLibraryPage } from './pages/AppFactoryLibraryPage';
 import { CognitiveEnginePage } from './pages/CognitiveEnginePage';
 import { CommandCenterPage } from './pages/CommandCenterPage';
+import { GithubEcosystemPage } from './pages/GithubEcosystemPage';
 import { GrowthPublicityPage } from './pages/GrowthPublicityPage';
 import { MemoryPage } from './pages/MemoryPage';
 import { OperationsCenterPage } from './pages/OperationsCenterPage';
@@ -171,6 +172,11 @@ export function App() {
               prefillGoal={swarmPrefill?.goal}
               prefillThinkSpaceId={swarmPrefill?.thinkspaceId}
               onClearPrefill={() => setSwarmPrefill(null)}
+              onNavigate={setSection}
+            />
+          ) : section === 'ecosystem' ? (
+            <GithubEcosystemPage
+              workspaceId={activeWorkspaceId}
               onNavigate={setSection}
             />
           ) : section === 'automation' ||

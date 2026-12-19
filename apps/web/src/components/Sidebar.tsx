@@ -66,7 +66,8 @@ const NAV_GROUPS: Array<{
     items: [
       { id: 'automation', label: 'Automation Center', icon: CalendarClock },
       { id: 'bugs', label: 'Bug Intelligence', icon: Bug },
-      { id: 'github', label: 'GitHub Control', icon: GitBranch },
+      { id: 'ecosystem', label: 'GitHub Ecosystem', icon: GitBranch },
+      { id: 'github', label: 'App Repo Control', icon: GitBranch },
       { id: 'deployment', label: 'Deployment Center', icon: Rocket },
       { id: 'history', label: 'Execution History', icon: History },
     ],

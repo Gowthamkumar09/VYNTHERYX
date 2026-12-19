@@ -359,6 +359,118 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 3,
+    name: 'vyntrix_github_ecosystem_v3',
+    sql: `
+      CREATE TABLE IF NOT EXISTS bot_repositories (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        repo_owner TEXT NOT NULL,
+        repo_name TEXT NOT NULL,
+        full_name TEXT NOT NULL UNIQUE,
+        agent_role TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        local_path TEXT NOT NULL,
+        html_url TEXT NOT NULL,
+        default_branch TEXT NOT NULL DEFAULT 'main',
+        latest_commit_sha TEXT,
+        open_issues_count INTEGER NOT NULL DEFAULT 0,
+        dev_status TEXT NOT NULL DEFAULT 'planned',
+        technologies_json TEXT NOT NULL DEFAULT '[]',
+        last_verified_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_repos_ws ON bot_repositories(workspace_id, repo_name ASC);
+
+      CREATE TABLE IF NOT EXISTS github_issue_records (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        repo_full_name TEXT NOT NULL,
+        issue_number INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'enhancement',
+        priority TEXT NOT NULL DEFAULT 'medium',
+        labels_json TEXT NOT NULL DEFAULT '[]',
+        state TEXT NOT NULL DEFAULT 'open',
+        html_url TEXT NOT NULL,
+        linked_commit_sha TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(repo_full_name, issue_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_gh_issues_ws ON github_issue_records(workspace_id, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS daily_engineering_reports (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        run_date_ist TEXT NOT NULL,
+        status TEXT NOT NULL,
+        trigger_type TEXT NOT NULL,
+        target_commits INTEGER NOT NULL DEFAULT 10,
+        repos_inspected INTEGER NOT NULL DEFAULT 0,
+        issues_discovered INTEGER NOT NULL DEFAULT 0,
+        issues_created INTEGER NOT NULL DEFAULT 0,
+        bugs_fixed INTEGER NOT NULL DEFAULT 0,
+        features_implemented INTEGER NOT NULL DEFAULT 0,
+        tests_executed INTEGER NOT NULL DEFAULT 0,
+        tests_passed INTEGER NOT NULL DEFAULT 0,
+        tests_failed INTEGER NOT NULL DEFAULT 0,
+        commits_created INTEGER NOT NULL DEFAULT 0,
+        commits_pushed INTEGER NOT NULL DEFAULT 0,
+        commits_verified INTEGER NOT NULL DEFAULT 0,
+        repos_updated_json TEXT NOT NULL DEFAULT '[]',
+        security_findings_json TEXT NOT NULL DEFAULT '[]',
+        pending_work_json TEXT NOT NULL DEFAULT '[]',
+        failed_operations_json TEXT NOT NULL DEFAULT '[]',
+        summary_markdown TEXT NOT NULL DEFAULT '',
+        started_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_daily_eng_ws ON daily_engineering_reports(workspace_id, started_at DESC);
+
+      CREATE TABLE IF NOT EXISTS daily_commit_items (
+        id TEXT PRIMARY KEY,
+        report_id TEXT NOT NULL REFERENCES daily_engineering_reports(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        repo_full_name TEXT NOT NULL,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        priority TEXT NOT NULL,
+        assigned_agent TEXT NOT NULL,
+        issue_number INTEGER,
+        issue_url TEXT,
+        branch_name TEXT,
+        stage TEXT NOT NULL,
+        commit_sha TEXT,
+        commit_url TEXT,
+        files_changed_json TEXT NOT NULL DEFAULT '[]',
+        test_output TEXT NOT NULL DEFAULT '',
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_daily_items_rep ON daily_commit_items(report_id, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS job_queue (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        job_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'queued',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 3,
+        next_run_at TEXT NOT NULL,
+        locked_by TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_job_queue_status ON job_queue(status, next_run_at ASC);
+    `,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

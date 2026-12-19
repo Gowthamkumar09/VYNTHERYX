@@ -642,6 +642,145 @@ export interface GrowthAnalyticsSnapshotDTO {
   capturedAt: string;
 }
 
+// ── GitHub Ecosystem, Specialised Bots & Daily Engineering Reports ──────────
+export const IssueCategorySchema = z.enum([
+  'bug',
+  'enhancement',
+  'security',
+  'performance',
+  'documentation',
+  'testing',
+  'feature',
+  'maintenance',
+  'agent-improvement',
+  'automation',
+]);
+export type IssueCategory = z.infer<typeof IssueCategorySchema>;
+
+export const CreateGithubIssueSchema = z.object({
+  workspaceId: z.string().min(1),
+  repoFullName: z.string().optional(),
+  title: z.string().min(3).max(200),
+  problem: z.string().min(5).max(8000),
+  expectedBehavior: z.string().min(3).max(4000),
+  acceptanceCriteria: z.array(z.string()).min(1).max(20),
+  category: IssueCategorySchema.default('enhancement'),
+  priority: z.enum(['critical', 'high', 'medium', 'low']).default('medium'),
+});
+export type CreateGithubIssueInput = z.infer<typeof CreateGithubIssueSchema>;
+
+export interface BotRepositoryDTO {
+  id: string;
+  workspaceId: string;
+  repoOwner: string;
+  repoName: string;
+  fullName: string;
+  agentRole: string;
+  description: string;
+  localPath: string;
+  htmlUrl: string;
+  defaultBranch: string;
+  latestCommitSha: string | null;
+  openIssuesCount: number;
+  devStatus: 'planned' | 'published' | 'active' | 'error';
+  technologies: string[];
+  lastVerifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GithubIssueRecordDTO {
+  id: string;
+  workspaceId: string;
+  repoFullName: string;
+  issueNumber: number;
+  title: string;
+  body: string;
+  category: IssueCategory;
+  priority: 'critical' | 'high' | 'medium' | 'low';
+  labels: string[];
+  state: 'open' | 'closed';
+  htmlUrl: string;
+  linkedCommitSha: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DailyCommitStage =
+  | 'identified'
+  | 'in_progress'
+  | 'implemented'
+  | 'tested'
+  | 'committed'
+  | 'pushed'
+  | 'verified'
+  | 'failed';
+
+export interface DailyCommitItemDTO {
+  id: string;
+  reportId: string;
+  workspaceId: string;
+  repoFullName: string;
+  title: string;
+  category: IssueCategory;
+  priority: 'critical' | 'high' | 'medium' | 'low';
+  assignedAgent: string;
+  issueNumber: number | null;
+  issueUrl: string | null;
+  branchName: string | null;
+  stage: DailyCommitStage;
+  commitSha: string | null;
+  commitUrl: string | null;
+  filesChanged: string[];
+  testOutput: string;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DailyEngineeringReportDTO {
+  id: string;
+  workspaceId: string;
+  runDateIst: string;
+  status: 'running' | 'completed' | 'partial' | 'failed';
+  triggerType: 'cron_ist' | 'manual' | 'cli';
+  targetCommits: number;
+  reposInspected: number;
+  issuesDiscovered: number;
+  issuesCreated: number;
+  bugsFixed: number;
+  featuresImplemented: number;
+  testsExecuted: number;
+  testsPassed: number;
+  testsFailed: number;
+  commitsCreated: number;
+  commitsPushed: number;
+  commitsVerified: number;
+  reposUpdated: string[];
+  securityFindings: string[];
+  pendingWork: string[];
+  failedOperations: string[];
+  summaryMarkdown: string;
+  startedAt: string;
+  completedAt: string | null;
+  items: DailyCommitItemDTO[];
+}
+
+export interface JobQueueItemDTO {
+  id: string;
+  workspaceId: string;
+  jobType: string;
+  payload: Record<string, unknown>;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  attempts: number;
+  maxAttempts: number;
+  nextRunAt: string;
+  lockedBy: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 // ── Execution Events & Tools ──────────────────────────────────────────────────
 export interface ExecutionEventDTO {
   id: string;

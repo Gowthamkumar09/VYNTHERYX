@@ -1,9 +1,6 @@
 import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
-
-dns.setDefaultResultOrder('ipv4first');
-net.setDefaultAutoSelectFamily(false);
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import type { ProviderType } from '@vyntrix/shared';
@@ -21,9 +18,12 @@ import { openDatabase } from './db/connection.js';
 import { VyntrixStore } from './db/repositories.js';
 import { AutonomousAppFactory } from './engine/app-factory.js';
 import { AppRunner } from './engine/app-runner.js';
+import { BotPublisherEngine } from './engine/bot-publisher.js';
 import { BugIntelligenceEngine } from './engine/bug-repair.js';
 import { CognitiveEngine } from './engine/cognitive-engine.js';
+import { DailyEngineeringEngine } from './engine/daily-engineering.js';
 import { GitHubControlEngine } from './engine/github-control.js';
+import { GithubEcosystemEngine } from './engine/github-ecosystem.js';
 import { GrowthEngine } from './engine/growth-engine.js';
 import { MultiAgentOrchestrator } from './engine/orchestrator.js';
 import { DailyAutonomousScheduler } from './engine/scheduler.js';
@@ -32,6 +32,7 @@ import { registerAgentRoutes } from './routes/agents.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerBugRoutes } from './routes/bugs.js';
 import { registerCognitiveRoutes } from './routes/cognitive.js';
+import { registerEcosystemRoutes } from './routes/ecosystem.js';
 import { registerGithubRoutes } from './routes/github.js';
 import { registerGrowthRoutes } from './routes/growth.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -43,6 +44,9 @@ import { registerThinkSpaceRoutes } from './routes/thinkspaces.js';
 import { registerWorkspaceRoutes } from './routes/workspaces.js';
 import { SecretVault } from './security/vault.js';
 import { ToolRegistry } from './tools/registry.js';
+
+dns.setDefaultResultOrder('ipv4first');
+net.setDefaultAutoSelectFamily(false);
 
 export interface VyntrixRuntime {
   config: AppConfig;
@@ -58,6 +62,9 @@ export interface VyntrixRuntime {
   factory: AutonomousAppFactory;
   bugEngine: BugIntelligenceEngine;
   github: GitHubControlEngine;
+  ecosystem: GithubEcosystemEngine;
+  botPublisher: BotPublisherEngine;
+  dailyEngineering: DailyEngineeringEngine;
   scheduler: DailyAutonomousScheduler;
   growth: GrowthEngine;
   close: () => void;
@@ -88,6 +95,15 @@ export function createRuntime(options: BuildAppOptions = {}): VyntrixRuntime {
   const bugEngine = new BugIntelligenceEngine(store, gateway, config);
   const github = new GitHubControlEngine(store, config);
   github.ensureCentralRepoStructure();
+
+  const ecosystem = new GithubEcosystemEngine(store, config);
+  const botPublisher = new BotPublisherEngine(store, ecosystem, config);
+  const dailyEngineering = new DailyEngineeringEngine(
+    store,
+    gateway,
+    ecosystem,
+    config,
+  );
   const scheduler = new DailyAutonomousScheduler(
     store,
     gateway,
@@ -95,6 +111,7 @@ export function createRuntime(options: BuildAppOptions = {}): VyntrixRuntime {
     bugEngine,
     config,
   );
+  scheduler.attachDailyEngineering(dailyEngineering);
   if (!options.disableScheduler) {
     scheduler.start();
   }
@@ -114,6 +131,9 @@ export function createRuntime(options: BuildAppOptions = {}): VyntrixRuntime {
     factory,
     bugEngine,
     github,
+    ecosystem,
+    botPublisher,
+    dailyEngineering,
     scheduler,
     growth,
     close: () => {
@@ -176,6 +196,7 @@ export async function buildApp(
   registerApplicationRoutes(app, runtime);
   registerBugRoutes(app, runtime);
   registerGithubRoutes(app, runtime);
+  registerEcosystemRoutes(app, runtime);
   registerSchedulerRoutes(app, runtime);
   registerGrowthRoutes(app, runtime);
 
