@@ -8,13 +8,8 @@
 ## Security Findings
 No leaked secrets or security blocks detected.
 ## Pending / Unmet Target
-- Skipped duplicate proposal "Enforce strict CLI argument validation in shared CLI module" (duplicate of recent/open work (shared memory)).
-- Skipped duplicate proposal "Add rigorous manifest JSON schema validation for AI‑ML Engineer" (duplicate of recent/open work (shared memory)).
-- Skipped duplicate proposal "Cache parsed manifest in AI‑ML Engineer for improved startup performance" (duplicate of recent/open work (shared memory)).
-- Skipped duplicate proposal "Secure external command execution in C Engineer agent" (duplicate of recent/open work (shared memory)).
-- Skipped duplicate proposal "Add robust edge‑case unit tests for C++ Engineer agent" (duplicate of recent/open work (shared memory)).
-- Skipped duplicate proposal "Implement manifest JSON schema validation for Backend Agent" (duplicate of recent/open work (shared memory)).
-- Skipped duplicate proposal "Sanitize external command execution in C++ Engineer agent" (duplicate of recent/open work (shared memory)).
+- Skipped duplicate proposal "Enforce strict manifest JSON schema validation for AI‑ML Engineer" (duplicate of recent/open work (shared memory)).
+- Skipped duplicate proposal "Cache parsed AI‑ML Engineer manifest to improve startup performance" (duplicate of recent/open work (shared memory)).
 - 10 of 10 daily target commits remain unmet (only verified, legitimate improvements are committed).
 ## Agent Evaluations
 No agent evaluations recorded this run.
