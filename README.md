@@ -227,3 +227,18 @@ See [docs/SECURITY.md](./docs/SECURITY.md): AES-256-GCM secret vault, automated 
 ## Contributing & License
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md). Released under the [MIT License](./LICENSE).
+
+
+---
+
+## AI Contributors & Credits
+
+**Built using multiple AI tools — orchestrated, reviewed and shipped by Gowtham Kumar.**
+
+| AI tool | Role |
+|---|---|
+| **Muse** (Meta AI agent) | Code reviews, fixes, security hardening and documentation — commits via the Muse GitHub App |
+| **Antigravity** | Initial build environment for VYNTRIX and early scaffolding |
+| **ChatGPT** | Ideation, explanations and drafting support |
+
+> Honest credit, no fake accounts: Antigravity and ChatGPT do not have GitHub accounts in this repository, so they cannot appear in GitHub's Contributors sidebar — that sidebar only lists accounts that authored commits. Muse's work lands through the GitHub App. Direction, decisions, review and ownership are Gowtham's.
