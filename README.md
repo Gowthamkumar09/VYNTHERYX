@@ -242,3 +242,5 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). Released under the [MIT License](./LIC
 | **ChatGPT** | Ideation, explanations and drafting support |
 
 > Honest credit, no fake accounts: Antigravity and ChatGPT do not have GitHub accounts in this repository, so they cannot appear in GitHub's Contributors sidebar — that sidebar only lists accounts that authored commits. Muse's work lands through the GitHub App. Direction, decisions, review and ownership are Gowtham's.
+
+<!-- Co-authored with Muse and ChatGPT -->
