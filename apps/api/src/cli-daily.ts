@@ -11,6 +11,10 @@ import {
   checkPatchGuardrails,
   formatGuardrailViolations,
 } from './engine/patch-guardrails.js';
+import {
+  AppRepoPublisher,
+  type PublishAppRepoResult,
+} from './engine/app-repo-publisher.js';
 
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
@@ -39,18 +43,20 @@ async function commitGeneratedApp(
   rt: VyntrixRuntime,
   workspaceId: string,
   executedAppId: string | null | undefined,
-): Promise<string | null> {
-  if (!executedAppId || !shouldCommitDailyReport()) return null;
+): Promise<{ commitUrl: string | null; appRepoNote: string | null }> {
+  if (!executedAppId || !shouldCommitDailyReport()) {
+    return { commitUrl: null, appRepoNote: null };
+  }
   const app = rt.store.getApplication(executedAppId);
-  if (!app) return null;
+  if (!app) return { commitUrl: null, appRepoNote: null };
   if (app.buildStatus !== 'passed' || app.testStatus !== 'passed') {
     console.error(
       `VYNTRIX Daily CLI: generated app ${app.name} not committed (build=${app.buildStatus}, test=${app.testStatus}).`,
     );
-    return null;
+    return { commitUrl: null, appRepoNote: null };
   }
   const files = listAppFiles(rt.config.rootDir, app.rootPath);
-  if (files.length === 0) return null;
+  if (files.length === 0) return { commitUrl: null, appRepoNote: null };
   const guardrails = checkPatchGuardrails(
     files.map((rel) => ({
       relativePath: rel,
@@ -61,19 +67,46 @@ async function commitGeneratedApp(
     console.error(
       `VYNTRIX Daily CLI: generated app ${app.name} blocked by patch guardrails: ${formatGuardrailViolations(guardrails)}`,
     );
-    return null;
+    return { commitUrl: null, appRepoNote: null };
   }
+  const mainRepoFullName = rt.ecosystem.getMainRepoFullName(workspaceId);
   const res = await rt.ecosystem.commitPushAndVerify({
     workspaceId,
     repoPath: rt.config.rootDir,
-    repoFullName: rt.ecosystem.getMainRepoFullName(workspaceId),
+    repoFullName: mainRepoFullName,
     filesToStage: files,
     commitMessage: `feat(apps): add autonomously built ${app.slug}`,
   });
   console.log(
     `VYNTRIX Daily CLI: generated app committed: ${res.commitUrl} (verified=${res.verifiedOnGithub})`,
   );
-  return res.verifiedOnGithub ? res.commitUrl : null;
+  if (!res.verifiedOnGithub) return { commitUrl: null, appRepoNote: null };
+
+  // Opt-in: also publish the verified app as its own public repo
+  // owner/<slug>. Never fails the run; skipped reasons go in the report.
+  const appPrefix = `${path
+    .relative(rt.config.rootDir, app.rootPath)
+    .replace(/\\/g, '/')}/`;
+  const publisher = new AppRepoPublisher(rt.config.appRepos);
+  const published: PublishAppRepoResult = await publisher.publish({
+    owner: rt.config.appRepos.owner || mainRepoFullName.split('/')[0],
+    slug: app.slug,
+    name: app.name,
+    description: app.description,
+    topics: [app.category, ...app.techStack],
+    files: files
+      .filter((rel) => rel.startsWith(appPrefix))
+      .map((rel) => ({
+        path: rel.slice(appPrefix.length),
+        content: fs.readFileSync(path.join(rt.config.rootDir, rel), 'utf8'),
+      })),
+  });
+  const appRepoNote =
+    published.status === 'skipped'
+      ? `\`${app.slug}\`: ${published.reason}`
+      : `\`${app.slug}\`: ${published.repoUrl} (${published.reason})`;
+  console.log(`VYNTRIX Daily CLI: app repo: ${appRepoNote}`);
+  return { commitUrl: res.commitUrl, appRepoNote };
 }
 
 async function runCliDaily(): Promise<number> {
@@ -106,12 +139,15 @@ async function runCliDaily(): Promise<number> {
       });
 
     let generatedAppCommit: string | null = null;
+    let appRepoNote: string | null = null;
     try {
-      generatedAppCommit = await commitGeneratedApp(
+      const generated = await commitGeneratedApp(
         rt,
         ws.id,
         (globalResult as { executedAppId?: string | null }).executedAppId,
       );
+      generatedAppCommit = generated.commitUrl;
+      appRepoNote = generated.appRepoNote;
     } catch (err) {
       globalError =
         globalError ||
@@ -119,7 +155,12 @@ async function runCliDaily(): Promise<number> {
       console.error(`VYNTRIX Daily CLI: ${globalError}`);
     }
 
-    const report = await rt.dailyEngineering.runDailyWorkflow(ws.id, 'cli', 10);
+    const report = await rt.dailyEngineering.runDailyWorkflow(
+      ws.id,
+      'cli',
+      10,
+      appRepoNote ? [appRepoNote] : [],
+    );
     const outcome = dailyRunOutcome({
       providerConfigured,
       globalError,
@@ -133,6 +174,7 @@ async function runCliDaily(): Promise<number> {
         {
           globalDiscovery: globalResult,
           generatedAppCommit,
+          appRepoNote,
           reportId: report.id,
           status: report.status,
           runDateIst: report.runDateIst,

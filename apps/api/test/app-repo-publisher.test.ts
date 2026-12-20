@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  AppRepoPublisher,
+  appRepoConfigFromEnv,
+  VYNTRIX_APP_REPO_MARKER,
+} from '../src/engine/app-repo-publisher.js';
+
+type Call = { method: string; url: string; body?: Record<string, unknown> };
+
+function jsonResponse(status: number, body: unknown, headers = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+const files = [
+  { path: 'README.md', content: '# Demo\n' },
+  { path: 'src/app.py', content: 'print("hi")\n' },
+];
+const input = {
+  owner: 'Gowthamkumar09',
+  slug: 'demo-app',
+  description: 'Demo app',
+  topics: ['Python'],
+  files,
+};
+const enabled = { enabled: true, pat: 'github_pat_testsecret123456', owner: '' };
+
+test('config is opt-in and reads PAT from env', () => {
+  assert.equal(appRepoConfigFromEnv({}).enabled, false);
+  const cfg = appRepoConfigFromEnv({
+    VYNTRIX_CREATE_APP_REPOS: '1',
+    VYNTRIX_GITHUB_PAT: 'x',
+  });
+  assert.equal(cfg.enabled, true);
+  assert.equal(cfg.pat, 'x');
+});
+
+test('disabled or missing PAT skips without any API call', async () => {
+  let calls = 0;
+  const fetchFn = (async () => {
+    calls++;
+    return jsonResponse(200, {});
+  }) as typeof fetch;
+  const off = await new AppRepoPublisher(
+    { enabled: false, pat: 'x', owner: '' },
+    { fetchFn },
+  ).publish(input);
+  assert.equal(off.status, 'skipped');
+  assert.match(off.reason, /repo creation skipped: VYNTRIX_CREATE_APP_REPOS/);
+  const noPat = await new AppRepoPublisher(
+    { enabled: true, pat: '', owner: '' },
+    { fetchFn },
+  ).publish(input);
+  assert.equal(noPat.status, 'skipped');
+  assert.match(noPat.reason, /VYNTRIX_GITHUB_PAT is not set/);
+  assert.equal(calls, 0);
+});
+
+test('invalid slug is rejected before any API call', async () => {
+  let calls = 0;
+  const fetchFn = (async () => {
+    calls++;
+    return jsonResponse(200, {});
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, { fetchFn }).publish({
+    ...input,
+    slug: '../evil',
+  });
+  assert.equal(res.status, 'skipped');
+  assert.equal(calls, 0);
+});
+
+test('creates public repo (auto_init false) and pushes files', async () => {
+  const calls: Call[] = [];
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    calls.push({
+      method,
+      url,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    });
+    if (method === 'GET') return jsonResponse(404, { message: 'Not Found' });
+    if (url.endsWith('/user/repos')) {
+      return jsonResponse(201, {
+        html_url: 'https://github.com/Gowthamkumar09/demo-app',
+      });
+    }
+    return jsonResponse(201, {});
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, { fetchFn }).publish(input);
+  assert.equal(res.status, 'published');
+  assert.equal(res.repoUrl, 'https://github.com/Gowthamkumar09/demo-app');
+  const create = calls.find((c) => c.url.endsWith('/user/repos'));
+  assert.equal(create?.body?.auto_init, false);
+  assert.equal(create?.body?.private, false);
+  assert.match(String(create?.body?.description), new RegExp(VYNTRIX_APP_REPO_MARKER));
+  const puts = calls.filter(
+    (c) => c.method === 'PUT' && c.url.includes('/contents/'),
+  );
+  assert.equal(puts.length, 2);
+  assert.equal(
+    Buffer.from(String(puts[0].body?.content), 'base64').toString(),
+    '# Demo\n',
+  );
+  assert.ok(calls.some((c) => c.url.endsWith('/topics')));
+});
+
+test('existing non-VYNTRIX repo is left untouched', async () => {
+  const calls: Call[] = [];
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    calls.push({ method: init?.method ?? 'GET', url });
+    return jsonResponse(200, {
+      html_url: 'https://github.com/Gowthamkumar09/demo-app',
+      description: 'someone elses project',
+      topics: [],
+    });
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, { fetchFn }).publish(input);
+  assert.equal(res.status, 'skipped');
+  assert.match(res.reason, /not created by VYNTRIX/);
+  assert.equal(calls.length, 1);
+});
+
+test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
+  const calls: Call[] = [];
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    calls.push({ method, url });
+    if (url.endsWith('/repos/Gowthamkumar09/demo-app') && method === 'GET') {
+      return jsonResponse(200, {
+        html_url: 'https://github.com/Gowthamkumar09/demo-app',
+        description: `Demo — ${VYNTRIX_APP_REPO_MARKER}`,
+        topics: ['vyntrix-generated'],
+      });
+    }
+    if (method === 'GET' && url.includes('/contents/README.md')) {
+      return jsonResponse(200, {
+        sha: 'abc',
+        content: Buffer.from('# Demo\n').toString('base64'),
+      });
+    }
+    if (method === 'GET') return jsonResponse(404, { message: 'Not Found' });
+    return jsonResponse(200, {});
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, { fetchFn }).publish(input);
+  assert.equal(res.status, 'updated');
+  const puts = calls.filter(
+    (c) => c.method === 'PUT' && c.url.includes('/contents/'),
+  );
+  assert.equal(puts.length, 1);
+  assert.ok(puts[0].url.includes('src/app.py'));
+});
+
+test('API failure falls back to skipped and never leaks the PAT', async () => {
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    if ((init?.method ?? 'GET') === 'GET') {
+      return jsonResponse(404, { message: 'Not Found' });
+    }
+    return jsonResponse(422, {
+      message: `Validation failed for ${enabled.pat}`,
+    });
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, { fetchFn }).publish(input);
+  assert.equal(res.status, 'skipped');
+  assert.match(res.reason, /repo creation skipped/);
+  assert.ok(!res.reason.includes(enabled.pat));
+});
+
+test('rate limit is retried with backoff', async () => {
+  let attempts = 0;
+  const sleeps: number[] = [];
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    if (method === 'GET' && attempts++ === 0) {
+      return jsonResponse(
+        429,
+        { message: 'rate limit' },
+        { 'retry-after': '1' },
+      );
+    }
+    if (method === 'GET') return jsonResponse(404, { message: 'Not Found' });
+    if (url.endsWith('/user/repos')) {
+      return jsonResponse(201, {
+        html_url: 'https://github.com/Gowthamkumar09/demo-app',
+      });
+    }
+    return jsonResponse(201, {});
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, {
+    fetchFn,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+  }).publish(input);
+  assert.equal(res.status, 'published');
+  assert.deepEqual(sleeps, [1000]);
+});

@@ -167,6 +167,7 @@ export class DailyEngineeringEngine {
     workspaceId: string,
     triggerType: DailyEngineeringReportDTO['triggerType'] = 'manual',
     maxCommits = 10,
+    extraNotes: string[] = [],
   ): Promise<DailyEngineeringReportDTO> {
     const ist = getIstParts();
     const report = this.store.createDailyEngineeringReport({
@@ -716,6 +717,9 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         `- **Daily Commit Target:** ${maxCommits} · **Created:** ${commitsCreated} · **Pushed:** ${commitsPushed} · **Verified on GitHub:** ${commitsVerified}`,
         `- **Updated Repositories:** ${reposUpdated.size > 0 ? [...reposUpdated].join(', ') : 'None'}`,
         '',
+        extraNotes.length > 0
+          ? `## Generated App Repositories\n${extraNotes.map((n) => `- ${n}`).join('\n')}`
+          : '',
         securityFindings.length > 0
           ? `## Security Findings\n${securityFindings.map((s) => `- ${s}`).join('\n')}`
           : '## Security Findings\nNo leaked secrets or security blocks detected.',

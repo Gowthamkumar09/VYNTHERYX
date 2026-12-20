@@ -219,6 +219,7 @@ See [docs/SECURITY.md](./docs/SECURITY.md): AES-256-GCM secret vault, automated 
 
 - API Reference: [docs/API.md](./docs/API.md)
 - Architecture Reference: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- One repo per generated app (opt-in): [docs/CREATE_APP_REPOS.md](./docs/CREATE_APP_REPOS.md) — publish each verified app as its own public `owner/<slug>` repository (`VYNTRIX_CREATE_APP_REPOS=1` + `VYNTRIX_GITHUB_PAT`)
 - Changelog: [CHANGELOG.md](./CHANGELOG.md)
 
 ---

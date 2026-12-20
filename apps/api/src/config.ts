@@ -30,6 +30,21 @@ export interface SchedulerConfig {
   jobGapMs: number;
 }
 
+export interface AppRepoConfig {
+  /**
+   * Opt-in (VYNTRIX_CREATE_APP_REPOS=1): publish each verified generated
+   * app as its own public repo owner/<slug>. Default OFF.
+   */
+  enabled: boolean;
+  /**
+   * VYNTRIX_GITHUB_PAT. Required when enabled: the Actions GITHUB_TOKEN
+   * cannot create user repositories. Never log this value.
+   */
+  pat: string;
+  /** VYNTRIX_GITHUB_OWNER; empty = derive from the main repo full name. */
+  owner: string;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   isProduction: boolean;
@@ -55,6 +70,7 @@ export interface AppConfig {
   /** Allowed CORS origins. Defaults to local dev origins. */
   corsOrigins: string[];
   scheduler: SchedulerConfig;
+  appRepos: AppRepoConfig;
   envProviders: {
     /** Groq (OpenAI-compatible) — preferred free provider when set. */
     groqApiKey: string;
@@ -150,6 +166,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
           'http://localhost:5173',
         ],
     scheduler,
+    appRepos: {
+      enabled: parseBooleanEnv(process.env.VYNTRIX_CREATE_APP_REPOS),
+      pat: process.env.VYNTRIX_GITHUB_PAT || '',
+      owner: (process.env.VYNTRIX_GITHUB_OWNER || '').trim(),
+    },
     envProviders: {
       groqApiKey: process.env.GROQ_API_KEY || '',
       groqBaseUrl:
