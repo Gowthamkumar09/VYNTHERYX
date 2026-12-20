@@ -30,6 +30,9 @@ function createBoundedCache({ maxEntries = 32, ttlMs = 300_000 } = {}) {
         entries.delete(entries.keys().next().value);
       }
     },
+    clear() {
+      entries.clear();
+    },
     get size() {
       return entries.size;
     },
@@ -88,4 +91,11 @@ export async function loadManifest(manifestPath, { allowedDir } = {}) {
 
   manifestCache.set(resolved, parsed);
   return parsed;
+}
+
+/**
+ * Clear the internal manifest cache. Primarily intended for test suites to ensure a clean state.
+ */
+export function clearManifestCache() {
+  manifestCache.clear();
 }
