@@ -14,6 +14,7 @@
 ## Table of Contents
 
 - [Vision & Autonomous Operating Loop](#vision--autonomous-operating-loop)
+- [VYNTRIX Ecosystem](#vyntrix-ecosystem)
 - [Unified Monorepo Structure](#unified-monorepo-structure)
 - [Global Problem Discovery Engine](#global-problem-discovery-engine)
 - [Cognitive Engine & Provider Routing](#cognitive-engine--provider-routing)
