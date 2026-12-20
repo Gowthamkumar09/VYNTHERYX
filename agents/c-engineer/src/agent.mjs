@@ -4,6 +4,17 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
+// #14: strict filename allowlist — no traversal, shell metacharacters,
+// whitespace, or leading dash (option injection). Compilation always uses
+// execFile with an argument array, never a shell string.
+export function validateSourceFilename(file) {
+  if (typeof file !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._/-]*\.(c|h)$/.test(file)
+      || file.includes('..') || file.includes('//') || file.startsWith('/')) {
+    throw new Error(`Invalid C source filename: ${JSON.stringify(file)}`);
+  }
+  return file;
+}
+
 export function auditCSource(code) {
   const hazards = [];
   if (/\bgets\s*\(/.test(code)) hazards.push('Unsafe gets() call — use fgets()');
@@ -14,12 +25,13 @@ export function auditCSource(code) {
 }
 
 export async function runAgent(input = {}) {
+  if (input.sourceFile) validateSourceFilename(input.sourceFile);
   if (input.sourceFile && fs.existsSync(input.sourceFile)) {
     const code = fs.readFileSync(input.sourceFile, 'utf8');
     const audit = auditCSource(code);
     if (input.compile) {
       try {
-        await execFileAsync('gcc', ['-fsyntax-only', '-Wall', input.sourceFile], { timeout: 15000 });
+        await execFileAsync('gcc', ['-fsyntax-only', '-Wall', '--', input.sourceFile], { timeout: 15000, shell: false });
         return { status: 'completed', audit, compiled: true };
       } catch (err) {
         return { status: 'failed', audit, compiled: false, error: err.stderr || err.message };

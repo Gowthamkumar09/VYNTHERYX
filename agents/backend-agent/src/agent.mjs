@@ -36,56 +36,34 @@ export function validateServiceSpec(spec = {}) {
 }
 
 /**
- * Rate limiting utilities for outbound HTTP requests.
- *
- * The limiter respects a configurable maximum requests‑per‑second (RPS).
- * The default is 10 RPS, but can be overridden via the environment variable
- * `BACKEND_AGENT_MAX_RPS`.
- *
- * The implementation uses the `bottleneck` library, which provides a robust
- * token‑bucket style limiter with promise‑based scheduling.
+ * Rate limiting utilities for outbound HTTP requests (no external deps).
+ * Simple FIFO queue enforcing minimum spacing between request starts.
  */
-let _limiter = null;
+let _minTimeMs = 100;
+let _queue = Promise.resolve();
+let _lastStart = 0;
 
-/** Initialise (or re‑initialise) the global limiter based on the current env. */
-function _initLimiter() {
-  const maxRpsEnv = getEnvVar('BACKEND_AGENT_MAX_RPS', { default: '10' });
-  const maxRps = Number.parseInt(maxRpsEnv, 10);
-  const safeRps = Number.isFinite(maxRps) && maxRps > 0 ? maxRps : 10;
-  // Bottleneck's `minTime` is the minimum time between two jobs in ms.
-  const minTime = Math.ceil(1000 / safeRps);
-  // Lazy‑require to avoid pulling the dependency unless needed.
-  const Bottleneck = require('bottleneck');
-  _limiter = new Bottleneck({ minTime, maxConcurrent: safeRps });
+function _configureLimiter(rps) {
+  const safe = Number.isFinite(rps) && rps > 0 ? rps : 10;
+  _minTimeMs = Math.ceil(1000 / safe);
 }
+_configureLimiter(Number.parseInt(getEnvVar('BACKEND_AGENT_MAX_RPS', { default: '10' }), 10));
 
-/** Public API to adjust the RPS at runtime. */
 export function setRateLimitRps(rps) {
-  if (!Number.isFinite(rps) || rps <= 0) {
-    throw new Error('Rate limit RPS must be a positive number');
-  }
-  const Bottleneck = require('bottleneck');
-  _limiter = new Bottleneck({ minTime: Math.ceil(1000 / rps), maxConcurrent: rps });
+  if (!Number.isFinite(rps) || rps <= 0) throw new Error('Rate limit RPS must be a positive number');
+  _configureLimiter(rps);
 }
 
-/** Ensure the limiter is ready before any request. */
-function _ensureLimiter() {
-  if (!_limiter) {
-    _initLimiter();
-  }
-}
-
-/**
- * Perform a fetch request that is automatically throttled by the global limiter.
- *
- * @param {string|URL} url - Destination URL.
- * @param {object} [options] - Fetch options.
- * @returns {Promise<Response>} - The fetch response promise.
- */
-export async function limitedFetch(url, options) {
-  _ensureLimiter();
-  // `schedule` returns a promise that resolves with the result of the wrapped function.
-  return _limiter.schedule(() => fetch(url, options));
+export function limitedFetch(url, options) {
+  const run = async () => {
+    const wait = Math.max(0, _lastStart + _minTimeMs - Date.now());
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    _lastStart = Date.now();
+    return fetch(url, options);
+  };
+  const result = _queue.then(run, run);
+  _queue = result.then(() => {}, () => {});
+  return result;
 }
 
 export async function runAgent(input = {}) {

@@ -16,6 +16,7 @@ import {
   assertGithubFullName,
   assertGithubOwner,
   assertGithubRepo,
+  assertGithubToken,
   assertRelativePath,
   redactSecrets,
 } from '../security/validation.js';
@@ -37,27 +38,27 @@ export const GITHUB_EXTRAHEADER_KEY = 'http.https://github.com/.extraheader';
  * the user's git config.
  */
 export function buildGithubPushArgs(params: {
-  token: string;
   branch: string;
   isDetachedHead?: boolean;
 }): string[] {
-  const basic = Buffer.from(`x-access-token:${params.token}`).toString(
-    'base64',
-  );
-  const args = [
-    '-c',
-    `${GITHUB_EXTRAHEADER_KEY}=`,
-    '-c',
-    `${GITHUB_EXTRAHEADER_KEY}=AUTHORIZATION: basic ${basic}`,
-    'push',
-  ];
-  if (params.isDetachedHead) {
-    // No upstream to track from a detached HEAD; push HEAD to the branch.
-    args.push('origin', `HEAD:${params.branch}`);
-  } else {
-    args.push('-u', 'origin', params.branch);
-  }
+  // #13: no credential in argv (visible in process listings / error echoes).
+  // Auth is supplied via environment in buildGithubPushEnv().
+  const args = ['push'];
+  if (params.isDetachedHead) args.push('origin', `HEAD:${params.branch}`);
+  else args.push('-u', 'origin', params.branch);
   return args;
+}
+
+/** Git config via env: reset checkout extraheader, then set ours. */
+export function buildGithubPushEnv(token: string): Record<string, string> {
+  const basic = Buffer.from(`x-access-token:${assertGithubToken(token)}`).toString('base64');
+  return {
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: GITHUB_EXTRAHEADER_KEY,
+    GIT_CONFIG_VALUE_0: '',
+    GIT_CONFIG_KEY_1: GITHUB_EXTRAHEADER_KEY,
+    GIT_CONFIG_VALUE_1: `AUTHORIZATION: basic ${basic}`,
+  };
 }
 
 const ISSUE_LABELS: Array<{ name: string; color: string; description: string }> = [
@@ -784,11 +785,14 @@ export class GithubEcosystemEngine {
     repoPath: string,
     args: string[],
     extraSecrets: string[] = [],
+    env?: Record<string, string>,
   ): Promise<string> {
     try {
       const { stdout } = await execFileAsync('git', args, {
         cwd: repoPath,
         timeout: 25000,
+        shell: false,
+        env: env ? { ...process.env, ...env } : process.env,
       });
       return stdout.trim();
     } catch (err) {
@@ -882,8 +886,9 @@ export class GithubEcosystemEngine {
 
     await this.runGit(
       params.repoPath,
-      buildGithubPushArgs({ token, branch, isDetachedHead }),
+      buildGithubPushArgs({ branch, isDetachedHead }),
       [token],
+      buildGithubPushEnv(token),
     );
 
     // Verify commit actually exists on GitHub

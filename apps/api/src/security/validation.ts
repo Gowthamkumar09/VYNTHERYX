@@ -121,6 +121,16 @@ export function assertRelativePath(relPath: unknown): string {
   return value;
 }
 
+// #13: credential format validation — reject empty/malformed tokens and
+// anything containing whitespace or shell metacharacters before use.
+export function assertGithubToken(token: unknown): string {
+  const value = assertCleanString(token, 'GitHub token');
+  if (value.length < 20 || value.length > 512 || !/^[A-Za-z0-9_\-.]+$/.test(value)) {
+    reject('Invalid GitHub token format');
+  }
+  return value;
+}
+
 const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // Authorization headers (Bearer / Basic / token schemes)
   [/(authorization\s*[:=]\s*)(?:bearer|basic|token)\s+\S+/gi, '$1[REDACTED]'],
