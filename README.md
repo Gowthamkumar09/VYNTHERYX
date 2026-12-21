@@ -245,6 +245,7 @@ Every repository below was built, tested and published autonomously by VYNTRIX. 
 | [darc-edge-video-accelerator](https://github.com/Gowthamkumar09/darc-edge-video-accelerator) | Python library implementing Defect-Adaptive Reanchoring Controller for video world models on edge devices. | 2026-12-20 |
 | [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | Python SDK for self‑supervised on‑policy reinforcement learning from offline trajectories. | 2026-12-21 |
 | [solo-self-supervised-on-policy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-on-policy-rl) | A lightweight Python toolkit that turns offline LLM interaction logs into self‑supervised prediction tasks, enabling on‑policy reinforcement learning without building simulators. ⚠️ **Archived old version** → [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | 2026-12-21 |
+| [solo-self-supervised-onpolicy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-onpolicy-rl) | A lightweight pure‑Python library that turns offline interaction logs into self‑supervised prediction tasks and trains a simple on‑policy RL agent without any external dependencies. | 2026-12-21 |
 <!-- VYNTRIX:GENERATED-REPOS:END -->
 
 ## AI Contributors & Credits
