@@ -15,6 +15,7 @@ import {
   AppRepoPublisher,
   type PublishAppRepoResult,
 } from './engine/app-repo-publisher.js';
+import { upsertGeneratedRepoRow } from './engine/generated-repos-readme.js';
 
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
@@ -106,6 +107,42 @@ async function commitGeneratedApp(
       ? `\`${app.slug}\`: ${published.reason}`
       : `\`${app.slug}\`: ${published.repoUrl} (${published.reason})`;
   console.log(`VYNTRIX Daily CLI: app repo: ${appRepoNote}`);
+
+  // Auto-add the new repo to the README table, only on successful
+  // publish. Never fails the run: a README commit failure is logged and
+  // the next successful publish re-upserts the row.
+  if (published.status !== 'skipped') {
+    try {
+      const readmePath = path.join(rt.config.rootDir, 'README.md');
+      const createdDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+      }).format(new Date());
+      const updated = upsertGeneratedRepoRow(
+        fs.readFileSync(readmePath, 'utf8'),
+        {
+          slug: app.slug,
+          repoUrl: published.repoUrl,
+          description: app.description || app.name,
+          createdDate,
+        },
+      );
+      fs.writeFileSync(readmePath, updated);
+      const readmeCommit = await rt.ecosystem.commitPushAndVerify({
+        workspaceId,
+        repoPath: rt.config.rootDir,
+        repoFullName: mainRepoFullName,
+        filesToStage: ['README.md'],
+        commitMessage: `docs(readme): add ${app.slug} to VYNTRIX-created repositories`,
+      });
+      console.log(
+        `VYNTRIX Daily CLI: README generated-repos table updated: ${readmeCommit.commitUrl} (verified=${readmeCommit.verifiedOnGithub})`,
+      );
+    } catch (err) {
+      console.error(
+        `VYNTRIX Daily CLI: README table update failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
   return { commitUrl: res.commitUrl, appRepoNote };
 }
 

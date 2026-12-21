@@ -231,6 +231,17 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md). Released under the [MIT License](./LIC
 
 ---
 
+## Repositories Created by VYNTRIX
+
+Every repository below was built, tested and published autonomously by VYNTRIX. This table updates itself on each successful daily publish.
+
+<!-- VYNTRIX:GENERATED-REPOS:START -->
+| Repository | What it does | Created |
+| --- | --- | --- |
+| [accelerating-video-world-models-edge-darc](https://github.com/Gowthamkumar09/accelerating-video-world-models-edge-darc) | Python library exposing the Defect-Adaptive Reanchoring Controller (DARC) to speed up video world-model inference on edge devices. | 2026-12-20 |
+| [darc-edge-video-accelerator](https://github.com/Gowthamkumar09/darc-edge-video-accelerator) | Python library implementing Defect-Adaptive Reanchoring Controller for video world models on edge devices. | 2026-12-20 |
+<!-- VYNTRIX:GENERATED-REPOS:END -->
+
 ## AI Contributors & Credits
 
 **Built using multiple AI tools — orchestrated, reviewed and shipped by Gowtham Kumar.**
