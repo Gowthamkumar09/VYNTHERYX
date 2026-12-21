@@ -1,3 +1,6 @@
+> ✅ **Current version — the main builder.** VYNTRIX is my 25-agent autonomous AI software-engineering system: it wakes daily, writes and tests code, and publishes generated apps as their own repos labelled `vyntrix-generated`.
+> Separate system: [RepoForge](https://github.com/Gowthamkumar09/repoforge) is my 12-agent daily app builder — a different builder, not an older version of this one.
+
 # VYNTRIX
 
 **Autonomous Intelligence. Infinite Engineering.**
