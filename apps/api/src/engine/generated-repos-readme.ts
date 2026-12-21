@@ -19,8 +19,30 @@ export interface GeneratedRepoEntry {
   createdDate: string;
 }
 
+/**
+ * Generated repos that were archived as old versions during the
+ * 2026-12-21 consolidation, mapped to their current replacement slug.
+ * Rendered rows for these slugs always carry the archived label, so a
+ * daily regeneration cannot silently present them as active again.
+ */
+export const ARCHIVED_GENERATED_REPOS: Record<string, string> = {
+  'accelerating-video-world-models-edge-darc': 'darc-edge-video-accelerator',
+  'solo-self-supervised-on-policy-rl': 'solo-sdk',
+};
+
+const ARCHIVED_SUFFIX_RE =
+  /\s*⚠️ \*\*Archived old version\*\* → \[[^\]]+\]\([^)]+\)\s*$/;
+
 function escapeCell(text: string): string {
   return text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+function descriptionCell(entry: GeneratedRepoEntry): string {
+  const base = escapeCell(entry.description.replace(ARCHIVED_SUFFIX_RE, ''));
+  const replacement = ARCHIVED_GENERATED_REPOS[entry.slug];
+  if (!replacement) return base;
+  const replacementUrl = entry.repoUrl.replace(/\/[^/]+$/, `/${replacement}`);
+  return `${base} ⚠️ **Archived old version** → [${replacement}](${replacementUrl})`;
 }
 
 export function renderGeneratedReposTable(entries: GeneratedRepoEntry[]): string {
@@ -28,7 +50,7 @@ export function renderGeneratedReposTable(entries: GeneratedRepoEntry[]): string
     .sort((a, b) => a.createdDate.localeCompare(b.createdDate) || a.slug.localeCompare(b.slug))
     .map(
       (e) =>
-        `| [${escapeCell(e.slug)}](${e.repoUrl}) | ${escapeCell(e.description)} | ${e.createdDate} |`,
+        `| [${escapeCell(e.slug)}](${e.repoUrl}) | ${descriptionCell(e)} | ${e.createdDate} |`,
     );
   return [
     GENERATED_REPOS_START,
@@ -52,7 +74,7 @@ export function parseGeneratedRepos(readme: string): GeneratedRepoEntry[] {
       entries.push({
         slug: m[1].trim(),
         repoUrl: m[2].trim(),
-        description: m[3].replace(/\\\|/g, '|').trim(),
+        description: m[3].replace(/\\\|/g, '|').replace(ARCHIVED_SUFFIX_RE, '').trim(),
         createdDate: m[4],
       });
     }

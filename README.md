@@ -241,10 +241,10 @@ Every repository below was built, tested and published autonomously by VYNTRIX. 
 <!-- VYNTRIX:GENERATED-REPOS:START -->
 | Repository | What it does | Created |
 | --- | --- | --- |
-| [accelerating-video-world-models-edge-darc](https://github.com/Gowthamkumar09/accelerating-video-world-models-edge-darc) | Python library exposing the Defect-Adaptive Reanchoring Controller (DARC) to speed up video world-model inference on edge devices. | 2026-12-20 |
+| [accelerating-video-world-models-edge-darc](https://github.com/Gowthamkumar09/accelerating-video-world-models-edge-darc) | Python library exposing the Defect-Adaptive Reanchoring Controller (DARC) to speed up video world-model inference on edge devices. ⚠️ **Archived old version** → [darc-edge-video-accelerator](https://github.com/Gowthamkumar09/darc-edge-video-accelerator) | 2026-12-20 |
 | [darc-edge-video-accelerator](https://github.com/Gowthamkumar09/darc-edge-video-accelerator) | Python library implementing Defect-Adaptive Reanchoring Controller for video world models on edge devices. | 2026-12-20 |
 | [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | Python SDK for self‑supervised on‑policy reinforcement learning from offline trajectories. | 2026-12-21 |
-| [solo-self-supervised-on-policy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-on-policy-rl) | A lightweight Python toolkit that turns offline LLM interaction logs into self‑supervised prediction tasks, enabling on‑policy reinforcement learning without building simulators. | 2026-12-21 |
+| [solo-self-supervised-on-policy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-on-policy-rl) | A lightweight Python toolkit that turns offline LLM interaction logs into self‑supervised prediction tasks, enabling on‑policy reinforcement learning without building simulators. ⚠️ **Archived old version** → [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | 2026-12-21 |
 <!-- VYNTRIX:GENERATED-REPOS:END -->
 
 ## AI Contributors & Credits

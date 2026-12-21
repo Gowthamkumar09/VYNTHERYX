@@ -46,6 +46,24 @@ describe('generated repos README table', () => {
     assert.match(out, /^# V/);
   });
 
+  it('labels archived old versions and never duplicates the label', () => {
+    const archived = {
+      slug: 'solo-self-supervised-on-policy-rl',
+      repoUrl: 'https://github.com/Gowthamkumar09/solo-self-supervised-on-policy-rl',
+      description: 'SOLO toolkit',
+      createdDate: '2026-12-21',
+    };
+    const once = upsertGeneratedRepoRow('# VYNTRIX\n', archived);
+    assert.match(
+      once,
+      /⚠️ \*\*Archived old version\*\* → \[solo-sdk\]\(https:\/\/github\.com\/Gowthamkumar09\/solo-sdk\)/,
+    );
+    // Parse strips the label, so regeneration cannot stack it twice.
+    assert.equal(parseGeneratedRepos(once)[0].description, 'SOLO toolkit');
+    const twice = upsertGeneratedRepoRow(once, archived);
+    assert.equal(twice.match(/Archived old version/g)?.length, 1);
+  });
+
   it('rejects invalid slug and non-GitHub URL', () => {
     assert.throws(() => upsertGeneratedRepoRow('# V\n', { ...entry, slug: 'Bad Slug' }));
     assert.throws(() =>
