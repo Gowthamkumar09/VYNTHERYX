@@ -2,81 +2,48 @@
 
 > **Created by VYNTRIX AI** — Autonomous Multi-Language Software Engineering Platform (`Gowthamkumar09/VYNTRIX`)
 
-## 1. Project Description
-Python library implementing Defect‑Adaptive Reanchoring Controller for video world models on edge devices.
+Training-free Defect-Adaptive Reanchoring Controller (DARC) for video
+world models on edge devices, in zero-dependency Python (stdlib 3.11+).
 
-## 2. Problem Statement
-Edge video models need many neural evaluations per frame; caching reduces compute but introduces hidden errors.
+## How it works
 
-## 3. Proposed Solution
-Provide a training‑free DARC controller that reuses each fresh evaluation as anchor and feedback, exposing a simple API.
+The controller keeps an anchor frame. For each fresh frame it measures
+drift (mean absolute byte difference) from the anchor:
 
-## 4. Key Features
-- Zero‑dependency
-- Simple process_frame API
-- Supports bytes‑like data via stdlib
-- Error handling for invalid inputs
+- **Drift below threshold** — the anchor is reused, skipping the
+  expensive evaluation, and only residual feedback is emitted.
+- **Drift above threshold** — the fresh frame becomes the new anchor
+  (reanchoring), so hidden caching error cannot accumulate unbounded.
 
-## 5. Technology Stack
-- python
-- stdlib
+`process_frame(frame, previous_anchor=None)` returns `(anchor, feedback)`,
+where feedback is the residual `frame - anchor` mapped to bytes
+(128 = no change). `stats()` reports frames seen, reanchors, reuses and
+reuse ratio. Invalid, empty or oversized inputs raise `ValueError`;
+`previous_anchor` is validated the same way.
 
-## 6. Architecture
-Modular source/test layout implemented cleanly in **PYTHON**. See [ARCHITECTURE.md](./ARCHITECTURE.md) for component boundaries.
+## Run
 
-## 7. Directory Structure
-- `requirements.txt`
-- `src/__init__.py`
-- `src/app.py`
-- `tests/__init__.py`
-- `tests/test_app.py`
-- `vyntrix.meta.json`
-
-## 8. Installation
 ```bash
-python --version # stdlib Python 3.11+, zero external pip packages
+python -m src.app --demo              # synthetic demo, no file needed
+python -m src.app <frame_file>        # process one raw frame file
+python -m src.app <frame_file> --max-bytes 1048576 --threshold 0.05
 ```
 
-## 9. Configuration
-No external proprietary runtime dependencies are required by default.
+Frame files are read with a hard size cap (16 MiB by default); larger
+files are refused instead of being loaded into memory.
 
-## 10. Environment Variables
-- `PORT` (optional for HTTP services, default `3000`)
-- `HOST` (optional for HTTP services, default `127.0.0.1`)
+## Test
 
-## 11. Execution Instructions
-```bash
-python -m src.app
-```
-
-## 12. Usage Examples
-Run the executable command above or inspect source entrypoints listed in Directory Structure.
-
-## 13. API Documentation
-class DARCController:
-    def __init__(self): ...
-    def process_frame(self, frame: bytes, previous_anchor: bytes | None = None) -> tuple[bytes, bytes]
-Raises ValueError on invalid inputs.
-
-## 14. Testing Instructions
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## 15. Screenshots & Demo Verification
-Build and test logs are captured directly in the VYNTRIX Control Center upon verification.
+## Limitations
 
-## 16. Security Considerations
-Inputs are validated at entry boundaries, no hardcoded secrets are stored, and tests verify failure paths. See [SECURITY.md](./SECURITY.md).
+Byte-level drift is a stand-in for learned feature drift; it suits raw
+or lightly encoded frames, not compressed video bitstreams. Single-node
+local module; no network service is exposed.
 
-## 17. Known Limitations
-Standalone single-node local workspace module unless paired with external cloud deployment credentials.
+## License
 
-## 18. Future Improvements
-- Extended benchmark coverage and automated release packaging via VYNTRIX Continuous Maintenance.
-
-## 19. Contribution Guidelines
-See [CONTRIBUTING.md](./CONTRIBUTING.md) and open Pull Requests verified with automated checks.
-
-## 20. License
 MIT License — Created by VYNTRIX AI.
