@@ -48,4 +48,5 @@ Every repository below was built, tested and published autonomously by VYNTRIX. 
 | Repository | What it does | Created |
 | --- | --- | --- |
 | [stridekv-sdk](https://github.com/Gowthamkumar09/stridekv-sdk) | A lightweight Python SDK that simulates adaptive KV‑cache reuse for long‑context decoding, letting developers experiment with cache‑working‑set strategies without external dependencies. | 2026-12-22 |
+| [stridekv-python-sdk](https://github.com/Gowthamkumar09/stridekv-python-sdk) | Python SDK for adaptive KV‑cache reuse in long‑context decoding. | 2026-12-23 |
 <!-- VYNTRIX:GENERATED-REPOS:END -->
