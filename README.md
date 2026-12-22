@@ -39,3 +39,13 @@ The following checklist outlines the essential security hardening steps for each
 ---
 
 *For a deeper dive into security practices, see the project's [SECURITY.md](SECURITY.md) file.*
+
+## Repositories Created by VYNTRIX
+
+Every repository below was built, tested and published autonomously by VYNTRIX. This table updates itself on each successful daily publish.
+
+<!-- VYNTRIX:GENERATED-REPOS:START -->
+| Repository | What it does | Created |
+| --- | --- | --- |
+| [stridekv-sdk](https://github.com/Gowthamkumar09/stridekv-sdk) | A lightweight Python SDK that simulates adaptive KV‑cache reuse for long‑context decoding, letting developers experiment with cache‑working‑set strategies without external dependencies. | 2026-12-22 |
+<!-- VYNTRIX:GENERATED-REPOS:END -->
