@@ -12,6 +12,7 @@ import {
   checkPatchGuardrails,
   formatGuardrailViolations,
 } from './patch-guardrails.js';
+import { findDuplicateApp, type ExistingAppRef } from './app-dedupe.js';
 
 /**
  * Opt-in: publish each verified generated application as its own public
@@ -170,6 +171,55 @@ export class AppRepoPublisher {
           .filter((t) => /^[a-z0-9][a-z0-9-]{0,49}$/.test(t)),
       ]),
     ].slice(0, 20);
+
+    // Dedupe rule: compare against ALL of the owner's repos, archived
+    // included, before creating anything. A close-but-not-exact match
+    // (e.g. solo-self-supervised-onpolicy-rl vs the archived
+    // solo-self-supervised-on-policy-rl) skips creation; the exact
+    // slug is handled below as the update/leave-untouched path.
+    // Fail closed: if the repo list cannot be read, do not create.
+    const ownerRepos: ExistingAppRef[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const list = await this.api(
+        'GET',
+        `/user/repos?per_page=100&affiliation=owner&page=${page}`,
+      );
+      if (list.status >= 400 || !Array.isArray(list.body)) {
+        return skipped(
+          `duplicate check failed: listing owner repos returned HTTP ${list.status}; not creating ${owner}/${slug}`,
+        );
+      }
+      for (const r of list.body as Array<{
+        name?: string;
+        description?: string | null;
+        archived?: boolean;
+        owner?: { login?: string };
+      }>) {
+        if (!r.name) continue;
+        if (r.owner?.login && r.owner.login.toLowerCase() !== owner.toLowerCase()) {
+          continue;
+        }
+        ownerRepos.push({
+          slug: r.name,
+          description: r.description ?? undefined,
+          source: r.archived ? 'GitHub repo (archived)' : 'GitHub repo',
+        });
+      }
+      if ((list.body as unknown[]).length < 100) break;
+    }
+    const duplicate = findDuplicateApp(
+      { slug, name: input.name },
+      ownerRepos.filter((r) => r.slug.toLowerCase() !== slug.toLowerCase()),
+    );
+    if (duplicate) {
+      return {
+        status: 'skipped',
+        repoUrl: `https://github.com/${owner}/${duplicate.matched.slug}`,
+        reason:
+          `duplicate-skipped: "${slug}" matches existing "${duplicate.matched.slug}" ` +
+          `(${duplicate.matched.source}; ${duplicate.reason}); not creating repo`,
+      };
+    }
 
     // Dedupe: does owner/<slug> already exist?
     const existing = await this.api(

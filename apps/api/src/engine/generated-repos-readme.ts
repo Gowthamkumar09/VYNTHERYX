@@ -30,8 +30,17 @@ export const ARCHIVED_GENERATED_REPOS: Record<string, string> = {
   'solo-self-supervised-on-policy-rl': 'solo-sdk',
 };
 
+/**
+ * Duplicate generated repos awaiting owner archiving, mapped to the
+ * current replacement. Created before the dedupe rule (app-dedupe.ts);
+ * labelled on every regeneration so they never look current.
+ */
+export const DUPLICATE_GENERATED_REPOS: Record<string, string> = {
+  'solo-self-supervised-onpolicy-rl': 'solo-sdk',
+};
+
 const ARCHIVED_SUFFIX_RE =
-  /\s*⚠️ \*\*Archived old version\*\* → \[[^\]]+\]\([^)]+\)\s*$/;
+  /\s*⚠️ \*\*(?:Archived old version|Duplicate old version)\*\* → \[[^\]]+\]\([^)]+\)\s*$/;
 
 function escapeCell(text: string): string {
   return text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -39,10 +48,15 @@ function escapeCell(text: string): string {
 
 function descriptionCell(entry: GeneratedRepoEntry): string {
   const base = escapeCell(entry.description.replace(ARCHIVED_SUFFIX_RE, ''));
-  const replacement = ARCHIVED_GENERATED_REPOS[entry.slug];
+  const archivedReplacement = ARCHIVED_GENERATED_REPOS[entry.slug];
+  const duplicateReplacement = DUPLICATE_GENERATED_REPOS[entry.slug];
+  const replacement = archivedReplacement ?? duplicateReplacement;
   if (!replacement) return base;
+  const label = archivedReplacement
+    ? 'Archived old version'
+    : 'Duplicate old version';
   const replacementUrl = entry.repoUrl.replace(/\/[^/]+$/, `/${replacement}`);
-  return `${base} ⚠️ **Archived old version** → [${replacement}](${replacementUrl})`;
+  return `${base} ⚠️ **${label}** → [${replacement}](${replacementUrl})`;
 }
 
 export function renderGeneratedReposTable(entries: GeneratedRepoEntry[]): string {

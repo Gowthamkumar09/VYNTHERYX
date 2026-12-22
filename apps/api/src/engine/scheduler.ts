@@ -8,6 +8,7 @@ import type { AutonomousAppFactory } from './app-factory.js';
 import type { BugIntelligenceEngine } from './bug-repair.js';
 import type { DailyEngineeringEngine } from './daily-engineering.js';
 import type { GlobalIntelligenceEngine } from './global-intelligence.js';
+import { DuplicateAppError } from './app-dedupe.js';
 
 interface DailyIdeaProposal {
   appName: string;
@@ -410,33 +411,51 @@ export class DailyAutonomousScheduler {
         });
         ideaRationale = ideaRes.data.utilityRationale;
         uniquenessNotes = ideaRes.data.uniquenessNotes;
-        app = await this.factory.generateApplication({
-          workspaceId,
-          appName: ideaRes.data.appName,
-          category: ideaRes.data.category,
-          prompt: ideaRes.data.prompt,
-          autoStartPreview: false,
-        });
-      }
-
-      const scan = await this.bugEngine.scanApplication(app.id);
-      const settings = this.store.getWorkspaceSettings(workspaceId);
-      if (
-        scan.bugsDetected.length > 0 &&
-        settings.autonomyPolicy === 'safe_auto_repair'
-      ) {
-        for (const b of scan.bugsDetected) {
-          await this.bugEngine.repairBug(b.id);
+        try {
+          app = await this.factory.generateApplication({
+            workspaceId,
+            appName: ideaRes.data.appName,
+            category: ideaRes.data.category,
+            prompt: ideaRes.data.prompt,
+            autoStartPreview: false,
+          });
+        } catch (err) {
+          // Dedupe rule fired: completing without a new app is the
+          // correct outcome, not a failed mission. The skip (with the
+          // matched existing repo) goes in the report below.
+          if (!(err instanceof DuplicateAppError)) throw err;
+          uniquenessNotes = err.message;
+          app =
+            this.store
+              .listApplications(workspaceId)
+              .find((a) => a.slug === err.match.matched.slug) ?? null;
         }
       }
 
-      const refreshedApp = this.store.getApplication(app.id)!;
+      if (app) {
+        const scan = await this.bugEngine.scanApplication(app.id);
+        const settings = this.store.getWorkspaceSettings(workspaceId);
+        if (
+          scan.bugsDetected.length > 0 &&
+          settings.autonomyPolicy === 'safe_auto_repair'
+        ) {
+          for (const b of scan.bugsDetected) {
+            await this.bugEngine.repairBug(b.id);
+          }
+        }
+      }
+
+      const refreshedApp = app ? this.store.getApplication(app.id)! : null;
       const reportMd = [
         `# VYNTRIX Daily Autonomous Engineering Report (${ist.dateIst})`,
         '',
         `- **Trigger:** \`${triggerType}\``,
-        `- **Generated Application:** **${refreshedApp.name}** (\`${refreshedApp.slug}\`, \`${refreshedApp.language}\`)`,
-        `- **Build Status:** ${refreshedApp.buildStatus} · **Test Status:** ${refreshedApp.testStatus}`,
+        refreshedApp
+          ? `- **Generated Application:** **${refreshedApp.name}** (\`${refreshedApp.slug}\`, \`${refreshedApp.language}\`)`
+          : '- **Generated Application:** none (duplicate-skipped, see below)',
+        refreshedApp
+          ? `- **Build Status:** ${refreshedApp.buildStatus} · **Test Status:** ${refreshedApp.testStatus}`
+          : '',
         globalSummary ? `- **${globalSummary}**` : '',
         dailyEngSummary ? `- **${dailyEngSummary}**` : '',
         '',
@@ -455,21 +474,23 @@ export class DailyAutonomousScheduler {
 
       const report = this.store.createEngineeringReport({
         workspaceId,
-        title: `Daily Autonomous Report (${ist.dateIst}) — ${refreshedApp.name}`,
+        title: `Daily Autonomous Report (${ist.dateIst}) — ${refreshedApp?.name ?? 'duplicate-skipped'}`,
         reportType: 'daily_autonomous',
         markdown: reportMd,
         metrics: {
-          buildStatus: refreshedApp.buildStatus,
-          testStatus: refreshedApp.testStatus,
-          openBugs: refreshedApp.openBugCount,
+          buildStatus: refreshedApp?.buildStatus ?? 'skipped',
+          testStatus: refreshedApp?.testStatus ?? 'skipped',
+          openBugs: refreshedApp?.openBugCount ?? 0,
         },
         filePath: reportPath,
       });
 
       const finished = this.store.updateSchedulerRun(run.id, {
         status: 'completed',
-        summary: `${dailyEngSummary}Generated "${refreshedApp.name}" (build=${refreshedApp.buildStatus}, tests=${refreshedApp.testStatus})`,
-        generatedAppId: refreshedApp.id,
+        summary: refreshedApp
+          ? `${dailyEngSummary}Generated "${refreshedApp.name}" (build=${refreshedApp.buildStatus}, tests=${refreshedApp.testStatus})`
+          : `${dailyEngSummary}${uniquenessNotes}`,
+        generatedAppId: refreshedApp?.id,
         reportId: report.id,
         completedAt: new Date().toISOString(),
       })!;
@@ -479,7 +500,7 @@ export class DailyAutonomousScheduler {
         sourceType: 'scheduler',
         sourceId: run.id,
         eventType: 'scheduler.mission.completed',
-        payload: { appId: refreshedApp.id, reportId: report.id },
+        payload: { appId: refreshedApp?.id ?? null, reportId: report.id },
       });
 
       return finished;

@@ -192,11 +192,20 @@ async function runCliDaily(): Promise<number> {
       console.error(`VYNTRIX Daily CLI: ${globalError}`);
     }
 
+    // Duplicate-skipped apps must be visible in the daily report with
+    // the matched existing repo, whether the guard fired in the app
+    // factory (local check) or the repo publisher (GitHub check).
+    const reportNotes = [
+      ...(appRepoNote ? [appRepoNote] : []),
+      ...(globalError?.includes('duplicate-skipped')
+        ? [globalError]
+        : []),
+    ];
     const report = await rt.dailyEngineering.runDailyWorkflow(
       ws.id,
       'cli',
       10,
-      appRepoNote ? [appRepoNote] : [],
+      reportNotes,
     );
     const outcome = dailyRunOutcome({
       providerConfigured,

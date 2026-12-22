@@ -82,6 +82,7 @@ test('creates public repo (auto_init false) and pushes files', async () => {
       url,
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
+    if (method === 'GET' && url.includes('/user/repos?')) return jsonResponse(200, []);
     if (method === 'GET') return jsonResponse(404, { message: 'Not Found' });
     if (url.endsWith('/user/repos')) {
       return jsonResponse(201, {
@@ -112,6 +113,11 @@ test('existing non-VYNTRIX repo is left untouched', async () => {
   const calls: Call[] = [];
   const fetchFn = (async (url: string, init?: RequestInit) => {
     calls.push({ method: init?.method ?? 'GET', url });
+    if (url.includes('/user/repos?')) {
+      return jsonResponse(200, [
+        { name: 'demo-app', owner: { login: 'Gowthamkumar09' } },
+      ]);
+    }
     return jsonResponse(200, {
       html_url: 'https://github.com/Gowthamkumar09/demo-app',
       description: 'someone elses project',
@@ -121,7 +127,7 @@ test('existing non-VYNTRIX repo is left untouched', async () => {
   const res = await new AppRepoPublisher(enabled, { fetchFn }).publish(input);
   assert.equal(res.status, 'skipped');
   assert.match(res.reason, /not created by VYNTRIX/);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2); // repo list (dedupe) + exact repo check
 });
 
 test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
@@ -129,6 +135,11 @@ test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
   const fetchFn = (async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ method, url });
+    if (method === 'GET' && url.includes('/user/repos?')) {
+      return jsonResponse(200, [
+        { name: 'demo-app', owner: { login: 'Gowthamkumar09' } },
+      ]);
+    }
     if (url.endsWith('/repos/Gowthamkumar09/demo-app') && method === 'GET') {
       return jsonResponse(200, {
         html_url: 'https://github.com/Gowthamkumar09/demo-app',
@@ -156,6 +167,9 @@ test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
 
 test('API failure falls back to skipped and never leaks the PAT', async () => {
   const fetchFn = (async (url: string, init?: RequestInit) => {
+    if ((init?.method ?? 'GET') === 'GET' && url.includes('/user/repos?')) {
+      return jsonResponse(200, []);
+    }
     if ((init?.method ?? 'GET') === 'GET') {
       return jsonResponse(404, { message: 'Not Found' });
     }
@@ -181,6 +195,8 @@ test('rate limit is retried with backoff', async () => {
         { 'retry-after': '1' },
       );
     }
+    if (method === 'GET' && url.includes('/user/repos?')) return jsonResponse(200, []);
+    if (method === 'GET' && url.includes('/user/repos?')) return jsonResponse(200, []);
     if (method === 'GET') return jsonResponse(404, { message: 'Not Found' });
     if (url.endsWith('/user/repos')) {
       return jsonResponse(201, {
@@ -197,4 +213,31 @@ test('rate limit is retried with backoff', async () => {
   }).publish(input);
   assert.equal(res.status, 'published');
   assert.deepEqual(sleeps, [1000]);
+});
+
+test('duplicate of an archived repo is skipped, nothing created', async () => {
+  const calls: Call[] = [];
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    calls.push({ method, url });
+    if (method === 'GET' && url.includes('/user/repos?')) {
+      return jsonResponse(200, [
+        {
+          name: 'solo-self-supervised-on-policy-rl',
+          archived: true,
+          owner: { login: 'Gowthamkumar09' },
+        },
+        { name: 'solo-sdk', owner: { login: 'Gowthamkumar09' } },
+      ]);
+    }
+    return jsonResponse(201, {});
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, { fetchFn }).publish({
+    ...input,
+    slug: 'solo-self-supervised-onpolicy-rl',
+  });
+  assert.equal(res.status, 'skipped');
+  assert.match(res.reason, /duplicate-skipped/);
+  assert.match(res.reason, /solo-self-supervised-on-policy-rl/);
+  assert.equal(calls.filter((c) => c.method !== 'GET').length, 0);
 });

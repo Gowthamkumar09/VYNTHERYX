@@ -10,6 +10,11 @@ import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
 import type { VyntrixStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
+import {
+  collectLocalExistingApps,
+  DuplicateAppError,
+  findDuplicateApp,
+} from './app-dedupe.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -623,11 +628,20 @@ Mandatory files:
         : bp.language || 'nodejs';
 
     const baseSlug = sanitizeSlug(bp.slug || bp.name);
-    let uniqueSlug = baseSlug;
-    let suffix = 2;
-    while (fs.existsSync(path.join(this.config.applicationsDir, uniqueSlug))) {
-      uniqueSlug = `${baseSlug}-${suffix++}`;
-    }
+    // Dedupe rule: never create a second copy of an existing app
+    // (previously this appended -2/-3, which produced duplicate SOLO
+    // repos). Check applications/ folders + README generated table;
+    // the owner's GitHub repos (incl. archived) are checked again in
+    // AppRepoPublisher before any repo creation.
+    const duplicate = findDuplicateApp(
+      { slug: baseSlug, name: bp.name, title: input.appName },
+      collectLocalExistingApps(
+        this.config.applicationsDir,
+        path.join(this.config.rootDir, 'README.md'),
+      ),
+    );
+    if (duplicate) throw new DuplicateAppError(baseSlug, duplicate);
+    const uniqueSlug = baseSlug;
 
     const appRoot = path.join(this.config.applicationsDir, uniqueSlug);
     fs.mkdirSync(appRoot, { recursive: true });
