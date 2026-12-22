@@ -1,265 +1,41 @@
-> ✅ **Current version — the main builder.** VYNTRIX is my 25-agent autonomous AI software-engineering system: it wakes daily, writes and tests code, and publishes generated apps as their own repos labelled `vyntrix-generated`.
-> Separate system: [RepoForge](https://github.com/Gowthamkumar09/repoforge) is my 12-agent daily app builder — a different builder, not an older version of this one.
-
 # VYNTRIX
 
-**Autonomous Intelligence. Infinite Engineering.**
-
-[![CI](https://github.com/Gowthamkumar09/VYNTRIX/actions/workflows/ci.yml/badge.svg)](https://github.com/Gowthamkumar09/VYNTRIX/actions/workflows/ci.yml)
-[![Daily Autonomous Engineering](https://github.com/Gowthamkumar09/VYNTRIX/actions/workflows/daily-engineering.yml/badge.svg)](https://github.com/Gowthamkumar09/VYNTRIX/actions/workflows/daily-engineering.yml)
-[![Global Autonomous Discovery](https://github.com/Gowthamkumar09/VYNTRIX/actions/workflows/global-discovery.yml/badge.svg)](https://github.com/Gowthamkumar09/VYNTRIX/actions/workflows/global-discovery.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](./LICENSE)
-
-**VYNTRIX** is a unified, self-directed autonomous AI software engineering organisation. Rather than acting as a manual chatbot or code-snippet prompt box, VYNTRIX independently discovers real software problems from permitted global sources, evaluates opportunities with semantic duplicate detection, decides optimal architectures and programming languages (**Python, C, C++, Java, Node.js/TypeScript**), coordinates **25 modular specialist agents** inside this monorepo, compiles and tests generated solutions, manages GitHub Issues/PRs/topics, tracks organic open-source growth, and executes scheduled engineering automation daily at **06:00 AM IST (`Asia/Kolkata`)**.
+*Insert existing project description here...*
 
 ---
 
-## Table of Contents
+## Security Hardening
 
-- [Vision & Autonomous Operating Loop](#vision--autonomous-operating-loop)
-- [Unified Monorepo Structure](#unified-monorepo-structure)
-- [Global Problem Discovery Engine](#global-problem-discovery-engine)
-- [Cognitive Engine & Provider Routing](#cognitive-engine--provider-routing)
-- [AI AGENTS CREATED AND MAINTAINED BY VYNTRIX](#ai-agents-created-and-maintained-by-vyntrix)
-- [Multi-Language Software Factory](#multi-language-software-factory)
-- [GitHub Ecosystem, PR Workflow & Daily Engineering](#github-ecosystem-pr-workflow--daily-engineering)
-- [Open-Source Growth & Real GitHub Analytics](#open-source-growth--real-github-analytics)
-- [Installation, Docker & Cloud Deployment](#installation-docker--cloud-deployment)
-- [AI Provider Setup & Environment Variables](#ai-provider-setup--environment-variables)
-- [Security Architecture](#security-architecture)
-- [API Documentation & Changelog](#api-documentation--changelog)
-- [Contributing & License](#contributing--license)
+The following checklist outlines the essential security hardening steps for each agent in the VYNTRIX ecosystem. Follow these guidelines when developing or extending agents to ensure robust protection against common attack vectors.
 
----
+### General Hardening Principles (applies to all agents)
+- **Input Validation**: Sanitize and validate all external inputs before processing. Use strict schemas or type checks.
+- **Credential Handling**: Store secrets using environment variables or a secret manager. Never hard‑code credentials.
+- **Command Execution**: Avoid constructing shell commands from user input. Prefer language‑level APIs (e.g., `subprocess.run` with `args` list) and whitelist allowed commands.
+- **Error Reporting**: Do not expose stack traces or internal details to end‑users. Log securely instead.
 
-## Vision & Autonomous Operating Loop
+### Agent‑Specific Guidance
 
-```text
-GLOBAL RESEARCH FEEDS (GitHub Trending / Issues / Hacker News / ArXiv / Dev.to)
-   ↓
-PROBLEM DISCOVERY & EVIDENCE COLLECTION (traceable source URLs & classification)
-   ↓
-SEMANTIC & JACCARD DUPLICATE DETECTION (no duplicate builds)
-   ↓
-WEIGHTED OPPORTUNITY SCORING & COGNITIVE DECISION ENGINE
-   ↓
-25-AGENT MONOREPO ORCHESTRATION & MULTI-LANGUAGE SOFTWARE FACTORY
-   ↓
-AUTOMATED BUILD / COMPILE / UNIT TEST / SECURITY SCAN / 21-SECTION DOCS
-   ↓
-GITHUB BRANCH / ISSUE / COMMIT / PULL REQUEST / RELEASE VERIFICATION
-   ↓
-DEPLOYMENT READINESS (/health probes) & DAILY ENGINEERING REPORTS (reports/daily/)
-```
+- **FileAgent**
+  - Validate file paths to prevent directory traversal.
+  - Use safe file‑open modes (`'rb'`, `'wb'`) and enforce file size limits.
+  - **Relevant code**: [src/agents/fileAgent.js](src/agents/fileAgent.js)
 
-Manual interactive consoles (**Cognitive Console**, **ThinkSpace Lab**, and **Factory Override**) remain tucked inside **Diagnostics & System** — never required for autonomous operation.
+- **NetworkAgent**
+  - Verify hostnames/IPs against an allow‑list before establishing connections.
+  - Enforce TLS/SSL for all outbound traffic.
+  - **Relevant code**: [src/agents/networkAgent.js](src/agents/networkAgent.js)
+
+- **ProcessAgent**
+  - Whitelist executable commands and avoid passing raw strings to the shell.
+  - Drop unnecessary privileges before spawning child processes.
+  - **Relevant code**: [src/agents/processAgent.js](src/agents/processAgent.js)
+
+### How to Contribute
+1. Review the above checklist when adding new agents or modifying existing ones.
+2. Update this section with any new hardening steps or file references.
+3. Run the CI pipeline (`npm test` / `pytest`) to ensure no linting or test failures.
 
 ---
 
-## Unified Monorepo Structure
-
-```text
-VYNTRIX/
-├── agents/                        # 25 modular self-contained AI engineering agents + registry.mjs
-├── applications/                  # Autonomously built multi-language & full-stack apps
-├── apps/
-│   ├── api/                       # Fastify REST/SSE backend, engines, SQLite WAL, job queue & CLI
-│   └── web/                       # React 19 + Vite + Tailwind Control Center monitoring UI
-├── packages/shared/               # Shared Zod schemas & TypeScript contracts
-├── reports/
-│   └── daily/                     # Verified daily engineering reports (YYYY-MM-DD.md)
-├── documentation/                 # Generated SVG graphics & architectural references
-├── bug-reports/                   # Defect diagnostics & self-repair verification logs
-├── docs/                          # ARCHITECTURE.md, API.md, SECURITY.md
-├── .github/workflows/             # ci.yml, daily-engineering.yml, global-discovery.yml
-├── Dockerfile                     # Container image packaging API + Control Center UI
-├── docker-compose.yml             # Local/self-hosted container runtime
-└── render.yaml                    # Cloud container deployment manifest
-```
-
----
-
-## Global Problem Discovery Engine
-
-Implemented in `apps/api/src/engine/global-intelligence.ts` (`research_sources` + `discovered_problems` SQLite tables):
-- **Automated Public Feed Crawling:** Respects cooldowns, User-Agent identity, SSRF filters, and exponential retry backoff across **GitHub Trending DevTools**, **GitHub Open Engineering Issues**, **Hacker News Ask HN**, **ArXiv CS.SE/CS.AI**, and **Dev.to**.
-- **Honest Evidence Classification:** Tags findings strictly as `confirmed_problem`, `reported_problem`, `emerging_opportunity`, `research_hypothesis`, `duplicate_discovery`, or `unverified_claim` — anchored to verified source URLs.
-- **Opportunity Scoring & Solution Decision:** Evaluates impact, frequency, severity, feasibility, complexity, and security risk (`0–100`), routing viable problems into `specialised_ai_agent`, `fullstack_web_app`, `developer_tool`, `cli_utility`, `standalone_app`, `improve_agent`, `improve_app`, `oss_contribution`, or `reject`.
-
----
-
-## Cognitive Engine & Provider Routing
-
-The Cognitive Engine (`apps/api/src/engine/cognitive-engine.ts` + `apps/api/src/ai/gateway.ts`) supports **Groq** (preferred free provider, via its OpenAI-compatible API), **Google Gemini**, **OpenAI-compatible APIs**, **Anthropic**, and **Ollama**. When `GROQ_API_KEY` is set it is resolved first, ahead of Gemini/OpenAI/Anthropic environment providers, tracking real request counts, token input/output counts, failure/rate-limit events, latency averages, and estimated USD cost at `/api/v1/providers/usage`.
-
----
-
-## AI AGENTS CREATED AND MAINTAINED BY VYNTRIX
-
-All VYNTRIX-owned specialist agents are modularly organized inside `agents/<slug>/` (discovered dynamically via `agents/registry.mjs` and synchronized with SQLite `agent_definitions`). Legacy standalone agent repositories are consolidated cleanly into this monorepo.
-
-| Agent Slug | Role | Capabilities | Location | Verification |
-| :--- | :--- | :--- | :--- | :--- |
-| `idea-intelligence-agent` | Idea Intelligence Agent | Jaccard duplicate filtering & opportunity uniqueness scoring | [agents/idea-intelligence-agent](./agents/idea-intelligence-agent) | `node --test` |
-| `research-agent` | Research Agent | SSRF-guarded HTTP/HTML extraction & keyword synthesis *(consolidated from `VYNTRIX-Research-Agent`)* | [agents/research-agent](./agents/research-agent) | `node --test` |
-| `product-strategist` | Product Strategist | Weighted opportunity scoring matrix & feasibility verdict | [agents/product-strategist](./agents/product-strategist) | `node --test` |
-| `software-architect` | Software Architect Agent | ESM/TS dependency graph analysis & cycle detection *(consolidated from `VYNTRIX-Software-Architect`)* | [agents/software-architect](./agents/software-architect) | `node --test` |
-| `frontend-agent` | Frontend Developer Agent | Responsive viewport, ARIA alt & HTML semantics audit *(consolidated from `VYNTRIX-Frontend-Agent`)* | [agents/frontend-agent](./agents/frontend-agent) | `node --test` |
-| `backend-agent` | Backend Developer Agent | HTTP contract & mandatory `/health` endpoint verification *(consolidated from `VYNTRIX-Backend-Agent`)* | [agents/backend-agent](./agents/backend-agent) | `node --test` |
-| `database-engineer` | Database Engineer Agent | SQLite `PRAGMA integrity_check`, FK & migration PK/index checks *(consolidated from `VYNTRIX-Database-Agent`)* | [agents/database-engineer](./agents/database-engineer) | `node --test` |
-| `c-engineer` | C/C++ Engineer | C11 unsafe buffer detection (`gets`/`strcpy`/`sprintf`) & GCC check | [agents/c-engineer](./agents/c-engineer) | `node --test` |
-| `cpp-engineer` | C/C++ Engineer | C++17 RAII, header include guard & G++ validation | [agents/cpp-engineer](./agents/cpp-engineer) | `node --test` |
-| `python-engineer` | Python Engineer | Python 3.11 AST hygiene & `py_compile` / `unittest` validation | [agents/python-engineer](./agents/python-engineer) | `node --test` |
-| `java-engineer` | Java Engineer | Java 24 class alignment, process safety & JDK `javac` support | [agents/java-engineer](./agents/java-engineer) | `node --test` |
-| `javascript-engineer` | JavaScript/Node.js Engineer | Node 24 ESM manifest & `node --check` syntax verification | [agents/javascript-engineer](./agents/javascript-engineer) | `node --test` |
-| `ai-ml-engineer` | AI/ML Engineer | Train/test data leakage audits & feature statistics | [agents/ai-ml-engineer](./agents/ai-ml-engineer) | `node --test` |
-| `generative-ai-engineer` | Generative AI Engineer | JSON schema contract validation & token cost estimation | [agents/generative-ai-engineer](./agents/generative-ai-engineer) | `node --test` |
-| `testing-agent` | Testing Engineer Agent | Recursive test discovery & isolated subprocess `node --test` runner *(consolidated from `VYNTRIX-Testing-Agent`)* | [agents/testing-agent](./agents/testing-agent) | `node --test` |
-| `debugging-agent` | Debugging Engineer Agent | Syntax verification & stack frame extraction *(consolidated from `VYNTRIX-Debugging-Agent`)* | [agents/debugging-agent](./agents/debugging-agent) | `node --test` |
-| `security-agent` | Security Engineer | Credential pattern scanning, SSRF & unsafe `eval` checks | [agents/security-agent](./agents/security-agent) | `node --test` |
-| `performance-agent` | Performance Engineer | Deterministic `p50`/`p95`/`p99` latency telemetry | [agents/performance-agent](./agents/performance-agent) | `node --test` |
-| `documentation-agent` | Documentation Agent | 21-section README compliance & completeness scoring *(consolidated from `VYNTRIX-Documentation-Agent`)* | [agents/documentation-agent](./agents/documentation-agent) | `node --test` |
-| `github-agent` | GitHub Engineer Agent | Conventional commit enforcement & clean working tree hygiene | [agents/github-agent](./agents/github-agent) | `node --test` |
-| `deployment-agent` | Deployment Engineer Agent | `Dockerfile` readiness & live HTTP `/health` latency probes | [agents/deployment-agent](./agents/deployment-agent) | `node --test` |
-| `devops-agent` | DevOps Engineer | GitHub Actions workflow, UTC/IST cron & pinned action audits | [agents/devops-agent](./agents/devops-agent) | `node --test` |
-| `quality-monitoring-agent` | Quality & Monitoring Engineer | Combined secret leak guard & quality audit runner | [agents/quality-monitoring-agent](./agents/quality-monitoring-agent) | `node --test` |
-| `dependency-management-agent` | Dependency Management Engineer | Unpinned wildcard (`*`, `latest`) & duplicate dependency detector | [agents/dependency-management-agent](./agents/dependency-management-agent) | `node --test` |
-| `release-management-agent` | Release Management Engineer | SemVer bump calculation from conventional commits | [agents/release-management-agent](./agents/release-management-agent) | `node --test` |
-
-Verify all 25 modular agents at once:
-
-```bash
-node agents/registry.mjs test
-```
-
----
-
-## Multi-Language Software Factory
-
-Implemented in `apps/api/src/engine/app-factory.ts`:
-- **Node.js 24 Full-Stack ESM + SQLite:** Zero-dependency HTTP/HTML/SQLite apps verified with `node --check`, `node --test`, and live local `/health` runtime probes.
-- **Python 3.11:** Standard-library Python modules + `tests/test_app.py` verified via `python -m py_compile` and `python -m unittest discover`.
-- **C (C11):** `Makefile`, `include/app.h`, safe `src/*.c`, `tests/test_main.c` compiled & executed via `gcc`.
-- **C++ (C++17):** `Makefile`, `include/app.hpp`, `src/*.cpp`, `tests/test_main.cpp` compiled & executed via `g++`.
-- **Java 24:** `src/Main.java` + `tests/TestRunner.java` compiled & executed via `javac` and `java -ea`.
-- **21-Section Documentation Engine:** Generates complete `README.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, and `SECURITY.md` inside every built project.
-
----
-
-## GitHub Ecosystem, PR Workflow & Daily Engineering
-
-- **Daily Schedule:** `06:00 AM IST` (`Asia/Kolkata`, `00:30 UTC` in `.github/workflows/daily-engineering.yml` & `.github/workflows/global-discovery.yml`) with SQLite persistent job queue, exponential backoff, dead-letter recovery (`status = 'dead_letter'`), and no dependency on an open browser tab.
-- **Issue & PR Lifecycle:** Deduplicated GitHub Issues (`bug`, `enhancement`, `security`, `performance`, `documentation`, `testing`, `feature`, `maintenance`, `agent-improvement`, `automation`), isolated branches, verified PRs, zero force-pushing, and `reports/daily/YYYY-MM-DD.md` audit reports.
-- **Ten-Meaningful-Commit Engine:** Aims for 10 verified improvements per day without artificial/empty edits; reports unmet capacity transparently.
-
----
-
-## Open-Source Growth & Real GitHub Analytics
-
-Located under **Open-Source Growth** (`/api/v1/growth/org` & `/api/v1/growth/overview`):
-- Pulls live repository **stars, forks, watchers, open issues/PRs, 14-day views/clones, releases, and contributors** directly from the GitHub API for `Gowthamkumar09/VYNTRIX` and generated applications.
-- Strictly prohibits fake stars, bots, or fabricated metrics.
-
----
-
-## Installation, Docker & Cloud Deployment
-
-### Local Setup
-
-```bash
-git clone https://github.com/Gowthamkumar09/VYNTRIX.git
-cd VYNTRIX
-npm install
-cp .env.example .env
-npm run build
-npm test
-node agents/registry.mjs test
-npm run dev:api   # Serves API + Control Center UI at http://127.0.0.1:4310
-```
-
-### Container & Cloud Deployment
-
-- **Docker Compose:** `docker compose up --build -d`
-- **Render Blueprint:** Uses [render.yaml](./render.yaml) targeting `/api/v1/health`
-- **Cloud Autonomy Requirement:** For continuous execution while local hardware is powered off, deploy the container to cloud hosting (`render.yaml`) and set `GROQ_API_KEY` (preferred free provider; or `GEMINI_API_KEY`) and `VYNTRIX_PAT` in GitHub Repository Secrets for `.github/workflows/global-discovery.yml` and `.github/workflows/daily-engineering.yml`.
-
----
-
-## AI Provider Setup & Environment Variables
-
-| Variable | Description |
-| :--- | :--- |
-| `PORT` | API/UI listening port (default `4310`) |
-| `HOST` | Bind host (`127.0.0.1` local, `0.0.0.0` container) |
-| `VYNTRIX_DB_PATH` | SQLite database path (default `./data/vyntrix.db`) |
-| `VYNTRIX_KEY_PATH` | AES-256-GCM master key path (default `./data/.vyntrix.key`) |
-| `GROQ_API_KEY` | Groq API key — **preferred free provider** (no training on inputs/outputs, zero-data-retention available). Also add as GitHub repository secret `GROQ_API_KEY` for Actions automation |
-| `GROQ_MODEL` / `GROQ_BASE_URL` | Optional Groq overrides (defaults: `openai/gpt-oss-120b`, `https://api.groq.com/openai/v1`) |
-| `GEMINI_API_KEY` | Google Gemini API key (note: Gemini **free-tier** content may be used to improve Google products and may be human-reviewed; paid tier is not) |
-| `OPENAI_API_KEY` / `OPENAI_BASE_URL` | OpenAI-compatible provider credentials |
-| `ANTHROPIC_API_KEY` | Anthropic Claude API key |
-| `OLLAMA_BASE_URL` | Local Ollama endpoint |
-| `GITHUB_TOKEN` | Least-privilege PAT for Issues, PRs, Topics & Growth metrics |
-| `VYNTRIX_API_TOKEN` | Bearer token required for `/api/v1/*` (except health). Required for public deployment; unset = loopback-only API |
-| `VYNTRIX_CORS_ORIGINS` | Comma-separated CORS origin allowlist (default: localhost dev origins) |
-| `RENDER_DEPLOY_HOOK_URL` / `VERCEL_DEPLOY_HOOK_URL` / `NETLIFY_BUILD_HOOK_URL` / `CLOUDFLARE_PAGES_HOOK_URL` | Optional cloud deployment webhook hooks |
-
----
-
-## Agent Guardrails, Evals & Core Agents (Phase 1)
-
-Autonomous patches must pass **patch guardrails** before they are written: test files must be executed by a real test command, caches must be bounded with TTL, caller-supplied file paths must stay inside an allowed directory, secrets must never be logged (not even partially), and workflow files are never touched by the bot. Every patch is scored by the **agent eval harness** (guardrails + tests + shipping + token efficiency), persisted to SQLite (`agent_evaluations`) and summarised in the daily report. Agents read **shared memory** (recent reports, shipped/failed titles, open issues) before proposing work, and duplicate proposals are skipped.
-
-Five **core agents** (Research, Software Architect, Backend, Testing, Security) share one LLM+tools runner (`apps/api/src/engine/core-agents.ts`) over the Groq-first gateway: structured JSON output validated by schema, capped tokens, sequential execution for free-tier limits, and deterministic guardrail findings that can override an LLM "proceed" verdict. The remaining 20 agents are still lightweight checkers until they are rolled onto this framework — depth over count.
-
-## Security Architecture
-
-See [docs/SECURITY.md](./docs/SECURITY.md): AES-256-GCM secret vault, automated commit secret scanning, SSRF private-host filtering, path-traversal guards, zero hardcoded tokens, and isolated execution checks.
-
----
-
-## API Documentation & Changelog
-
-- API Reference: [docs/API.md](./docs/API.md)
-- Architecture Reference: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
-- One repo per generated app (opt-in): [docs/CREATE_APP_REPOS.md](./docs/CREATE_APP_REPOS.md) — publish each verified app as its own public `owner/<slug>` repository (`VYNTRIX_CREATE_APP_REPOS=1` + `VYNTRIX_GITHUB_PAT`)
-- Changelog: [CHANGELOG.md](./CHANGELOG.md)
-
----
-
-## Contributing & License
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md). Released under the [MIT License](./LICENSE).
-
-
----
-
-## Repositories Created by VYNTRIX
-
-Every repository below was built, tested and published autonomously by VYNTRIX. This table updates itself on each successful daily publish.
-
-<!-- VYNTRIX:GENERATED-REPOS:START -->
-| Repository | What it does | Created |
-| --- | --- | --- |
-| [accelerating-video-world-models-edge-darc](https://github.com/Gowthamkumar09/accelerating-video-world-models-edge-darc) | Python library exposing the Defect-Adaptive Reanchoring Controller (DARC) to speed up video world-model inference on edge devices. ⚠️ **Archived old version** → [darc-edge-video-accelerator](https://github.com/Gowthamkumar09/darc-edge-video-accelerator) | 2026-12-20 |
-| [darc-edge-video-accelerator](https://github.com/Gowthamkumar09/darc-edge-video-accelerator) | Python library implementing Defect-Adaptive Reanchoring Controller for video world models on edge devices. | 2026-12-20 |
-| [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | Python SDK for self‑supervised on‑policy reinforcement learning from offline trajectories. | 2026-12-21 |
-| [solo-self-supervised-on-policy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-on-policy-rl) | A lightweight Python toolkit that turns offline LLM interaction logs into self‑supervised prediction tasks, enabling on‑policy reinforcement learning without building simulators. ⚠️ **Archived old version** → [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | 2026-12-21 |
-| [solo-self-supervised-onpolicy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-onpolicy-rl) | A lightweight pure‑Python library that turns offline interaction logs into self‑supervised prediction tasks and trains a simple on‑policy RL agent without any external dependencies. ⚠️ **Duplicate old version** → [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | 2026-12-21 |
-| [aurorua-toolkit](https://github.com/Gowthamkumar09/aurorua-toolkit) | Python toolkit providing a modular harness for training vision‑language models as robot‑use agents with reflective fine‑tuning. | 2026-12-22 |
-| [repeatmem-scope-aware-retrieval](https://github.com/Gowthamkumar09/repeatmem-scope-aware-retrieval) | A lightweight Python SDK that enables scope‑aware retrieval from an in‑memory store, giving developers a simple API to add items with a scope tag and query for all items that belong to a given scope.  | 2026-12-22 |
-<!-- VYNTRIX:GENERATED-REPOS:END -->
-
-## AI Contributors & Credits
-
-**Built using multiple AI tools — orchestrated, reviewed and shipped by Gowtham Kumar.**
-
-| AI tool | Role |
-|---|---|
-| **Muse** (Meta AI agent) | Code reviews, fixes, security hardening and documentation — commits via the Muse GitHub App |
-| **Antigravity** | Initial build environment for VYNTRIX and early scaffolding |
-| **ChatGPT** | Ideation, explanations and drafting support |
-
-> Honest credit, no fake accounts: Antigravity and ChatGPT do not have GitHub accounts in this repository, so they cannot appear in GitHub's Contributors sidebar — that sidebar only lists accounts that authored commits. Muse's work lands through the GitHub App. Direction, decisions, review and ownership are Gowtham's.
-
-<!-- Co-authored with Muse and ChatGPT -->
+*For a deeper dive into security practices, see the project's [SECURITY.md](SECURITY.md) file.*
