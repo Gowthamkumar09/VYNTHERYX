@@ -13,6 +13,10 @@ import {
   formatGuardrailViolations,
 } from './patch-guardrails.js';
 import { findDuplicateApp, type ExistingAppRef } from './app-dedupe.js';
+import {
+  checkPublishQualityGate,
+  formatQualityGateFailures,
+} from './publish-quality-gate.js';
 
 /**
  * Opt-in: publish each verified generated application as its own public
@@ -54,6 +58,12 @@ export interface PublishAppRepoInput {
   homepage?: string;
   topics?: string[];
   files: AppRepoFile[];
+  /** Best-language-per-app: language the generator chose for this app. */
+  language?: string;
+  /** Every file in the app folder; gate fails if publish set omits any. */
+  expectedFiles?: string[];
+  buildStatus?: string;
+  testStatus?: string;
 }
 
 export type PublishAppRepoResult =
@@ -156,6 +166,21 @@ export class AppRepoPublisher {
       return skipped(
         `patch guardrails rejected the app: ${formatGuardrailViolations(guardrails)}`,
       );
+    }
+
+    // Quality gate: a separate public repo is earned, not automatic.
+    // Fail = app stays in applications/ + daily report names the failed
+    // checks; no repo, no generated-repos README row.
+    const gate = checkPublishQualityGate({
+      slug,
+      language: input.language,
+      files: input.files,
+      expectedFiles: input.expectedFiles,
+      buildStatus: input.buildStatus,
+      testStatus: input.testStatus,
+    });
+    if (!gate.ok) {
+      return skipped(formatQualityGateFailures(gate));
     }
 
     const description = (

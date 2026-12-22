@@ -15,9 +15,36 @@ function jsonResponse(status: number, body: unknown, headers = {}): Response {
   });
 }
 
+const readme = [
+  '# Demo',
+  '- `README.md`',
+  '- `LICENSE`',
+  '- `src/app.py`',
+  '- `tests/test_app.py`',
+  '```bash',
+  'git clone https://github.com/Gowthamkumar09/demo-app.git',
+  'python --version # zero external pip packages',
+  '```',
+  '## Usage Examples',
+  '```bash',
+  'python -m src.app',
+  '```',
+  'Expected output: hi',
+  '```bash',
+  'python -m unittest discover -s tests -v',
+  '```',
+  'MIT License — see LICENSE.',
+  '',
+].join('\n');
 const files = [
-  { path: 'README.md', content: '# Demo\n' },
-  { path: 'src/app.py', content: 'print("hi")\n' },
+  { path: 'README.md', content: readme },
+  { path: 'LICENSE', content: 'MIT License\n' },
+  { path: 'src/app.py', content: 'def hi():\n    return "hi"\n' },
+  {
+    path: 'tests/test_app.py',
+    content:
+      'import unittest\nfrom src.app import hi\nclass T(unittest.TestCase):\n    def test_a(self): self.assertEqual(hi(), "hi")\n    def test_b(self): self.assertTrue(hi())\n    def test_c(self): self.assertIn("h", hi())\n',
+  },
 ];
 const input = {
   owner: 'Gowthamkumar09',
@@ -101,10 +128,10 @@ test('creates public repo (auto_init false) and pushes files', async () => {
   const puts = calls.filter(
     (c) => c.method === 'PUT' && c.url.includes('/contents/'),
   );
-  assert.equal(puts.length, 2);
+  assert.equal(puts.length, files.length);
   assert.equal(
     Buffer.from(String(puts[0].body?.content), 'base64').toString(),
-    '# Demo\n',
+    readme,
   );
   assert.ok(calls.some((c) => c.url.endsWith('/topics')));
 });
@@ -150,7 +177,7 @@ test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
     if (method === 'GET' && url.includes('/contents/README.md')) {
       return jsonResponse(200, {
         sha: 'abc',
-        content: Buffer.from('# Demo\n').toString('base64'),
+        content: Buffer.from(readme).toString('base64'),
       });
     }
     if (method === 'GET') return jsonResponse(404, { message: 'Not Found' });
@@ -161,8 +188,8 @@ test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
   const puts = calls.filter(
     (c) => c.method === 'PUT' && c.url.includes('/contents/'),
   );
-  assert.equal(puts.length, 1);
-  assert.ok(puts[0].url.includes('src/app.py'));
+  assert.equal(puts.length, files.length - 1);
+  assert.ok(puts.some((c) => c.url.includes('src/app.py')));
 });
 
 test('API failure falls back to skipped and never leaks the PAT', async () => {
@@ -240,4 +267,24 @@ test('duplicate of an archived repo is skipped, nothing created', async () => {
   assert.match(res.reason, /duplicate-skipped/);
   assert.match(res.reason, /solo-self-supervised-on-policy-rl/);
   assert.equal(calls.filter((c) => c.method !== 'GET').length, 0);
+});
+
+test('quality gate holds a weak app before any API call', async () => {
+  let calls = 0;
+  const fetchFn = (async () => {
+    calls++;
+    return jsonResponse(200, {});
+  }) as typeof fetch;
+  const res = await new AppRepoPublisher(enabled, { fetchFn }).publish({
+    ...input,
+    slug: 'weak-app',
+    files: [
+      { path: 'README.md', content: '# Weak\nMIT License\n' },
+      { path: 'src/app.py', content: 'print("x")\n' },
+    ],
+  });
+  assert.equal(res.status, 'skipped');
+  assert.match(res.reason, /quality-gate-held/);
+  assert.match(res.reason, /LICENSE/);
+  assert.equal(calls, 0);
 });

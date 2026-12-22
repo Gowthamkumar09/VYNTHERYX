@@ -58,6 +58,8 @@ interface GeneratedAppBlueprint {
   keyFeatures: string[];
   apiDocumentation: string;
   readmeMarkdown: string;
+  exampleCommand?: string;
+  exampleOutput?: string;
   files: Array<{
     relativePath: string;
     content: string;
@@ -406,20 +408,12 @@ function build21SectionReadme(params: {
   installCmd: string;
   runCmd: string;
   testCmd: string;
+  cloneUrl: string;
 }): string {
-  const { bp, files, installCmd, runCmd, testCmd } = params;
-  const base = bp.readmeMarkdown || '';
-  const hasAll = [
-    'problem statement',
-    'proposed solution',
-    'security considerations',
-    'known limitations',
-    'future improvements',
-  ].every((h) => base.toLowerCase().includes(h));
-
-  if (hasAll && base.includes('Created by VYNTRIX AI')) {
-    return base;
-  }
+  const { bp, files, installCmd, runCmd, testCmd, cloneUrl } = params;
+  // Always build the template README: a model-written readmeMarkdown
+  // previously bypassed structure and overstated the code (aurorua).
+  // The publish quality gate checks clone/install/example/LICENSE/tree.
 
   const tree = files.map((f) => `- \`${f}\``).join('\n');
   const features = (bp.keyFeatures || []).map((k) => `- ${k}`).join('\n') || '- Automated verified core functionality';
@@ -452,6 +446,7 @@ function build21SectionReadme(params: {
     '',
     `## 8. Installation`,
     '```bash',
+    `git clone ${cloneUrl}`,
     installCmd,
     '```',
     '',
@@ -459,8 +454,12 @@ function build21SectionReadme(params: {
     'No external proprietary runtime dependencies are required by default.',
     '',
     `## 10. Environment Variables`,
-    `- \`PORT\` (optional for HTTP services, default \`3000\`)`,
-    `- \`HOST\` (optional for HTTP services, default \`127.0.0.1\`)`,
+    ...(bp.language === 'nodejs'
+      ? [
+          '- `PORT` (optional for HTTP services, default `3000`)',
+          '- `HOST` (optional for HTTP services, default `127.0.0.1`)',
+        ]
+      : ['None required.']),
     '',
     `## 11. Execution Instructions`,
     '```bash',
@@ -468,7 +467,15 @@ function build21SectionReadme(params: {
     '```',
     '',
     `## 12. Usage Examples`,
-    `Run the executable command above or inspect source entrypoints listed in Directory Structure.`,
+    '```bash',
+    bp.exampleCommand || runCmd,
+    '```',
+    '',
+    'Expected output:',
+    '',
+    '```text',
+    bp.exampleOutput || 'Runs the application entrypoint; see Execution Instructions. Test suite output ends with PASS / OK.',
+    '```',
     '',
     `## 13. API Documentation`,
     bp.apiDocumentation || 'Exposes documented programmatic functions / HTTP routes verified by the automated test suite.',
@@ -494,7 +501,7 @@ function build21SectionReadme(params: {
     'See [CONTRIBUTING.md](./CONTRIBUTING.md) and open Pull Requests verified with automated checks.',
     '',
     `## 20. License`,
-    'MIT License — Created by VYNTRIX AI.',
+    'MIT License — see [LICENSE](./LICENSE). Created by VYNTRIX AI.',
     '',
   ].join('\n');
 }
@@ -514,8 +521,19 @@ export class AutonomousAppFactory {
     const githubRepo = `${settings.githubOwner}/${settings.githubRepo}`;
     const requestedLang = input.language || 'auto';
 
+    // Best language per app: 'auto' must NOT silently force the Node.js
+    // contract (previous bug — auto apps were Node-shaped regardless of
+    // fit, and recent published apps were Python-only by prompt habit).
     const languageSpec =
-      requestedLang === 'python'
+      requestedLang === 'auto'
+        ? `Choose the single best-suited language for this build request and follow ONLY that language's file contract:
+- "python": Python 3.11 stdlib only. Files: requirements.txt (stdlib note), src/__init__.py, src/app.py, tests/__init__.py, tests/test_app.py (unittest, >=3 real assertions).
+- "nodejs": Node >=24 ESM, zero npm deps (node:http/fs/path/url/sqlite/crypto/test). Files: package.json (type module, start/test scripts), server.mjs (createServer + listen only as main, GET /health), public/index.html, test/app.test.mjs (node:test, >=3 real assertions).
+- "java": JDK standard library only, zero jars. Files: src/Main.java, tests/TestRunner.java (>=3 real checks, prints PASS).
+- "c": C11 stdlib, gcc -std=c11 -Wall -Wextra. Files: Makefile (all/test/clean), include/app.h, src/lib.c, src/main.c, tests/test_main.c (assert.h, prints PASS).
+- "cpp": C++17 STL, g++ -std=c++17 -Wall -Wextra. Files: Makefile, include/app.hpp, src/lib.cpp, src/main.cpp, tests/test_main.cpp (cassert, prints PASS).
+Pick by fit: data/CLI/scripting -> python; web UI/API -> nodejs; enterprise/JVM domain -> java; systems/performance -> c/cpp. Declare the chosen language in the "language" field.`
+        : requestedLang === 'python'
         ? `TARGET LANGUAGE: Python 3.11 (strictly standard library, ZERO external pip packages).
 Mandatory files:
 1. "requirements.txt" (comment noting stdlib-only zero external dependencies)
@@ -563,6 +581,9 @@ Mandatory files:
         languageSpec,
         'Include "vyntrix.meta.json" declaring { "createdBy": "VYNTRIX AI", "language": "...", "name": "...", "category": "..." }.',
         'Keep "readmeMarkdown" concise (<400 chars — VYNTRIX automatically expands all 21 documentation sections) and keep every generated code file clean and valid JSON.',
+        'Honesty rule: "keyFeatures", "description" and "apiDocumentation" must name ONLY behaviour implemented in the generated source files. No pipelines, fine-tuning, perception or distributed claims unless that code exists.',
+        'Tests must contain at least 3 real assertions on behaviour (happy path + edge/error), never trivial assert-true.',
+        'Provide "exampleCommand" (one runnable command) and "exampleOutput" (its real expected output).',
       ]
         .filter(Boolean)
         .join('\n'),
@@ -596,6 +617,8 @@ Mandatory files:
           keyFeatures: { type: 'array', items: { type: 'string' } },
           apiDocumentation: { type: 'string' },
           readmeMarkdown: { type: 'string' },
+          exampleCommand: { type: 'string' },
+          exampleOutput: { type: 'string' },
           files: {
             type: 'array',
             items: {
@@ -677,13 +700,24 @@ Mandatory files:
             ? 'javac -d out src/Main.java tests/TestRunner.java && java -ea -cp out TestRunner'
             : 'make test';
 
-    const fileList = bp.files.map((f) => f.relativePath);
+    const fileList = [
+      ...new Set([
+        ...bp.files.map((f) => f.relativePath),
+        'README.md',
+        'ARCHITECTURE.md',
+        'CONTRIBUTING.md',
+        'SECURITY.md',
+        'LICENSE',
+        'vyntrix.meta.json',
+      ]),
+    ].sort();
     const readmeContent = build21SectionReadme({
       bp: { ...bp, language: resolvedLang as GeneratedAppBlueprint['language'] },
       files: fileList,
       installCmd,
       runCmd,
       testCmd,
+      cloneUrl: `https://github.com/${settings.githubOwner}/${uniqueSlug}.git`,
     });
     fs.writeFileSync(path.join(appRoot, 'README.md'), readmeContent, 'utf8');
     fs.writeFileSync(
@@ -694,6 +728,11 @@ Mandatory files:
     fs.writeFileSync(
       path.join(appRoot, 'CONTRIBUTING.md'),
       `# Contributing to ${bp.name}\n\nRun \`${testCmd}\` locally before opening any pull request against \`${githubRepo}\`.\n`,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(appRoot, 'LICENSE'),
+      `MIT License\n\nCopyright (c) ${new Date().getFullYear()} ${settings.githubOwner}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n`,
       'utf8',
     );
     fs.writeFileSync(

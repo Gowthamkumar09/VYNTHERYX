@@ -95,6 +95,12 @@ async function commitGeneratedApp(
     name: app.name,
     description: app.description,
     topics: [app.category, ...app.techStack],
+    language: app.language,
+    buildStatus: app.buildStatus,
+    testStatus: app.testStatus,
+    expectedFiles: files
+      .filter((rel) => rel.startsWith(appPrefix))
+      .map((rel) => rel.slice(appPrefix.length)),
     files: files
       .filter((rel) => rel.startsWith(appPrefix))
       .map((rel) => ({
