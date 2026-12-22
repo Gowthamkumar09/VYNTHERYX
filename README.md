@@ -246,6 +246,7 @@ Every repository below was built, tested and published autonomously by VYNTRIX. 
 | [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | Python SDK for self‑supervised on‑policy reinforcement learning from offline trajectories. | 2026-12-21 |
 | [solo-self-supervised-on-policy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-on-policy-rl) | A lightweight Python toolkit that turns offline LLM interaction logs into self‑supervised prediction tasks, enabling on‑policy reinforcement learning without building simulators. ⚠️ **Archived old version** → [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | 2026-12-21 |
 | [solo-self-supervised-onpolicy-rl](https://github.com/Gowthamkumar09/solo-self-supervised-onpolicy-rl) | A lightweight pure‑Python library that turns offline interaction logs into self‑supervised prediction tasks and trains a simple on‑policy RL agent without any external dependencies. ⚠️ **Duplicate old version** → [solo-sdk](https://github.com/Gowthamkumar09/solo-sdk) | 2026-12-21 |
+| [aurorua-toolkit](https://github.com/Gowthamkumar09/aurorua-toolkit) | Python toolkit providing a modular harness for training vision‑language models as robot‑use agents with reflective fine‑tuning. | 2026-12-22 |
 <!-- VYNTRIX:GENERATED-REPOS:END -->
 
 ## AI Contributors & Credits
