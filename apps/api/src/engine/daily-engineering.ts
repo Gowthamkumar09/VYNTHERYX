@@ -23,9 +23,13 @@ import {
 } from './agent-evals.js';
 import {
   buildSharedMemory,
-  filterDuplicateTasks,
   formatSharedMemoryForPrompt,
 } from './shared-memory.js';
+import {
+  loadIssueSeeds,
+  mergeSeededAndDiscovery,
+  seedTasksFromIssues,
+} from './issue-driven.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -69,6 +73,9 @@ interface ProposedImprovement {
   expectedBehavior: string;
   acceptanceCriteria: string[];
   targetFiles: string[];
+  /** Set when seeded from an existing open GitHub issue. */
+  sourceIssueNumber?: number;
+  sourceIssueUrl?: string | null;
 }
 
 interface ProposedPatch {
@@ -308,15 +315,34 @@ export class DailyEngineeringEngine {
           .filter((i) => i.state === 'open')
           .map((i) => i.title),
       });
-      const openIssuesText = overview.issues
-        .filter((i) => i.state === 'open')
-        .slice(0, 20)
-        .map((i) => `- [${i.repoFullName} #${i.issueNumber}] (${i.category}) ${i.title}`)
+      // ── STEP 2: ISSUE-DRIVEN SEEDING ─────────────────────────────────────
+      // Open GitHub issues are the work queue, security/validation first.
+      // Discovery (step 3) only fills slots the seeded queue leaves free.
+      const seedLoad = await loadIssueSeeds({
+        repoFullName: overview.mainRepo.fullName,
+        token,
+        fallbackIssues: overview.issues,
+      });
+      if (seedLoad.note) pendingWork.push(seedLoad.note);
+      const seededTasks = seedTasksFromIssues(seedLoad.issues, {
+        maxTasks: maxCommits,
+        allowedRepos: new Set(repoMap.keys()),
+      });
+      if (seededTasks.length > 0) {
+        pendingWork.push(
+          `Issue-driven queue (${seedLoad.source}): ${seededTasks
+            .map((t) => `#${t.sourceIssueNumber} ${t.title}`)
+            .join(' · ')}`,
+        );
+      }
+      const remainingSlots = Math.max(0, maxCommits - seededTasks.length);
+      const seededText = seededTasks
+        .map((t) => `- [#${t.sourceIssueNumber}] ${t.title}`)
         .join('\n');
 
-      // ── STEP 2 & 3: AI INTELLIGENCE ANALYSIS & PRIORITISATION ──────────────
-      let proposedTasks: ProposedImprovement[] = [];
-      if (this.gateway.hasConfiguredProvider()) {
+      // ── STEP 3: AI DISCOVERY FOR REMAINING SLOTS ─────────────────────────
+      let proposedTasks: ProposedImprovement[] = [...seededTasks];
+      if (remainingSlots > 0 && this.gateway.hasConfiguredProvider()) {
        try {
         const analysis = await this.gateway.generateJson<{
           improvements: ProposedImprovement[];
@@ -324,15 +350,16 @@ export class DailyEngineeringEngine {
           temperature: 0.25,
           maxTokens: 2048,
           systemInstruction: `You are VYNTRIX Chief Engineering Intelligence analyzing real repository telemetry.
-Propose up to ${maxCommits} genuine, concrete, testable improvements across the inspected repositories (focusing on unit tests, security hardening, edge-case bug fixes, performance optimizations, or missing validation—NEVER trivial formatting or meaningless README whitespace edits).
+Propose up to ${remainingSlots} genuine, concrete, testable improvements across the inspected repositories (focusing on unit tests, security hardening, edge-case bug fixes, performance optimizations, or missing validation—NEVER trivial formatting or meaningless README whitespace edits).
+Open-issue work is already queued separately; do NOT propose anything duplicating the queued issues listed by the user.
 Each targetFiles entry MUST be an existing file or a new test file under test/ inside the chosen repoFullName.`,
           messages: [
             {
               role: 'user',
               content: [
                 `Inspection Telemetry:\n${inspectionSummaries.join('\n')}`,
-                openIssuesText ? `\nExisting Open GitHub Issues:\n${openIssuesText}` : '',
-                `\n${formatSharedMemoryForPrompt(sharedMemory)}`,
+                seededText ? `\nAlready queued from open issues (do not repeat):\n${seededText}` : '',
+                `\n${formatSharedMemoryForPrompt({ ...sharedMemory, openIssueTitles: [] })}`,
                 securityFindings.length > 0
                   ? `\nSecurity Findings:\n${securityFindings.join('\n')}`
                   : '',
@@ -397,16 +424,18 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             required: ['improvements'],
           },
         });
-        const deduped = filterDuplicateTasks(
+        const merged = mergeSeededAndDiscovery(
+          seededTasks,
           analysis.data.improvements ?? [],
+          maxCommits,
           sharedMemory,
         );
-        for (const skipped of deduped.skipped) {
+        for (const skipped of merged.skipped) {
           pendingWork.push(
             `Skipped duplicate proposal "${skipped.task.title}" (${skipped.reason}).`,
           );
         }
-        proposedTasks = deduped.kept.slice(0, maxCommits);
+        proposedTasks = merged.tasks;
        } catch (analysisErr) {
         // Rate limits / invalid model JSON must not abort the whole run:
         // record it, still write + commit the daily report below.
@@ -414,9 +443,9 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           `AI analysis failed: ${analysisErr instanceof Error ? analysisErr.message : String(analysisErr)}`,
         );
        }
-      } else {
+      } else if (remainingSlots > 0) {
         failedOperations.push(
-          'No AI model provider configured; autonomous code improvement synthesis skipped.',
+          'No AI model provider configured; discovery synthesis skipped (issue-driven queue still runs).',
         );
       }
 
@@ -444,7 +473,17 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         let issueNumber: number | null = null;
         let issueUrl: string | null = null;
 
-        if (token) {
+        if (task.sourceIssueNumber) {
+          // Seeded from an existing open issue: work that issue directly,
+          // never create a duplicate. Closed on verified commit below.
+          issueNumber = task.sourceIssueNumber;
+          issueUrl = task.sourceIssueUrl ?? null;
+          this.store.updateDailyCommitItem(item.id, {
+            issueNumber,
+            issueUrl,
+            stage: 'in_progress',
+          });
+        } else if (token) {
           try {
             const issueRes = await this.ecosystem.createOrReuseIssue({
               workspaceId,
