@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, unlink, access } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
@@ -73,24 +73,54 @@ export async function loadManifest(manifestPath, { allowedDir } = {}) {
   const cached = manifestCache.get(resolved);
   if (cached) return cached;
 
-  const data = await readFile(resolved, { encoding: 'utf8' });
-  let parsed;
+  // Helper to read, parse and validate a manifest file
+  const readAndValidate = async (filePath) => {
+    const raw = await readFile(filePath, { encoding: 'utf8' });
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      throw new Error(`Failed to parse JSON manifest at ${filePath}: ${e.message}`);
+    }
+    if (!validateManifest(parsed)) {
+      const errors = (validateManifest.errors || [])
+        .map(err => `${err.instancePath || '/'} ${err.message}`)
+        .join('; ');
+      throw new Error(`Manifest validation failed at ${filePath}: ${errors}`);
+    }
+    return parsed;
+  };
+
   try {
-    parsed = JSON.parse(data);
-  } catch (e) {
-    throw new Error(`Failed to parse JSON manifest at ${resolved}: ${e.message}`);
-  }
+    const parsed = await readAndValidate(resolved);
+    manifestCache.set(resolved, parsed);
+    return parsed;
+  } catch (originalError) {
+    // If parsing fails, assume the file is a corrupted cache.
+    // Attempt to delete the corrupted file and fall back to the original manifest.
+    try {
+      await unlink(resolved);
+    } catch (_) {
+      // Ignore unlink errors – the file may not exist or be non‑removable.
+    }
 
-  // Validate against the strict schema
-  if (!validateManifest(parsed)) {
-    const errors = (validateManifest.errors || [])
-      .map(err => `${err.instancePath || '/'} ${err.message}`)
-      .join('; ');
-    throw new Error(`Manifest validation failed at ${resolved}: ${errors}`);
+    // Derive a fallback manifest path (e.g., replace .cache.json with .json)
+    const fallbackPath = resolved.replace(/\.cache\.json$/i, '.json');
+    if (fallbackPath !== resolved) {
+      try {
+        await access(fallbackPath);
+        const fallbackParsed = await readAndValidate(fallbackPath);
+        // Cache under the fallback (original) path for future calls.
+        manifestCache.set(fallbackPath, fallbackParsed);
+        return fallbackParsed;
+      } catch (fallbackError) {
+        // If fallback also fails, surface the original parsing error for clarity.
+        throw originalError;
+      }
+    }
+    // No fallback available – rethrow the original error.
+    throw originalError;
   }
-
-  manifestCache.set(resolved, parsed);
-  return parsed;
 }
 
 /**
