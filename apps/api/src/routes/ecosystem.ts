@@ -1,10 +1,10 @@
-import { CreateGithubIssueSchema } from '@vyntrix/shared';
+import { CreateGithubIssueSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
-import type { VyntrixRuntime } from '../app.js';
+import type { VyntheryxRuntime } from '../app.js';
 
 export function registerEcosystemRoutes(
   app: FastifyInstance,
-  rt: VyntrixRuntime,
+  rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/ecosystem/overview', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
@@ -78,7 +78,7 @@ export function registerEcosystemRoutes(
       workspaceId: wsId,
       description:
         description ||
-        'VYNTRIX — Autonomous AI Software Engineering Organisation: Global Problem Intelligence, Multi-Language Factory (C/C++/Python/Java/Node.js), 25 Specialist Agents & Self-Improving GitHub Ecosystem.',
+        'VYNTHERYX — Autonomous AI Software Engineering Organisation: Global Problem Intelligence, Multi-Language Factory (C/C++/Python/Java/Node.js), 25 Specialist Agents & Self-Improving GitHub Ecosystem.',
       topics: topics || [
         'autonomous-ai',
         'ai-agents',
@@ -100,14 +100,14 @@ export function registerEcosystemRoutes(
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
     if (!wsId) throw new Error('Workspace not found');
     const result = await rt.ecosystem.consolidateAndArchiveLegacyBotRepos(wsId, [
-      { repoName: 'VYNTRIX-Research-Agent', agentSlug: 'research-agent', role: 'Research Agent' },
-      { repoName: 'VYNTRIX-Software-Architect', agentSlug: 'software-architect', role: 'Software Architect Agent' },
-      { repoName: 'VYNTRIX-Frontend-Agent', agentSlug: 'frontend-agent', role: 'Frontend Developer Agent' },
-      { repoName: 'VYNTRIX-Backend-Agent', agentSlug: 'backend-agent', role: 'Backend Developer Agent' },
-      { repoName: 'VYNTRIX-Database-Agent', agentSlug: 'database-engineer', role: 'Database Engineer Agent' },
-      { repoName: 'VYNTRIX-Testing-Agent', agentSlug: 'testing-agent', role: 'Testing Engineer Agent' },
-      { repoName: 'VYNTRIX-Debugging-Agent', agentSlug: 'debugging-agent', role: 'Debugging Engineer Agent' },
-      { repoName: 'VYNTRIX-Documentation-Agent', agentSlug: 'documentation-agent', role: 'Documentation Agent' },
+      { repoName: 'VYNTHERYX-Research-Agent', agentSlug: 'research-agent', role: 'Research Agent' },
+      { repoName: 'VYNTHERYX-Software-Architect', agentSlug: 'software-architect', role: 'Software Architect Agent' },
+      { repoName: 'VYNTHERYX-Frontend-Agent', agentSlug: 'frontend-agent', role: 'Frontend Developer Agent' },
+      { repoName: 'VYNTHERYX-Backend-Agent', agentSlug: 'backend-agent', role: 'Backend Developer Agent' },
+      { repoName: 'VYNTHERYX-Database-Agent', agentSlug: 'database-engineer', role: 'Database Engineer Agent' },
+      { repoName: 'VYNTHERYX-Testing-Agent', agentSlug: 'testing-agent', role: 'Testing Engineer Agent' },
+      { repoName: 'VYNTHERYX-Debugging-Agent', agentSlug: 'debugging-agent', role: 'Debugging Engineer Agent' },
+      { repoName: 'VYNTHERYX-Documentation-Agent', agentSlug: 'documentation-agent', role: 'Documentation Agent' },
     ]);
     return { result };
   });

@@ -19,7 +19,7 @@ export function ProviderSetupBanner({
           </h4>
           <p className="text-xs text-amber-200/80 mt-0.5 leading-relaxed">
             {message ||
-              'VYNTRIX never fakes AI outputs. Connect a live provider (Google Gemini, OpenAI-compatible, Anthropic, or local Ollama) in the Provider Vault to execute real reasoning and multi-agent runs.'}
+              'VYNTHERYX never fakes AI outputs. Connect a live provider (Google Gemini, OpenAI-compatible, Anthropic, or local Ollama) in the Provider Vault to execute real reasoning and multi-agent runs.'}
           </p>
         </div>
       </div>

@@ -67,7 +67,7 @@ export function limitedFetch(url, options) {
 }
 
 export async function runAgent(input = {}) {
-  const spec = input.spec || { name: 'vyntrix-service', routes: [{ method: 'GET', path: '/health' }] };
+  const spec = input.spec || { name: 'vyntheryx-service', routes: [{ method: 'GET', path: '/health' }] };
   const validation = validateServiceSpec(spec);
   return { status: validation.valid ? 'completed' : 'failed', validation, endpointsCount: (spec.routes || []).length };
 }

@@ -1,10 +1,10 @@
-import { CreateApplicationSchema } from '@vyntrix/shared';
+import { CreateApplicationSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
-import type { VyntrixRuntime } from '../app.js';
+import type { VyntheryxRuntime } from '../app.js';
 
 export function registerApplicationRoutes(
   app: FastifyInstance,
-  rt: VyntrixRuntime,
+  rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/applications', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };

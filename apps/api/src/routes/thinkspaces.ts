@@ -5,13 +5,13 @@ import {
   RunThinkSpaceLabSchema,
   ThinkSpaceAiActionSchema,
   UpdateThinkSpaceNodeSchema,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
-import type { VyntrixRuntime } from '../app.js';
+import type { VyntheryxRuntime } from '../app.js';
 
 export function registerThinkSpaceRoutes(
   app: FastifyInstance,
-  rt: VyntrixRuntime,
+  rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/thinkspaces', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };

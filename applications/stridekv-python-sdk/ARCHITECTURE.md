@@ -12,6 +12,6 @@
   - `src/app.py`
   - `tests/__init__.py`
   - `tests/test_app.py`
-  - `vyntrix.meta.json`
+  - `vyntheryx.meta.json`
 
 Provide a lightweight Python SDK that tracks query similarity and reuses cached KV entries when appropriate.

@@ -6,9 +6,9 @@ import type {
   ThinkSpaceNodeDTO,
   ThinkSpaceNodeType,
   ThinkSpaceRoleContribution,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 
 interface GeneratedGraphExpansion {
   rationale: string;
@@ -44,7 +44,7 @@ interface GeneratedLabOutput {
 
 export class ThinkSpaceAI {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
   ) {}
 
@@ -114,7 +114,7 @@ export class ThinkSpaceAI {
         model: params.model,
         temperature: 0.25,
         systemInstruction:
-          'You are VYNTRIX ThinkSpace Synthesizer. Merge the selected reasoning nodes and their edge relationships into a single authoritative Synthesis node.',
+          'You are VYNTHERYX ThinkSpace Synthesizer. Merge the selected reasoning nodes and their edge relationships into a single authoritative Synthesis node.',
         messages: [{ role: 'user', content: contextSummary }],
         jsonSchema: {
           type: 'object',
@@ -168,10 +168,10 @@ export class ThinkSpaceAI {
 
     const modeInstruction =
       params.action === 'critique'
-        ? 'You are VYNTRIX Dialectical Critic. Examine the selected ThinkSpace nodes for blind spots, counter-evidence, risks, and unanswered questions. Generate 2 to 3 concrete nodes of type "question" or "evidence" using relationFromSource "contradicts" or "refines".'
+        ? 'You are VYNTHERYX Dialectical Critic. Examine the selected ThinkSpace nodes for blind spots, counter-evidence, risks, and unanswered questions. Generate 2 to 3 concrete nodes of type "question" or "evidence" using relationFromSource "contradicts" or "refines".'
         : params.action === 'alternatives'
-          ? 'You are VYNTRIX Alternatives Explorer. Propose 3 genuinely distinct, competing architectural or product alternatives to the selected node(s) with trade-offs.'
-          : 'You are VYNTRIX ThinkSpace Expander. Generate 2 to 4 distinct, high-value follow-up reasoning nodes ("hypothesis", "evidence", "question", or "note") branching from the selected nodes.';
+          ? 'You are VYNTHERYX Alternatives Explorer. Propose 3 genuinely distinct, competing architectural or product alternatives to the selected node(s) with trade-offs.'
+          : 'You are VYNTHERYX ThinkSpace Expander. Generate 2 to 4 distinct, high-value follow-up reasoning nodes ("hypothesis", "evidence", "question", or "note") branching from the selected nodes.';
 
     const res = await this.gateway.generateJson<GeneratedGraphExpansion>({
       providerId: params.providerId,
@@ -284,7 +284,7 @@ export class ThinkSpaceAI {
       providerId: params.providerId,
       model: params.model,
       temperature: 0.4,
-      systemInstruction: `You are VYNTRIX ThinkSpace Innovation Lab orchestrating 8 distinct specialist brainstorming roles:
+      systemInstruction: `You are VYNTHERYX ThinkSpace Innovation Lab orchestrating 8 distinct specialist brainstorming roles:
 1. "The Innovator" (unconventional ideas & differentiation)
 2. "The Architect" (technical structure & stack)
 3. "The Critic" (challenges assumptions & finds weaknesses)

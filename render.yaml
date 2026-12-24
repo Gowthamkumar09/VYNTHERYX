@@ -1,10 +1,12 @@
-# Render Blueprint for VYNTRIX (free web service = public demo).
+# Render Blueprint for VYNTHERYX (free web service = public demo).
 # Free services sleep after inactivity, so the in-process scheduler
 # pauses while asleep; GitHub Actions stays the always-on engine.
 # For true 24/7 use the Oracle Cloud Always Free VM path in
 # docs/DEPLOY_24_7.md.
 services:
   - type: web
+    # Service name kept as-is: renaming it here would create a second
+    # Render service. Rename in the Render dashboard instead.
     name: vyntrix-core
     runtime: docker
     plan: free
@@ -16,24 +18,24 @@ services:
         value: "0.0.0.0"
       - key: NODE_ENV
         value: production
-      - key: VYNTRIX_TRUST_PROXY
+      - key: VYNTHERYX_TRUST_PROXY
         value: "1"
       # Keep 0 on the free (sleeping) plan so Actions remains the only
       # engine; set to 1 only on an always-on instance.
-      - key: VYNTRIX_SCHEDULER
+      - key: VYNTHERYX_SCHEDULER
         value: "0"
       # You invent this long random value (see docs/DEPLOY_24_7.md).
       # Without it the production API fails closed with 401.
-      - key: VYNTRIX_API_TOKEN
+      - key: VYNTHERYX_API_TOKEN
         sync: false
       # Preferred free provider key from console.groq.com/keys.
       - key: GROQ_API_KEY
         sync: false
       # Optional: only if this server itself should commit/push to
-      # GitHub. Fine-grained PAT scoped to VYNTRIX only.
+      # GitHub. Fine-grained PAT scoped to VYNTHERYX only.
       - key: GITHUB_TOKEN
         sync: false
       # NOTE: free plan has no persistent disk, so SQLite at
-      # /app/data/vyntrix.db resets on redeploy/restart. Add a Render
+      # /app/data/vyntheryx.db resets on redeploy/restart. Add a Render
       # persistent disk mounted at /app/data on a paid plan, or use
       # the Oracle VM volume, for durable state.

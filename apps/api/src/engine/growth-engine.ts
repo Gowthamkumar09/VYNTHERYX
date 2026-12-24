@@ -6,10 +6,10 @@ import type {
   GrowthCampaignItemDTO,
   GrowthChannel,
   GrowthProfileDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import { assertGithubFullName } from '../security/validation.js';
 
 interface SeoAndCommunityOutput {
@@ -57,8 +57,8 @@ export function computeReadmeSeoScore(readme: string): {
   else missing.push('Include practical usage examples or API endpoints.');
   if (/test|verify/i.test(readme)) score += 10;
   else missing.push('Document how to run automated tests.');
-  if (/Created by VYNTRIX AI/i.test(readme)) score += 15;
-  else missing.push('Include "Created by VYNTRIX AI" attribution.');
+  if (/Created by VYNTHERYX AI/i.test(readme)) score += 15;
+  else missing.push('Include "Created by VYNTHERYX AI" attribution.');
   return { score: Math.min(100, score), checks: missing };
 }
 
@@ -105,13 +105,13 @@ export function renderSvgBanner(params: {
     <text x="${163 + i * 165}" y="${height - 133}" text-anchor="middle" fill="#E2E8F0" font-family="monospace" font-size="13">${tag}</text>`,
     )
     .join('')}
-  <text x="${width - 88}" y="${height - 82}" text-anchor="end" fill="#22D3EE" font-family="monospace" font-size="14" font-weight="700">CREATED BY VYNTRIX AI</text>
+  <text x="${width - 88}" y="${height - 82}" text-anchor="end" fill="#22D3EE" font-family="monospace" font-size="14" font-weight="700">CREATED BY VYNTHERYX AI</text>
 </svg>`;
 }
 
 export class GrowthEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly config: AppConfig,
   ) {}
@@ -124,7 +124,7 @@ export class GrowthEngine {
     const res = await this.gateway.generateJson<SeoAndCommunityOutput>({
       temperature: 0.35,
       systemInstruction:
-        'You are the VYNTRIX Developer Growth Strategist. Analyze this actual software project and output an SEO-optimized GitHub description, relevant GitHub topics, README improvement tips, and genuine developer communities (respecting community rules; never suggest spam or fake engagement).',
+        'You are the VYNTHERYX Developer Growth Strategist. Analyze this actual software project and output an SEO-optimized GitHub description, relevant GitHub topics, README improvement tips, and genuine developer communities (respecting community rules; never suggest spam or fake engagement).',
       messages: [
         {
           role: 'user',
@@ -194,7 +194,7 @@ export class GrowthEngine {
 
     const res = await this.gateway.generateJson<LaunchCampaignOutput>({
       temperature: 0.45,
-      systemInstruction: `You are the VYNTRIX Technical Developer Marketing Lead. Generate honest, technically grounded launch campaign drafts for all 7 channels ("linkedin", "twitter_x", "reddit", "devto", "hashnode", "product_hunt", "github_discussions").
+      systemInstruction: `You are the VYNTHERYX Technical Developer Marketing Lead. Generate honest, technically grounded launch campaign drafts for all 7 channels ("linkedin", "twitter_x", "reddit", "devto", "hashnode", "product_hunt", "github_discussions").
 Every draft must explain: what the project does, what problem it solves, why it is distinct, its real technology stack, how developers can try it, and how to contribute. NEVER fabricate metrics, users, or testimonials.`,
       messages: [
         {
@@ -378,7 +378,7 @@ Every draft must explain: what the project does, what problem it solves, why it 
     const headers = {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
-      'User-Agent': 'VYNTRIX-Growth/1.0',
+      'User-Agent': 'VYNTHERYX-Growth/1.0',
     };
 
     try {
@@ -512,7 +512,7 @@ Every draft must explain: what the project does, what problem it solves, why it 
     const headers = {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
-      'User-Agent': 'VYNTRIX-OrgGrowth/1.0',
+      'User-Agent': 'VYNTHERYX-OrgGrowth/1.0',
     };
 
     try {
@@ -598,9 +598,9 @@ Every draft must explain: what the project does, what problem it solves, why it 
         .join('\n');
 
       const latestAnnouncementMarkdown = [
-        `### VYNTRIX Engineering & Open-Source Update (${fullRepo})`,
+        `### VYNTHERYX Engineering & Open-Source Update (${fullRepo})`,
         '',
-        'VYNTRIX operates as an open-source autonomous software engineering monorepo integrating 25 modular agents, Global Problem Intelligence, and verified multi-language generation.',
+        'VYNTHERYX operates as an open-source autonomous software engineering monorepo integrating 25 modular agents, Global Problem Intelligence, and verified multi-language generation.',
         '',
         commitBullets ? `**Latest Verified Commits:**\n${commitBullets}` : '',
         '',

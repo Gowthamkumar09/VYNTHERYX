@@ -1,6 +1,6 @@
 # Idea Intelligence Agent
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/idea-intelligence-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/idea-intelligence-agent`).
 
 Discovers high-utility software opportunities, runs semantic/Jaccard duplicate checks, and scores problem uniqueness.
 

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import {
   assertBranchName,
   assertGithubFullName,
@@ -48,7 +48,7 @@ export interface GithubControlStatus {
 
 export class GitHubControlEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly config: AppConfig,
   ) {}
 
@@ -70,7 +70,7 @@ export class GitHubControlEngine {
         bugTemplate,
         `---
 name: Bug Report
-about: Report a verified defect in a VYNTRIX application
+about: Report a verified defect in a VYNTHERYX application
 title: "[BUG] "
 labels: bug
 ---
@@ -92,7 +92,7 @@ Describe expected behavior.
     if (!fs.existsSync(contribPath)) {
       fs.writeFileSync(
         contribPath,
-        `# Contributing to VYNTRIX
+        `# Contributing to VYNTHERYX
 
 All autonomously generated products live under \`applications/<slug>/\`.
 
@@ -186,7 +186,7 @@ All autonomously generated products live under \`applications/<slug>/\`.
             headers: {
               Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
-              'User-Agent': 'VYNTRIX-Control/1.0',
+              'User-Agent': 'VYNTHERYX-Control/1.0',
             },
           },
         );
@@ -278,13 +278,13 @@ All autonomously generated products live under \`applications/<slug>/\`.
         () => '',
       );
       if (!userName) {
-        await this.runGit(['config', 'user.name', 'VYNTRIX AI']);
-        await this.runGit(['config', 'user.email', 'vyntrix@local.ai']);
+        await this.runGit(['config', 'user.name', 'VYNTHERYX AI']);
+        await this.runGit(['config', 'user.email', 'vyntheryx@local.ai']);
       }
       await this.runGit([
         'commit',
         '-m',
-        `feat(apps): publish ${app.slug} (Created by VYNTRIX AI)`,
+        `feat(apps): publish ${app.slug} (Created by VYNTHERYX AI)`,
       ]);
       commitSha = (await this.runGit(['rev-parse', '--short', 'HEAD'])).trim();
       committed = true;

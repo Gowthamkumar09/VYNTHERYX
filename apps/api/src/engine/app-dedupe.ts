@@ -3,14 +3,14 @@ import path from 'node:path';
 import { parseGeneratedRepos } from './generated-repos-readme.js';
 
 /**
- * Duplicate-app guard (added 2026-12-22 after VYNTRIX created three
+ * Duplicate-app guard (added 2026-12-22 after VYNTHERYX created three
  * SOLO variants: solo-sdk, solo-self-supervised-on-policy-rl and
  * solo-self-supervised-onpolicy-rl).
  *
  * Before a new app folder or app-repo is created, the candidate slug /
  * title is compared against everything that already exists:
  *   1. applications/ folders in this monorepo,
- *   2. the README "Repositories Created by VYNTRIX" table,
+ *   2. the README "Repositories Created by VYNTHERYX" table,
  *   3. the owner's GitHub repositories, archived ones included
  *      (checked in app-repo-publisher.ts before repo creation).
  *

@@ -1,5 +1,5 @@
 name: Defect / Engineering Issue
-description: Report a verified bug, test regression, security issue, or infrastructure failure in VYNTRIX.
+description: Report a verified bug, test regression, security issue, or infrastructure failure in VYNTHERYX.
 labels: ["bug"]
 body:
   - type: textarea

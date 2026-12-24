@@ -1,6 +1,6 @@
 # Quality and Monitoring Agent
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/quality-monitoring-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/quality-monitoring-agent`).
 
 Consolidates secret-leak quality gates, SLA telemetry checks, and monolithic file threshold checks.
 

@@ -4,7 +4,7 @@ import type {
   GeneratedApplicationDTO,
   ProviderDTO,
   SupportedLanguage,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   AppWindow,
   Bug,
@@ -275,7 +275,7 @@ export function AppFactoryLibraryPage({
               ? 'Autonomous Application Factory'
               : mode === 'deployment'
                 ? 'Deployment Center & Isolated Runtimes'
-                : 'VYNTRIX Application Library'}
+                : 'VYNTHERYX Application Library'}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             {mode === 'create'
@@ -397,7 +397,7 @@ export function AppFactoryLibraryPage({
 
           <div>
             <label className="text-xs text-slate-400 block mb-1">
-              What should VYNTRIX design, build, test, and run?
+              What should VYNTHERYX design, build, test, and run?
             </label>
             <textarea
               required

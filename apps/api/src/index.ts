@@ -38,7 +38,7 @@ async function main() {
 
   await app.listen({ host, port });
   console.log(
-    `VYNTRIX listening at http://${host}:${port} ` +
+    `VYNTHERYX listening at http://${host}:${port} ` +
       `(env=${runtime.config.nodeEnv}, ` +
       `scheduler=${runtime.config.scheduler.enabled ? 'on' : 'off'}, ` +
       `health=/api/v1/health)`,
@@ -46,6 +46,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('Failed to start VYNTRIX:', err);
+  console.error('Failed to start VYNTHERYX:', err);
   process.exit(1);
 });

@@ -1,6 +1,6 @@
 # Security Engineer
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/security-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/security-agent`).
 
 Performs credential leak detection, unsafe eval/exec scanning, SSRF checks, and repository security posture auditing.
 

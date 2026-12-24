@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
-import type { ProviderType } from '@vyntrix/shared';
+import type { ProviderType } from '@vyntheryx/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import { EmbeddingService } from './ai/embeddings.js';
@@ -16,7 +16,7 @@ import {
 } from './ai/types.js';
 import { type AppConfig, loadConfig } from './config.js';
 import { openDatabase } from './db/connection.js';
-import { VyntrixStore } from './db/repositories.js';
+import { VyntheryxStore } from './db/repositories.js';
 import { AgentRegistryService } from './engine/agent-registry.js';
 import { AutonomousAppFactory } from './engine/app-factory.js';
 import { AppRunner } from './engine/app-runner.js';
@@ -55,9 +55,9 @@ import { ToolRegistry } from './tools/registry.js';
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
 
-export interface VyntrixRuntime {
+export interface VyntheryxRuntime {
   config: AppConfig;
-  store: VyntrixStore;
+  store: VyntheryxStore;
   vault: SecretVault;
   gateway: ModelGateway;
   embeddings: EmbeddingService;
@@ -87,11 +87,11 @@ export interface BuildAppOptions {
   disableScheduler?: boolean;
 }
 
-export function createRuntime(options: BuildAppOptions = {}): VyntrixRuntime {
+export function createRuntime(options: BuildAppOptions = {}): VyntheryxRuntime {
   const config = loadConfig(options.configOverrides);
   const db = openDatabase(config.dbPath);
   const vault = new SecretVault(options.masterKeyBuffer ?? config.keyPath);
-  const store = new VyntrixStore(db, vault);
+  const store = new VyntheryxStore(db, vault);
   store.bootstrapDefaults();
 
   const gateway = new ModelGateway(store, config, options.customAdapters);
@@ -135,7 +135,7 @@ export function createRuntime(options: BuildAppOptions = {}): VyntrixRuntime {
   );
   scheduler.attachDailyEngineering(dailyEngineering);
   scheduler.attachGlobalIntelligence(globalIntel);
-  // Opt-in only (VYNTRIX_SCHEDULER=1): default off in tests/local dev so
+  // Opt-in only (VYNTHERYX_SCHEDULER=1): default off in tests/local dev so
   // GitHub Actions and a 24/7 host never double-run jobs.
   if (!options.disableScheduler && config.scheduler.enabled) {
     scheduler.start();
@@ -174,7 +174,7 @@ export function createRuntime(options: BuildAppOptions = {}): VyntrixRuntime {
 
 export async function buildApp(
   options: BuildAppOptions = {},
-): Promise<{ app: FastifyInstance; runtime: VyntrixRuntime }> {
+): Promise<{ app: FastifyInstance; runtime: VyntheryxRuntime }> {
   const runtime = createRuntime(options);
   const app = Fastify({
     logger: false,
@@ -182,16 +182,16 @@ export async function buildApp(
   });
   if (runtime.config.isProduction && !runtime.config.apiToken) {
     console.error(
-      '[security] NODE_ENV=production but VYNTRIX_API_TOKEN is not set: ' +
+      '[security] NODE_ENV=production but VYNTHERYX_API_TOKEN is not set: ' +
         'the API fails closed (401 for every /api/v1/* route except ' +
-        'GET /api/v1/health) until you set VYNTRIX_API_TOKEN in the ' +
+        'GET /api/v1/health) until you set VYNTHERYX_API_TOKEN in the ' +
         'host environment. Invent a long random value; never commit it.',
     );
   }
 
   const corsOrigins = new Set(runtime.config.corsOrigins);
   await app.register(cors, {
-    // Allowlist only (VYNTRIX_CORS_ORIGINS); same-origin / non-browser
+    // Allowlist only (VYNTHERYX_CORS_ORIGINS); same-origin / non-browser
     // requests send no Origin header and are allowed through to auth.
     origin: (origin, cb) => {
       if (!origin || corsOrigins.has(origin)) {
@@ -204,7 +204,7 @@ export async function buildApp(
   });
 
   // API authentication (issue #3): every /api/v1/* route except the
-  // health probe requires `Authorization: Bearer <VYNTRIX_API_TOKEN>`
+  // health probe requires `Authorization: Bearer <VYNTHERYX_API_TOKEN>`
   // when a token is configured. With no token configured the API is
   // loopback-only, so a public deployment fails closed instead of
   // silently exposing GitHub commit/push routes unauthenticated.
@@ -240,7 +240,7 @@ export async function buildApp(
       return reply.code(401).send({
         code: 'UNAUTHORIZED',
         error:
-          'VYNTRIX_API_TOKEN is not configured; production API access is disabled until it is set',
+          'VYNTHERYX_API_TOKEN is not configured; production API access is disabled until it is set',
       });
     }
 
@@ -253,7 +253,7 @@ export async function buildApp(
       return reply.code(401).send({
         code: 'UNAUTHORIZED',
         error:
-          'VYNTRIX_API_TOKEN is not configured; API access is restricted to loopback',
+          'VYNTHERYX_API_TOKEN is not configured; API access is restricted to loopback',
       });
     }
   });

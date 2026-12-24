@@ -1,6 +1,6 @@
 # Product Strategist
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/product-strategist`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/product-strategist`).
 
 Evaluates market reach, solution type fitness (agent vs CLI vs web app vs OSS patch), and weighted opportunity priority.
 

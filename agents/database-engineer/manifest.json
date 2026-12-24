@@ -4,7 +4,7 @@
   "role": "Database Engineer Agent",
   "version": "1.0.0",
   "description": "Inspects SQLite/SQL databases and migrations for WAL mode, foreign key integrity, and indexed lookup hygiene.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Database-Agent",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Database-Agent",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -23,5 +23,5 @@
     "json_transform"
   ],
   "temperature": 0.15,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

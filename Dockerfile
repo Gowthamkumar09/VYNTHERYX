@@ -1,4 +1,4 @@
-# VYNTRIX 24/7 production image: API + built web UI in one process.
+# VYNTHERYX 24/7 production image: API + built web UI in one process.
 # The host injects $PORT (Render) or defaults to 4310 (Docker/Oracle VM).
 # See docs/DEPLOY_24_7.md.
 
@@ -25,11 +25,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=4310
-ENV VYNTRIX_DB_PATH=/app/data/vyntrix.db
-ENV VYNTRIX_KEY_PATH=/app/data/.vyntrix.key
-# Opt-in in-process scheduler; set VYNTRIX_SCHEDULER=0 if GitHub Actions
+ENV VYNTHERYX_DB_PATH=/app/data/vyntheryx.db
+ENV VYNTHERYX_KEY_PATH=/app/data/.vyntheryx.key
+# Opt-in in-process scheduler; set VYNTHERYX_SCHEDULER=0 if GitHub Actions
 # should remain the only engine (avoid double runs / token burn).
-ENV VYNTRIX_SCHEDULER=1
+ENV VYNTHERYX_SCHEDULER=1
 
 COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules

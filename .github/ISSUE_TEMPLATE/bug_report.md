@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a verified defect in a VYNTRIX application
+about: Report a verified defect in a VYNTHERYX application
 title: "[BUG] "
 labels: bug
 ---

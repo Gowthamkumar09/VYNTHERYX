@@ -4,6 +4,6 @@ data
 .git
 .env
 *.db*
-.vyntrix.key
+.vyntheryx.key
 *.log
 bots-staging

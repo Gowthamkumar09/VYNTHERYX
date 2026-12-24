@@ -14,14 +14,14 @@ const entry = {
 
 describe('generated repos README table', () => {
   it('appends the section when markers are missing', () => {
-    const out = upsertGeneratedRepoRow('# VYNTRIX\n', entry);
-    assert.match(out, /## Repositories Created by VYNTRIX/);
+    const out = upsertGeneratedRepoRow('# VYNTHERYX\n', entry);
+    assert.match(out, /## Repositories Created by VYNTHERYX/);
     assert.equal(parseGeneratedRepos(out).length, 1);
     assert.equal(parseGeneratedRepos(out)[0].description, 'DARC controller | edge video');
   });
 
   it('updates in place without duplicating and keeps created date', () => {
-    const once = upsertGeneratedRepoRow('# VYNTRIX\n', entry);
+    const once = upsertGeneratedRepoRow('# VYNTHERYX\n', entry);
     const twice = upsertGeneratedRepoRow(once, {
       ...entry,
       description: 'Updated description',
@@ -53,7 +53,7 @@ describe('generated repos README table', () => {
       description: 'SOLO toolkit',
       createdDate: '2026-12-21',
     };
-    const once = upsertGeneratedRepoRow('# VYNTRIX\n', archived);
+    const once = upsertGeneratedRepoRow('# VYNTHERYX\n', archived);
     assert.match(
       once,
       /⚠️ \*\*Archived old version\*\* → \[solo-sdk\]\(https:\/\/github\.com\/Gowthamkumar09\/solo-sdk\)/,

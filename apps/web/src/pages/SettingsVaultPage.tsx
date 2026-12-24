@@ -2,7 +2,7 @@ import type {
   ProviderDTO,
   ProviderType,
   WorkspaceSettingsDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   CheckCircle2,
   KeyRound,
@@ -64,7 +64,7 @@ export function SettingsVaultPage({
   const [dailyHourIst, setDailyHourIst] = useState(6);
   const [dailyMinuteIst, setDailyMinuteIst] = useState(0);
   const [githubOwner, setGithubOwner] = useState('Gowthamkumar09');
-  const [githubRepo, setGithubRepo] = useState('vyntrix');
+  const [githubRepo, setGithubRepo] = useState('vyntheryx');
   const [githubToken, setGithubToken] = useState('');
   const [deployWebhookUrl, setDeployWebhookUrl] = useState('');
   const [tokenBudgetLimit, setTokenBudgetLimit] = useState(2500000);
@@ -477,7 +477,7 @@ export function SettingsVaultPage({
               <input
                 value={githubRepo}
                 onChange={(e) => setGithubRepo(e.target.value)}
-                placeholder="vyntrix"
+                placeholder="vyntheryx"
                 className="rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 font-mono text-white"
               />
             </div>

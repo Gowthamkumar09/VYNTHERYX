@@ -59,8 +59,8 @@ describe('24/7 config', () => {
         NODE_ENV: 'production',
         PORT: '10000',
         HOST: undefined,
-        VYNTRIX_SCHEDULER: undefined,
-        VYNTRIX_DISCOVERY_INTERVAL_HOURS: undefined,
+        VYNTHERYX_SCHEDULER: undefined,
+        VYNTHERYX_DISCOVERY_INTERVAL_HOURS: undefined,
       },
       () => {
         const config = loadConfig();
@@ -75,10 +75,10 @@ describe('24/7 config', () => {
     withEnv(
       {
         NODE_ENV: 'production',
-        VYNTRIX_SCHEDULER: '1',
-        VYNTRIX_DISCOVERY_INTERVAL_HOURS: '12',
-        VYNTRIX_DAILY_HOUR_IST: '5',
-        VYNTRIX_JOB_GAP_SECONDS: '30',
+        VYNTHERYX_SCHEDULER: '1',
+        VYNTHERYX_DISCOVERY_INTERVAL_HOURS: '12',
+        VYNTHERYX_DAILY_HOUR_IST: '5',
+        VYNTHERYX_JOB_GAP_SECONDS: '30',
       },
       () => {
         const config = loadConfig();
@@ -123,7 +123,7 @@ describe('production auth fails closed', () => {
 
     const loopback = await app.inject({ method: 'GET', url: '/api/v1/workspaces' });
     assert.equal(loopback.statusCode, 401);
-    assert.match(loopback.json().error, /VYNTRIX_API_TOKEN/);
+    assert.match(loopback.json().error, /VYNTHERYX_API_TOKEN/);
     await app.close();
   });
 

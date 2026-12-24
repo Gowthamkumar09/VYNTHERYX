@@ -1,6 +1,6 @@
 ## Summary
 - Linked Issue: Closes #
-- Assigned VYNTRIX Agent(s):
+- Assigned VYNTHERYX Agent(s):
 
 ## Verification Evidence
 - [ ] `npm run typecheck` passes cleanly

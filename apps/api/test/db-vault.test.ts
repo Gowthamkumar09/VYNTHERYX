@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { describe, it } from 'node:test';
 import { openDatabase } from '../src/db/connection.js';
-import { VyntrixStore } from '../src/db/repositories.js';
+import { VyntheryxStore } from '../src/db/repositories.js';
 import { SecretVault } from '../src/security/vault.js';
 
 describe('SecretVault & SQLite Persistence', () => {
@@ -25,10 +25,10 @@ describe('SecretVault & SQLite Persistence', () => {
   it('bootstraps defaults and stores provider API keys encrypted at rest', () => {
     const db = openDatabase(':memory:');
     const vault = new SecretVault(crypto.randomBytes(32));
-    const store = new VyntrixStore(db, vault);
+    const store = new VyntheryxStore(db, vault);
     const ws = store.bootstrapDefaults();
 
-    assert.equal(ws.name, 'VYNTRIX Core');
+    assert.equal(ws.name, 'VYNTHERYX Core');
     const agents = store.listAgents(ws.id);
     assert.equal(agents.length, 25);
 
@@ -57,7 +57,7 @@ describe('SecretVault & SQLite Persistence', () => {
   it('cascades ThinkSpace node deletion to connected edges', () => {
     const db = openDatabase(':memory:');
     const vault = new SecretVault(crypto.randomBytes(32));
-    const store = new VyntrixStore(db, vault);
+    const store = new VyntheryxStore(db, vault);
     const ws = store.bootstrapDefaults();
     const ts = store.listThinkSpaces(ws.id)[0];
     const before = store.getThinkSpaceGraph(ts.id)!;

@@ -15,7 +15,7 @@ import {
 test('daily report is committed in Actions / when opted in, not locally by default', () => {
   assert.equal(shouldCommitDailyReport({ GITHUB_ACTIONS: 'true' }), true);
   assert.equal(
-    shouldCommitDailyReport({ VYNTRIX_COMMIT_DAILY_REPORT: '1' }),
+    shouldCommitDailyReport({ VYNTHERYX_COMMIT_DAILY_REPORT: '1' }),
     true,
   );
   assert.equal(shouldCommitDailyReport({}), false);
@@ -67,7 +67,7 @@ test('python verification resolves python3 on Linux runners', async () => {
   const cmd = await resolvePythonCommand();
   assert.ok(cmd.length > 0);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntrix-py-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-py-'));
   try {
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'tests'), { recursive: true });

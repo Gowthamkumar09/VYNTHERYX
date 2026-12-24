@@ -1,9 +1,9 @@
 {
-  "name": "@vyntrix/documentation-agent",
+  "name": "@vyntheryx/documentation-agent",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Validates README completeness against VYNTRIX 21-section engineering documentation standards and checks relative file links.",
+  "description": "Validates README completeness against VYNTHERYX 21-section engineering documentation standards and checks relative file links.",
   "scripts": {
     "start": "node src/cli.mjs",
     "test": "node --test test/agent.test.mjs"

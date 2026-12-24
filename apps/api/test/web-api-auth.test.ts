@@ -53,7 +53,7 @@ describe('web api auth handling (deployed UI bootstrap)', () => {
     const store = installStorage();
     setApiToken('  operator-token  ');
     assert.equal(getApiToken(), 'operator-token');
-    assert.equal(store.get('vyntrix_api_token'), 'operator-token');
+    assert.equal(store.get('vyntheryx_api_token'), 'operator-token');
 
     let seenAuth = '';
     globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
@@ -76,7 +76,7 @@ describe('web api auth handling (deployed UI bootstrap)', () => {
       seenAuth = (init?.headers as Record<string, string>)?.Authorization;
       return jsonResponse(200, {
         status: 'ok',
-        service: 'vyntrix-api',
+        service: 'vyntheryx-api',
         version: '1.0.0',
         timestamp: new Date().toISOString(),
         environment: 'production',

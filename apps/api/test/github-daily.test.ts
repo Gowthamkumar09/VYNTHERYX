@@ -7,17 +7,17 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 import { buildApp } from '../src/app.js';
-import { VYNTRIX_BOT_BLUEPRINTS } from '../src/engine/bot-publisher.js';
+import { VYNTHERYX_BOT_BLUEPRINTS } from '../src/engine/bot-publisher.js';
 import { runNpmCommand } from '../src/engine/daily-engineering.js';
 
 const execFileAsync = promisify(execFile);
 
-describe('VYNTRIX GitHub Ecosystem, 12 Bot Repos & Job Queue', () => {
+describe('VYNTHERYX GitHub Ecosystem, 12 Bot Repos & Job Queue', () => {
   it('verifies all 12 specialized bot blueprints build and pass their own node:test suites', async () => {
-    assert.equal(VYNTRIX_BOT_BLUEPRINTS.length, 12);
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntrix-bots-'));
+    assert.equal(VYNTHERYX_BOT_BLUEPRINTS.length, 12);
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-bots-'));
     try {
-      for (const bp of VYNTRIX_BOT_BLUEPRINTS) {
+      for (const bp of VYNTHERYX_BOT_BLUEPRINTS) {
         const botDir = path.join(tmpRoot, bp.repoName);
         fs.mkdirSync(path.join(botDir, 'src'), { recursive: true });
         fs.mkdirSync(path.join(botDir, 'test'), { recursive: true });
@@ -44,7 +44,7 @@ describe('VYNTRIX GitHub Ecosystem, 12 Bot Repos & Job Queue', () => {
   });
 
   it('enforces secret scanning, job queue persistence, and ecosystem API contracts', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntrix-eco3-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-eco3-'));
     const { app, runtime } = await buildApp({
       disableScheduler: true,
       masterKeyBuffer: crypto.randomBytes(32),
@@ -95,7 +95,7 @@ describe('VYNTRIX GitHub Ecosystem, 12 Bot Repos & Job Queue', () => {
       assert.equal(ovRes.statusCode, 200);
       const ovJson = ovRes.json();
       assert.equal(ovJson.overview.connected, false);
-      assert.equal(ovJson.overview.mainRepo.fullName, 'Gowthamkumar09/VYNTRIX');
+      assert.equal(ovJson.overview.mainRepo.fullName, 'Gowthamkumar09/VYNTHERYX');
     } finally {
       await app.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -3,19 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import type { ModularAgentManifestDTO } from '@vyntrix/shared';
+import type { ModularAgentManifestDTO } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 
 const execFileAsync = promisify(execFile);
 
 /**
- * Discovers, synchronizes, executes, and verifies the 25+ modular VYNTRIX agents
- * stored under `VYNTRIX/agents/<slug>/`.
+ * Discovers, synchronizes, executes, and verifies the 25+ modular VYNTHERYX agents
+ * stored under `VYNTHERYX/agents/<slug>/`.
  */
 export class AgentRegistryService {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly config: AppConfig,
   ) {}
 
@@ -57,7 +57,7 @@ export class AgentRegistryService {
           technologies: Array.isArray(raw.technologies)
             ? raw.technologies.map(String)
             : [],
-          monorepo: String(raw.monorepo || 'Gowthamkumar09/VYNTRIX'),
+          monorepo: String(raw.monorepo || 'Gowthamkumar09/VYNTHERYX'),
         });
       } catch {
         // Skip invalid manifest JSON
@@ -81,7 +81,7 @@ export class AgentRegistryService {
             name: m.name,
             role: m.role,
             description: m.description,
-            systemPrompt: `You are VYNTRIX ${m.name} (${m.role}). ${m.description}`,
+            systemPrompt: `You are VYNTHERYX ${m.name} (${m.role}). ${m.description}`,
             inputSchemaJson: { type: 'object' },
             outputSchemaJson: { type: 'object' },
             enabledTools: ['memory_search', 'json_transform'],

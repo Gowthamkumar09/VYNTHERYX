@@ -6,7 +6,7 @@ import type {
   CognitiveStepType,
   ProviderDTO,
   ThinkSpaceDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   BrainCircuit,
   ChevronDown,
@@ -318,7 +318,7 @@ export function CognitiveEnginePage({
           <div className="flex items-center gap-2 mr-auto">
             <BrainCircuit className="w-4 h-4 text-cyan-400" />
             <span className="font-display text-sm font-semibold text-white">
-              VYNTRIX AI Workspace & Cognitive Engine
+              VYNTHERYX AI Workspace & Cognitive Engine
             </span>
           </div>
 

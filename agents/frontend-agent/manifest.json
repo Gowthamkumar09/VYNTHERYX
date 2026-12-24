@@ -4,7 +4,7 @@
   "role": "Frontend Developer Agent",
   "version": "1.0.0",
   "description": "Audits HTML/JSX/TSX frontend views for responsive viewport metadata, accessibility semantics, and interactive hygiene.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Frontend-Agent",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Frontend-Agent",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -23,5 +23,5 @@
     "json_transform"
   ],
   "temperature": 0.2,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

@@ -26,7 +26,7 @@ test('cache is bounded with TTL eviction', () => {
 test('loadModel rejects arbitrary paths and never returns contents', async () => {
   await assert.rejects(() => loadModel('/etc/passwd'), /allowed model directory/);
   await assert.rejects(() => loadModel('../../.env'), /allowed model directory/);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntrix-model-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-model-'));
   fs.writeFileSync(path.join(dir, 'm.bin'), 'weights');
   const meta = await loadModel('m.bin', { allowedDir: dir });
   assert.equal(meta.name, 'm.bin');

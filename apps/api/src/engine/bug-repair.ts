@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { BugReportDTO } from '@vyntrix/shared';
+import type { BugReportDTO } from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import { verifyMultiLanguageApplication } from './app-factory.js';
 
 interface RepairPatchPlan {
@@ -17,7 +17,7 @@ interface RepairPatchPlan {
 
 export class BugIntelligenceEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly config: AppConfig,
   ) {}
@@ -171,7 +171,7 @@ export class BugIntelligenceEngine {
       const res = await this.gateway.generateJson<RepairPatchPlan>({
         temperature: 0.1,
         systemInstruction:
-          'You are the VYNTRIX Debugging Engineer Agent. Analyze the failing evidence and source files, identify the exact root cause, and output minimal corrected full file contents to make syntax checks and node:test pass.',
+          'You are the VYNTHERYX Debugging Engineer Agent. Analyze the failing evidence and source files, identify the exact root cause, and output minimal corrected full file contents to make syntax checks and node:test pass.',
         messages: [
           {
             role: 'user',

@@ -1,4 +1,4 @@
-import type { MemoryKind, MemoryNodeDTO } from '@vyntrix/shared';
+import type { MemoryKind, MemoryNodeDTO } from '@vyntheryx/shared';
 import { Database, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';

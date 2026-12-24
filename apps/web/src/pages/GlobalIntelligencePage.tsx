@@ -1,4 +1,4 @@
-import type { DiscoveredProblemDTO, ResearchSourceDTO } from '@vyntrix/shared';
+import type { DiscoveredProblemDTO, ResearchSourceDTO } from '@vyntheryx/shared';
 import {
   AlertTriangle,
   ExternalLink,

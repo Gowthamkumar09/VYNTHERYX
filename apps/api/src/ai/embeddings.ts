@@ -105,7 +105,7 @@ export class EmbeddingService {
 
     return {
       vector: computeLocalVector(text),
-      model: 'vyntrix-local-ngram-v1',
+      model: 'vyntheryx-local-ngram-v1',
     };
   }
 }

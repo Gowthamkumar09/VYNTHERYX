@@ -1,5 +1,5 @@
 {
-  "name": "@vyntrix/web",
+  "name": "@vyntheryx/web",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@vyntrix/shared": "1.0.0",
+    "@vyntheryx/shared": "1.0.0",
     "lucide-react": "^0.483.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

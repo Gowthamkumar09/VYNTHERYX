@@ -1,4 +1,4 @@
-import type { ExecutionEventDTO, ProviderDTO } from '@vyntrix/shared';
+import type { ExecutionEventDTO, ProviderDTO } from '@vyntheryx/shared';
 import {
   Activity,
   AppWindow,
@@ -66,7 +66,7 @@ export function CommandCenterPage({
             AUTONOMOUS INTELLIGENCE · INFINITE ENGINEERING
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            {metricsData?.workspace.name || 'VYNTRIX Control Center'}
+            {metricsData?.workspace.name || 'VYNTHERYX Control Center'}
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-2xl">
             {metricsData?.workspace.description}
@@ -202,20 +202,20 @@ export function CommandCenterPage({
             {
               id: 'ecosystem' as NavSection,
               title: 'Unified GitHub Monorepo',
-              desc: 'Gowthamkumar09/VYNTRIX, automated issues/PRs, daily 10-commit engine & reports/daily.',
+              desc: 'Gowthamkumar09/VYNTHERYX, automated issues/PRs, daily 10-commit engine & reports/daily.',
               badge: locked ? 'Locked' : `${m?.openPullRequests ?? 0} PRs`,
             },
             {
               id: 'workforce' as NavSection,
               title: '25-Agent Unified Workforce',
-              desc: 'Specialist engineering agents modularized inside VYNTRIX/agents/ covering C, C++, Python, Java & Node.',
+              desc: 'Specialist engineering agents modularized inside VYNTHERYX/agents/ covering C, C++, Python, Java & Node.',
               badge: `${m?.agents ?? 25} active`,
             },
             {
               id: 'growth' as NavSection,
               title: 'Open-Source Growth & Analytics',
               desc: 'Live GitHub stars, forks, views/clones analytics, SEO & grounded technical releases.',
-              badge: 'Gowthamkumar09/VYNTRIX',
+              badge: 'Gowthamkumar09/VYNTHERYX',
             },
           ].map((tile) => (
             <button

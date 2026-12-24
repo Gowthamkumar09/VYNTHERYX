@@ -4,7 +4,7 @@
   "role": "Debugging Engineer Agent",
   "version": "1.0.0",
   "description": "Parses error stack traces across V8/Python/Java, executes static syntax checks, and isolates root causes.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Debugging-Agent",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Debugging-Agent",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -22,5 +22,5 @@
     "calculator_eval"
   ],
   "temperature": 0.1,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

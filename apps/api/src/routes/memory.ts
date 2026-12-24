@@ -1,11 +1,11 @@
-import { CreateMemorySchema } from '@vyntrix/shared';
+import { CreateMemorySchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import { computeLocalVector, cosineSimilarity } from '../ai/embeddings.js';
-import type { VyntrixRuntime } from '../app.js';
+import type { VyntheryxRuntime } from '../app.js';
 
 export function registerMemoryRoutes(
   app: FastifyInstance,
-  rt: VyntrixRuntime,
+  rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/memory', async (req) => {
     const { workspaceId, q } = req.query as {

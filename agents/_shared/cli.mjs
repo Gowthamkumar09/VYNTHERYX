@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Shared CLI entrypoint helper for modular VYNTRIX monorepo agents.
+ * Shared CLI entrypoint helper for modular VYNTHERYX monorepo agents.
  * Reads JSON payload from argv[2] (or stdin when piped) and invokes `runAgent`.
  *
  * The function now performs strict validation of the supplied JSON payload.

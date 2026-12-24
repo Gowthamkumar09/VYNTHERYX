@@ -1,6 +1,6 @@
-import type { ProviderDTO, ProviderType } from '@vyntrix/shared';
+import type { ProviderDTO, ProviderType } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import { AnthropicAdapter } from './adapters/anthropic.js';
 import { GeminiAdapter, RECOMMENDED_GEMINI_MODELS } from './adapters/gemini.js';
 import { OllamaAdapter } from './adapters/ollama.js';
@@ -174,7 +174,7 @@ export class ModelGateway {
   private totalLatencyMs = 0;
 
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly config: AppConfig,
     customAdapters?: Partial<Record<ProviderType, ProviderAdapter>>,
   ) {

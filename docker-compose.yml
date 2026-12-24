@@ -1,7 +1,7 @@
 services:
-  vyntrix:
+  vyntheryx:
     build: .
-    container_name: vyntrix-platform
+    container_name: vyntheryx-platform
     restart: unless-stopped
     ports:
       - "4310:4310"
@@ -11,12 +11,12 @@ services:
       - NODE_ENV=production
       - HOST=0.0.0.0
       - PORT=4310
-      - VYNTRIX_SCHEDULER=${VYNTRIX_SCHEDULER:-1}
-      - VYNTRIX_DB_PATH=/app/data/vyntrix.db
-      - VYNTRIX_KEY_PATH=/app/data/.vyntrix.key
+      - VYNTHERYX_SCHEDULER=${VYNTHERYX_SCHEDULER:-1}
+      - VYNTHERYX_DB_PATH=/app/data/vyntheryx.db
+      - VYNTHERYX_KEY_PATH=/app/data/.vyntheryx.key
     volumes:
       # Persistent SQLite DB + vault key across restarts/redeploys.
-      - vyntrix_data:/app/data
+      - vyntheryx_data:/app/data
 
 volumes:
-  vyntrix_data:
+  vyntheryx_data:

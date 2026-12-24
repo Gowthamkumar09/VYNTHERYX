@@ -1,8 +1,8 @@
-# VYNTRIX Security Architecture
+# VYNTHERYX Security Architecture
 
 ## Credential & Token Storage
 - All AI provider API keys and `GITHUB_TOKEN` credentials are encrypted at rest inside SQLite (`provider_configs` and `workspace_settings`) using **AES-256-GCM** (`SecretVault`, `apps/api/src/security/vault.ts`).
-- The 32-byte master encryption key is stored locally in `data/.vyntrix.key` (`0600` file mode) and excluded from Git via `.gitignore`.
+- The 32-byte master encryption key is stored locally in `data/.vyntheryx.key` (`0600` file mode) and excluded from Git via `.gitignore`.
 - Frontend responses only ever receive masked key previews (e.g., `AIza••••7890`) and never plaintext secrets.
 
 ## Execution & Network Guardrails
@@ -18,16 +18,16 @@
 - Automated changes use isolated verification before committing and reference verified GitHub Issues.
 
 ## API Authentication & CORS
-- Every `/api/v1/*` route except `GET /api/v1/health` requires `Authorization: Bearer <VYNTRIX_API_TOKEN>` when `VYNTRIX_API_TOKEN` is set (constant-time comparison).
-- If `VYNTRIX_API_TOKEN` is **not** set, the API accepts loopback requests only (`127.0.0.1` / `::1`) and rejects everyone else with HTTP 401 — a public deployment without a token fails closed instead of exposing GitHub commit/push routes. Local development on `127.0.0.1` keeps working with no token.
-- The web UI sends the token from `localStorage` key `vyntrix_api_token` when present.
-- CORS is an allowlist (`VYNTRIX_CORS_ORIGINS`, comma-separated), defaulting to local dev origins (`127.0.0.1`/`localhost` on ports 4310 and 5173). It is never `origin: true`.
+- Every `/api/v1/*` route except `GET /api/v1/health` requires `Authorization: Bearer <VYNTHERYX_API_TOKEN>` when `VYNTHERYX_API_TOKEN` is set (constant-time comparison).
+- If `VYNTHERYX_API_TOKEN` is **not** set, the API accepts loopback requests only (`127.0.0.1` / `::1`) and rejects everyone else with HTTP 401 — a public deployment without a token fails closed instead of exposing GitHub commit/push routes. Local development on `127.0.0.1` keeps working with no token.
+- The web UI sends the token from `localStorage` key `vyntheryx_api_token` when present.
+- CORS is an allowlist (`VYNTHERYX_CORS_ORIGINS`, comma-separated), defaulting to local dev origins (`127.0.0.1`/`localhost` on ports 4310 and 5173). It is never `origin: true`.
 
 ## Input Validation & Secret Redaction (issue #3)
 - GitHub owner, repository, `owner/repo` full names, branch names, and repository-relative file paths are validated against strict allowlists in `apps/api/src/security/validation.ts` before any git or GitHub API operation. Traversal segments (`..`), absolute paths, backslashes, and null bytes are rejected with HTTP 400.
 - Error responses and git/GitHub error messages pass through `redactSecrets()`, which strips Authorization headers, GitHub tokens (`ghp_…`, `github_pat_…`, …), AI provider keys, URL-embedded credentials, and exact configured token values.
 
 ## AI Provider Privacy (Groq preferred)
-- **Groq is the preferred free provider.** When `GROQ_API_KEY` is set (local `.env` or GitHub repository secret `GROQ_API_KEY`), VYNTRIX resolves it first and calls Groq's OpenAI-compatible endpoint (`https://api.groq.com/openai/v1`, default model `openai/gpt-oss-120b`, overridable via `GROQ_MODEL` / `GROQ_BASE_URL`). Groq states it does not train on API inputs/outputs, does not retain inference data by default, and offers Zero Data Retention — enable ZDR in the Groq console (Data Controls) for the strongest setting.
+- **Groq is the preferred free provider.** When `GROQ_API_KEY` is set (local `.env` or GitHub repository secret `GROQ_API_KEY`), VYNTHERYX resolves it first and calls Groq's OpenAI-compatible endpoint (`https://api.groq.com/openai/v1`, default model `openai/gpt-oss-120b`, overridable via `GROQ_MODEL` / `GROQ_BASE_URL`). Groq states it does not train on API inputs/outputs, does not retain inference data by default, and offers Zero Data Retention — enable ZDR in the Groq console (Data Controls) for the strongest setting.
 - **Gemini free tier is different:** Google's terms say unpaid-tier content is used to improve its products and may be read by human reviewers; the paid tier is excluded from product improvement. Prefer Groq (or paid Gemini) for private code, and never send secrets or personal data to any provider.
 - Provider keys belong only in `.env` (git-ignored) or GitHub Actions secrets — never in code, commits, issues, or chat. Groq keys (`gsk_…`) are covered by `redactSecrets()`.

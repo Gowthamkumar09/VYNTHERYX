@@ -7,6 +7,6 @@
   - `src/app.py`
   - `tests/__init__.py`
   - `tests/test_app.py`
-  - `vyntrix.meta.json`
+  - `vyntheryx.meta.json`
 
 Provide a zero‑dependency Python package implementing DARC’s training‑free double‑use evaluation, allowing developers to plug it into PyTorch/ONNX workflows.

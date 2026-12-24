@@ -8,9 +8,9 @@ import type {
   GithubIssueRecordDTO,
   IssueCategory,
   PullRequestRecordDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import {
   assertBranchName,
   assertGithubFullName,
@@ -70,7 +70,7 @@ const ISSUE_LABELS: Array<{ name: string; color: string; description: string }> 
   { name: 'testing', color: '1d76db', description: 'Unit, integration, or regression test coverage' },
   { name: 'feature', color: '0e8a16', description: 'New platform capability or module' },
   { name: 'maintenance', color: 'cfd3d7', description: 'Dependency, build, or reliability upkeep' },
-  { name: 'agent-improvement', color: '5319e7', description: 'Upgrade to a VYNTRIX specialized agent' },
+  { name: 'agent-improvement', color: '5319e7', description: 'Upgrade to a VYNTHERYX specialized agent' },
   { name: 'automation', color: '006b75', description: 'Scheduler, CI/CD, or GitHub workflow automation' },
 ];
 
@@ -149,7 +149,7 @@ export interface GithubEcosystemOverview {
 
 export class GithubEcosystemEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly config: AppConfig,
   ) {}
 
@@ -158,7 +158,7 @@ export class GithubEcosystemEngine {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
       'Content-Type': 'application/json',
-      'User-Agent': 'VYNTRIX-Autonomous-Org/1.0',
+      'User-Agent': 'VYNTHERYX-Autonomous-Org/1.0',
     };
   }
 
@@ -341,7 +341,7 @@ export class GithubEcosystemEngine {
       ...input.acceptanceCriteria.map((c) => `- [ ] ${c}`),
       '',
       `---`,
-      `Priority: \`${input.priority}\` · Tracked by VYNTRIX Autonomous Engineering`,
+      `Priority: \`${input.priority}\` · Tracked by VYNTHERYX Autonomous Engineering`,
     ].join('\n');
 
     const res = await fetch(
@@ -621,7 +621,7 @@ export class GithubEcosystemEngine {
   }
 
   /**
-   * Consolidates legacy standalone bot repositories into Gowthamkumar09/VYNTRIX/agents/<slug>:
+   * Consolidates legacy standalone bot repositories into Gowthamkumar09/VYNTHERYX/agents/<slug>:
    * verifies destination files on GitHub, updates standalone README/description to point to monorepo,
    * and archives the standalone repository cleanly without deleting anything.
    */
@@ -681,9 +681,9 @@ export class GithubEcosystemEngine {
         );
         const targetLink = `https://github.com/${mainFullName}/tree/main/agents/${item.agentSlug}`;
         const noticeMd = [
-          `# ${item.repoName} (Consolidated into VYNTRIX Monorepo)`,
+          `# ${item.repoName} (Consolidated into VYNTHERYX Monorepo)`,
           '',
-          `> **Notice:** This specialist agent has been consolidated and is now actively maintained inside the unified **VYNTRIX Autonomous AI Engineering Organisation** monorepo:`,
+          `> **Notice:** This specialist agent has been consolidated and is now actively maintained inside the unified **VYNTHERYX Autonomous AI Engineering Organisation** monorepo:`,
           `> **Canonical Location:** [${mainFullName}/agents/${item.agentSlug}](${targetLink})`,
           '',
           `## Migration Verification`,
@@ -712,7 +712,7 @@ export class GithubEcosystemEngine {
           method: 'PATCH',
           headers: this.headers(token),
           body: JSON.stringify({
-            description: `[Consolidated into ${mainFullName}/agents/${item.agentSlug}] ${item.role} maintained in main VYNTRIX monorepo.`,
+            description: `[Consolidated into ${mainFullName}/agents/${item.agentSlug}] ${item.role} maintained in main VYNTHERYX monorepo.`,
             archived: true,
           }),
         });
@@ -841,11 +841,11 @@ export class GithubEcosystemEngine {
       'user.name',
     ]).catch(() => '');
     if (!userName) {
-      await this.runGit(params.repoPath, ['config', 'user.name', 'VYNTRIX AI']);
+      await this.runGit(params.repoPath, ['config', 'user.name', 'VYNTHERYX AI']);
       await this.runGit(params.repoPath, [
         'config',
         'user.email',
-        'vyntrix@users.noreply.github.com',
+        'vyntheryx@users.noreply.github.com',
       ]);
     }
 
@@ -1027,7 +1027,7 @@ export class GithubEcosystemEngine {
             repo: mainFullName,
             sha: c.sha.slice(0, 8),
             message: c.commit.message.split('\n')[0],
-            author: c.commit.author?.name || 'VYNTRIX AI',
+            author: c.commit.author?.name || 'VYNTHERYX AI',
             date: c.commit.author?.date || '',
             url: c.html_url,
           });
@@ -1154,7 +1154,7 @@ export class GithubEcosystemEngine {
               repo: bot.fullName,
               sha: bcJson[0].sha.slice(0, 8),
               message: bcJson[0].commit.message.split('\n')[0],
-              author: bcJson[0].commit.author?.name || 'VYNTRIX AI',
+              author: bcJson[0].commit.author?.name || 'VYNTHERYX AI',
               date: bcJson[0].commit.author?.date || '',
               url: bcJson[0].html_url,
             });

@@ -10,7 +10,7 @@ import {
 } from '../src/engine/issue-driven.js';
 import type { SharedMemory } from '../src/engine/shared-memory.js';
 
-const repo = 'Gowthamkumar09/VYNTRIX';
+const repo = 'Gowthamkumar09/VYNTHERYX';
 const issue = (partial: Partial<IssueSeedInput>): IssueSeedInput => ({
   repoFullName: repo,
   issueNumber: 1,

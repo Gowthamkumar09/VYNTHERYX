@@ -3,7 +3,7 @@ import type {
   DailyEngineeringReportDTO,
   GithubIssueRecordDTO,
   IssueCategory,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   Activity,
   Bot,
@@ -133,7 +133,7 @@ export function GithubEcosystemPage({
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[11px] font-mono text-cyan-300 mb-2">
             <GitBranch className="w-3 h-3" />
-            VYNTRIX GITHUB ENGINEERING ECOSYSTEM
+            VYNTHERYX GITHUB ENGINEERING ECOSYSTEM
           </div>
           <h1 className="font-display text-2xl font-bold text-white">
             Main Repository, Specialised Bot Fleet & Daily Engineering
@@ -175,7 +175,7 @@ export function GithubEcosystemPage({
               void runAction('topics', async () => {
                 const res = await api.updateEcosystemTopics(workspaceId);
                 setBanner(
-                  `Updated repository description and ${res.result.topics.length} GitHub topics on Gowthamkumar09/VYNTRIX.`,
+                  `Updated repository description and ${res.result.topics.length} GitHub topics on Gowthamkumar09/VYNTHERYX.`,
                 );
               })
             }
@@ -428,14 +428,14 @@ export function GithubEcosystemPage({
                 </h2>
               </div>
               <span className="font-mono text-[10px] text-slate-500">
-                Developed and maintained by VYNTRIX AI
+                Developed and maintained by VYNTHERYX AI
               </span>
             </div>
 
             {(ov?.botRepositories.length ?? 0) === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
                 No standalone bot repositories published yet. Click{' '}
-                <strong>Publish 12 Bot Repos</strong> above to test, create, and push all 12 functional VYNTRIX agent repositories under{' '}
+                <strong>Publish 12 Bot Repos</strong> above to test, create, and push all 12 functional VYNTHERYX agent repositories under{' '}
                 <code>Gowthamkumar09</code>.
               </div>
             ) : (
@@ -580,12 +580,12 @@ export function GithubEcosystemPage({
             </div>
           </div>
 
-          {/* VYNTRIX DAILY ENGINEERING REPORT */}
+          {/* VYNTHERYX DAILY ENGINEERING REPORT */}
           <div className="rounded-2xl border border-cyan-500/30 bg-[#0C1018] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-bold text-white">
-                  VYNTRIX DAILY ENGINEERING REPORT
+                  VYNTHERYX DAILY ENGINEERING REPORT
                 </h2>
                 <p className="text-xs text-slate-400">
                   Stage-by-stage verified engineering metrics (Identified → In Progress → Implemented → Tested → Committed → Pushed → Verified)

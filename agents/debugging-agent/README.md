@@ -1,10 +1,10 @@
 # Debugging Engineer Agent
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/debugging-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/debugging-agent`).
 
 Parses error stack traces across V8/Python/Java, executes static syntax checks, and isolates root causes.
 
-*Migrated from standalone repository: https://github.com/Gowthamkumar09/VYNTRIX-Debugging-Agent*
+*Migrated from standalone repository: https://github.com/Gowthamkumar09/VYNTHERYX-Debugging-Agent*
 
 ## Capabilities
 - Executes node --check over target scripts to isolate syntax defects

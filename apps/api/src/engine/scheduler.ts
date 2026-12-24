@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SchedulerRunDTO } from '@vyntrix/shared';
+import type { SchedulerRunDTO } from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { AutonomousAppFactory } from './app-factory.js';
 import type { BugIntelligenceEngine } from './bug-repair.js';
 import type { DailyEngineeringEngine } from './daily-engineering.js';
@@ -83,7 +83,7 @@ export class DailyAutonomousScheduler {
   private lastJobFinishedAtMs = 0;
 
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly factory: AutonomousAppFactory,
     private readonly bugEngine: BugIntelligenceEngine,
@@ -98,7 +98,7 @@ export class DailyAutonomousScheduler {
     this.globalIntel = engine;
   }
 
-  /** True only when the opt-in 24/7 scheduler (VYNTRIX_SCHEDULER=1) is on. */
+  /** True only when the opt-in 24/7 scheduler (VYNTHERYX_SCHEDULER=1) is on. */
   get isEnabled(): boolean {
     return this.config.scheduler.enabled;
   }
@@ -111,7 +111,7 @@ export class DailyAutonomousScheduler {
     if (this.timer) return;
     if (!this.config.scheduler.enabled) {
       console.log(
-        '[scheduler] in-process scheduler disabled (set VYNTRIX_SCHEDULER=1 on a 24/7 host to enable); GitHub Actions remains the engine.',
+        '[scheduler] in-process scheduler disabled (set VYNTHERYX_SCHEDULER=1 on a 24/7 host to enable); GitHub Actions remains the engine.',
       );
       return;
     }
@@ -302,7 +302,7 @@ export class DailyAutonomousScheduler {
       workerStatus: this.workerBusy ? 'processing' : 'idle',
       jobs: this.store.listJobs(workspaceId),
       hostingNotice:
-        'Scheduler & SQLite background job queue run persistently inside the VYNTRIX backend process independent of any browser tab, and .github/workflows/daily-engineering.yml provides cloud scheduling at 00:30 UTC (06:00 AM IST) when repository secrets are configured.',
+        'Scheduler & SQLite background job queue run persistently inside the VYNTHERYX backend process independent of any browser tab, and .github/workflows/daily-engineering.yml provides cloud scheduling at 00:30 UTC (06:00 AM IST) when repository secrets are configured.',
       runs: this.store.listSchedulerRuns(workspaceId),
     };
   }
@@ -318,7 +318,7 @@ export class DailyAutonomousScheduler {
     const ist = getIstParts();
     const run = this.store.createSchedulerRun({
       workspaceId,
-      jobName: 'VYNTRIX Daily Autonomous Operations (06:00 IST)',
+      jobName: 'VYNTHERYX Daily Autonomous Operations (06:00 IST)',
       runDateIst: ist.dateIst,
       triggerType,
     });
@@ -369,7 +369,7 @@ export class DailyAutonomousScheduler {
         const ideaRes = await this.gateway.generateJson<DailyIdeaProposal>({
           temperature: 0.6,
           systemInstruction:
-            'You are VYNTRIX Idea Intelligence Agent running the daily 06:00 AM IST autonomous mission. Propose one practical, unique, useful software application not duplicating existing applications.',
+            'You are VYNTHERYX Idea Intelligence Agent running the daily 06:00 AM IST autonomous mission. Propose one practical, unique, useful software application not duplicating existing applications.',
           messages: [
             {
               role: 'user',
@@ -447,7 +447,7 @@ export class DailyAutonomousScheduler {
 
       const refreshedApp = app ? this.store.getApplication(app.id)! : null;
       const reportMd = [
-        `# VYNTRIX Daily Autonomous Engineering Report (${ist.dateIst})`,
+        `# VYNTHERYX Daily Autonomous Engineering Report (${ist.dateIst})`,
         '',
         `- **Trigger:** \`${triggerType}\``,
         refreshedApp

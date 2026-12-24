@@ -1,11 +1,11 @@
-import type { DeploymentTargetDTO } from '@vyntrix/shared';
+import type { DeploymentTargetDTO } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
 
 export class DeployManagerEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly runner: AppRunner,
     private readonly config: AppConfig,
   ) {}
@@ -146,7 +146,7 @@ export class DeployManagerEngine {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        source: 'VYNTRIX',
+        source: 'VYNTHERYX',
         application: app.slug,
         repo: `${settings.githubOwner}/${settings.githubRepo}`,
         commitSha: app.latestCommitSha || this.config.port,

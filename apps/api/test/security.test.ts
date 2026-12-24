@@ -23,10 +23,10 @@ const emptyProviders = {
 
 describe('input validation (issue #3)', () => {
   it('accepts well-formed owner/repo, branch and relative paths', () => {
-    assert.deepEqual(assertGithubFullName('Gowthamkumar09/VYNTRIX'), {
+    assert.deepEqual(assertGithubFullName('Gowthamkumar09/VYNTHERYX'), {
       owner: 'Gowthamkumar09',
-      repo: 'VYNTRIX',
-      fullName: 'Gowthamkumar09/VYNTRIX',
+      repo: 'VYNTHERYX',
+      fullName: 'Gowthamkumar09/VYNTHERYX',
     });
     assert.equal(assertBranchName('fix/issue-3_validation'), 'fix/issue-3_validation');
     assert.equal(assertRelativePath('agents/research-agent/README.md'), 'agents/research-agent/README.md');
@@ -98,7 +98,7 @@ describe('input validation (issue #3)', () => {
 });
 
 describe('API authentication', () => {
-  it('requires the bearer token when VYNTRIX_API_TOKEN is set, health stays open', async () => {
+  it('requires the bearer token when VYNTHERYX_API_TOKEN is set, health stays open', async () => {
     const { app } = await buildApp({
       configOverrides: {
         dbPath: ':memory:',

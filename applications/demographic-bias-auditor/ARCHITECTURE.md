@@ -12,6 +12,6 @@
   - `src/app.py`
   - `tests/__init__.py`
   - `tests/test_app.py`
-  - `vyntrix.meta.json`
+  - `vyntheryx.meta.json`
 
 A Python CLI that accepts demographic count data and returns bias scores using the paper's metric, enabling integration with any T2I pipeline.

@@ -3,10 +3,10 @@ import type {
   ProblemClassification,
   ResearchSourceDTO,
   SolutionDecisionType,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { AgentRegistryService } from './agent-registry.js';
 import type { AutonomousAppFactory } from './app-factory.js';
 
@@ -179,7 +179,7 @@ export class GlobalIntelligenceEngine {
   private readonly httpFetch: typeof fetch;
 
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly appFactory: AutonomousAppFactory,
     private readonly agentRegistry: AgentRegistryService,
@@ -222,7 +222,7 @@ export class GlobalIntelligenceEngine {
       }
 
       const headers: Record<string, string> = {
-        'User-Agent': 'VYNTRIX-GlobalIntelligence/1.0 (+https://github.com/Gowthamkumar09/VYNTRIX)',
+        'User-Agent': 'VYNTHERYX-GlobalIntelligence/1.0 (+https://github.com/Gowthamkumar09/VYNTHERYX)',
         Accept:
           src.sourceType === 'arxiv_atom'
             ? 'application/atom+xml, text/xml'
@@ -363,7 +363,7 @@ export class GlobalIntelligenceEngine {
 }>({
       temperature: 0.25,
       maxTokens: 2048,
-      systemInstruction: `You are the VYNTRIX Global Problem Intelligence & Solution Decision Engine.
+      systemInstruction: `You are the VYNTHERYX Global Problem Intelligence & Solution Decision Engine.
 Analyze the provided real public evidence items ONLY (never invent URLs or fabricate external problems).
 Select up to 3 real, non-trivial engineering or software opportunities strictly grounded in those items.
 For each item:

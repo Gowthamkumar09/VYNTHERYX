@@ -1,10 +1,10 @@
 # Documentation Agent
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/documentation-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/documentation-agent`).
 
-Validates README completeness against VYNTRIX 21-section engineering documentation standards and checks relative file links.
+Validates README completeness against VYNTHERYX 21-section engineering documentation standards and checks relative file links.
 
-*Migrated from standalone repository: https://github.com/Gowthamkumar09/VYNTRIX-Documentation-Agent*
+*Migrated from standalone repository: https://github.com/Gowthamkumar09/VYNTHERYX-Documentation-Agent*
 
 ## Capabilities
 - Verifies all 21 mandatory README sections (problem, architecture, env vars, API, security, license)

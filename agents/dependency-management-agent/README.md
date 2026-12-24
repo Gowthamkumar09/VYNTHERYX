@@ -1,6 +1,6 @@
 # Dependency Management Engineer
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/dependency-management-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/dependency-management-agent`).
 
 Audits package.json & requirements manifests for unpinned wildcard ranges, duplicate dependencies, and lockfile coverage.
 

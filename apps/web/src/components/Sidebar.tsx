@@ -1,4 +1,4 @@
-import type { WorkspaceDTO } from '@vyntrix/shared';
+import type { WorkspaceDTO } from '@vyntheryx/shared';
 import {
   Activity,
   AppWindow,
@@ -21,7 +21,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import { type NavSection, VyntrixLogo } from './BrandLogo';
+import { type NavSection, VyntheryxLogo } from './BrandLogo';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -106,7 +106,7 @@ export function Sidebar({
   const content = (
     <div className="flex flex-col h-full w-64 bg-[#0A0E17] border-r border-slate-800/80 select-none">
       <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800/80 shrink-0">
-        <VyntrixLogo size={36} />
+        <VyntheryxLogo size={36} />
         <button
           onClick={onCloseMobile}
           className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60"

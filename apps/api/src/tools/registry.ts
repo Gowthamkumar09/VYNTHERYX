@@ -1,12 +1,12 @@
 import net from 'node:net';
-import type { ToolDescriptorDTO } from '@vyntrix/shared';
+import type { ToolDescriptorDTO } from '@vyntheryx/shared';
 import {
   computeLocalVector,
   cosineSimilarity,
   type EmbeddingService,
 } from '../ai/embeddings.js';
 import type { ToolSchema } from '../ai/types.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 
 export interface ToolContext {
   workspaceId: string;
@@ -241,7 +241,7 @@ export class ToolRegistry {
   private readonly tools = new Map<string, RegisteredTool>();
 
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly embeddings: EmbeddingService,
   ) {
     this.registerBuiltins();
@@ -251,7 +251,7 @@ export class ToolRegistry {
     this.register({
       name: 'memory_search',
       description:
-        'Search VYNTRIX persistent semantic memory in the current workspace for relevant prior facts, insights, and decisions.',
+        'Search VYNTHERYX persistent semantic memory in the current workspace for relevant prior facts, insights, and decisions.',
       parameters: {
         type: 'object',
         properties: {
@@ -316,7 +316,7 @@ export class ToolRegistry {
     this.register({
       name: 'memory_store',
       description:
-        'Persist a verified fact, architectural decision, insight, or procedure into VYNTRIX workspace memory.',
+        'Persist a verified fact, architectural decision, insight, or procedure into VYNTHERYX workspace memory.',
       parameters: {
         type: 'object',
         properties: {
@@ -515,7 +515,7 @@ export class ToolRegistry {
           const res = await fetch(parsed.toString(), {
             signal: controller.signal,
             headers: {
-              'User-Agent': 'VYNTRIX-Agent/1.0',
+              'User-Agent': 'VYNTHERYX-Agent/1.0',
               Accept: 'text/html,application/json,text/plain,*/*',
             },
           });

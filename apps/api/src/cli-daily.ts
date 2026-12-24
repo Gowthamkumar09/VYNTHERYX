@@ -2,7 +2,7 @@ import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { createRuntime, type VyntrixRuntime } from './app.js';
+import { createRuntime, type VyntheryxRuntime } from './app.js';
 import {
   dailyRunOutcome,
   shouldCommitDailyReport,
@@ -41,7 +41,7 @@ function listAppFiles(rootDir: string, appRoot: string): string[] {
  * actually ships it. Returns a commit URL or null (with reason logged).
  */
 async function commitGeneratedApp(
-  rt: VyntrixRuntime,
+  rt: VyntheryxRuntime,
   workspaceId: string,
   executedAppId: string | null | undefined,
 ): Promise<{ commitUrl: string | null; appRepoNote: string | null }> {
@@ -52,7 +52,7 @@ async function commitGeneratedApp(
   if (!app) return { commitUrl: null, appRepoNote: null };
   if (app.buildStatus !== 'passed' || app.testStatus !== 'passed') {
     console.error(
-      `VYNTRIX Daily CLI: generated app ${app.name} not committed (build=${app.buildStatus}, test=${app.testStatus}).`,
+      `VYNTHERYX Daily CLI: generated app ${app.name} not committed (build=${app.buildStatus}, test=${app.testStatus}).`,
     );
     return { commitUrl: null, appRepoNote: null };
   }
@@ -66,7 +66,7 @@ async function commitGeneratedApp(
   );
   if (!guardrails.ok) {
     console.error(
-      `VYNTRIX Daily CLI: generated app ${app.name} blocked by patch guardrails: ${formatGuardrailViolations(guardrails)}`,
+      `VYNTHERYX Daily CLI: generated app ${app.name} blocked by patch guardrails: ${formatGuardrailViolations(guardrails)}`,
     );
     return { commitUrl: null, appRepoNote: null };
   }
@@ -79,7 +79,7 @@ async function commitGeneratedApp(
     commitMessage: `feat(apps): add autonomously built ${app.slug}`,
   });
   console.log(
-    `VYNTRIX Daily CLI: generated app committed: ${res.commitUrl} (verified=${res.verifiedOnGithub})`,
+    `VYNTHERYX Daily CLI: generated app committed: ${res.commitUrl} (verified=${res.verifiedOnGithub})`,
   );
   if (!res.verifiedOnGithub) return { commitUrl: null, appRepoNote: null };
 
@@ -112,7 +112,7 @@ async function commitGeneratedApp(
     published.status === 'skipped'
       ? `\`${app.slug}\`: ${published.reason}`
       : `\`${app.slug}\`: ${published.repoUrl} (${published.reason})`;
-  console.log(`VYNTRIX Daily CLI: app repo: ${appRepoNote}`);
+  console.log(`VYNTHERYX Daily CLI: app repo: ${appRepoNote}`);
 
   // Auto-add the new repo to the README table, only on successful
   // publish. Never fails the run: a README commit failure is logged and
@@ -138,14 +138,14 @@ async function commitGeneratedApp(
         repoPath: rt.config.rootDir,
         repoFullName: mainRepoFullName,
         filesToStage: ['README.md'],
-        commitMessage: `docs(readme): add ${app.slug} to VYNTRIX-created repositories`,
+        commitMessage: `docs(readme): add ${app.slug} to VYNTHERYX-created repositories`,
       });
       console.log(
-        `VYNTRIX Daily CLI: README generated-repos table updated: ${readmeCommit.commitUrl} (verified=${readmeCommit.verifiedOnGithub})`,
+        `VYNTHERYX Daily CLI: README generated-repos table updated: ${readmeCommit.commitUrl} (verified=${readmeCommit.verifiedOnGithub})`,
       );
     } catch (err) {
       console.error(
-        `VYNTRIX Daily CLI: README table update failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
+        `VYNTHERYX Daily CLI: README table update failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -166,7 +166,7 @@ async function runCliDaily(): Promise<number> {
         commitsVerified: 0,
         reportCommitted: false,
       });
-      console.error(`VYNTRIX Daily CLI: ${outcome.reason}`);
+      console.error(`VYNTHERYX Daily CLI: ${outcome.reason}`);
       return outcome.exitCode;
     }
 
@@ -176,7 +176,7 @@ async function runCliDaily(): Promise<number> {
       .catch((err) => {
         globalError = err instanceof Error ? err.message : String(err);
         console.error(
-          `VYNTRIX Daily CLI: global discovery failed: ${globalError}`,
+          `VYNTHERYX Daily CLI: global discovery failed: ${globalError}`,
         );
         return { error: globalError, executedAppId: null };
       });
@@ -195,7 +195,7 @@ async function runCliDaily(): Promise<number> {
       globalError =
         globalError ||
         `generated app commit failed: ${err instanceof Error ? err.message : String(err)}`;
-      console.error(`VYNTRIX Daily CLI: ${globalError}`);
+      console.error(`VYNTHERYX Daily CLI: ${globalError}`);
     }
 
     // Duplicate-skipped apps must be visible in the daily report with
@@ -242,7 +242,7 @@ async function runCliDaily(): Promise<number> {
       ),
     );
     if (outcome.exitCode !== 0) {
-      console.error(`VYNTRIX Daily CLI: ${outcome.reason}`);
+      console.error(`VYNTHERYX Daily CLI: ${outcome.reason}`);
     }
     return outcome.exitCode;
   } finally {
@@ -253,6 +253,6 @@ async function runCliDaily(): Promise<number> {
 runCliDaily()
   .then((code) => process.exit(code))
   .catch((err) => {
-    console.error('VYNTRIX Daily CLI failed:', err);
+    console.error('VYNTHERYX Daily CLI failed:', err);
     process.exit(1);
   });

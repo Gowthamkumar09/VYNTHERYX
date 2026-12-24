@@ -66,17 +66,17 @@ test('DuplicateAppError message is the daily-report duplicate-skipped line', () 
 });
 
 test('collectLocalExistingApps reads applications/ folders and README table', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntrix-dedupe-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-dedupe-'));
   fs.mkdirSync(path.join(dir, 'applications', 'solo-sdk'), { recursive: true });
   const readme = path.join(dir, 'README.md');
   fs.writeFileSync(
     readme,
     [
-      '<!-- VYNTRIX:GENERATED-REPOS:START -->',
+      '<!-- VYNTHERYX:GENERATED-REPOS:START -->',
       '| Repository | What it does | Created |',
       '| --- | --- | --- |',
       '| [expense-pulse-manager](https://github.com/Gowthamkumar09/expense-pulse-manager) | Expenses | 2026-12-21 |',
-      '<!-- VYNTRIX:GENERATED-REPOS:END -->',
+      '<!-- VYNTHERYX:GENERATED-REPOS:END -->',
     ].join('\n'),
   );
   const refs = collectLocalExistingApps(path.join(dir, 'applications'), readme);

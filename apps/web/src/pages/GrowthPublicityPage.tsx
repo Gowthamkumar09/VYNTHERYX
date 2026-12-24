@@ -5,7 +5,7 @@ import type {
   GrowthCampaignItemDTO,
   GrowthProfileDTO,
   ProviderDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   BarChart3,
   Calendar,
@@ -148,7 +148,7 @@ export function GrowthPublicityPage({
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-violet-500/10 border border-violet-500/25 text-[11px] font-mono text-violet-300 mb-2">
             <Megaphone className="w-3 h-3" />
-            VYNTRIX GROWTH & PUBLICITY ENGINE (ETHICAL ORGANIC GROWTH)
+            VYNTHERYX GROWTH & PUBLICITY ENGINE (ETHICAL ORGANIC GROWTH)
           </div>
           <h1 className="font-display text-2xl font-bold text-white">
             Repository Marketing, Launch Campaigns & Content Studio
@@ -184,7 +184,7 @@ export function GrowthPublicityPage({
         </div>
       )}
 
-      {/* Organisation Open-Source Growth Metrics (Gowthamkumar09/VYNTRIX) */}
+      {/* Organisation Open-Source Growth Metrics (Gowthamkumar09/VYNTHERYX) */}
       {orgGrowth && (
         <div className="rounded-2xl border border-cyan-500/25 bg-[#0C1018] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

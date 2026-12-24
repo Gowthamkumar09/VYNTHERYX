@@ -1,6 +1,6 @@
 # Python Engineer
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/python-engineer`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/python-engineer`).
 
 Audits Python modules for unsafe eval/pickle usage, syntax compilation via py_compile, and unittest verification.
 

@@ -6,10 +6,10 @@ import type {
   DailyCommitItemDTO,
   DailyEngineeringReportDTO,
   IssueCategory,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { GithubEcosystemEngine } from './github-ecosystem.js';
 import { getIstParts } from './scheduler.js';
 import {
@@ -102,6 +102,8 @@ export function shouldCommitDailyReport(
 ): boolean {
   return (
     env.GITHUB_ACTIONS === 'true' ||
+    env.VYNTHERYX_COMMIT_DAILY_REPORT === '1' ||
+    env.VYNTHERYX_COMMIT_DAILY_REPORT === 'true' ||
     env.VYNTRIX_COMMIT_DAILY_REPORT === '1' ||
     env.VYNTRIX_COMMIT_DAILY_REPORT === 'true'
   );
@@ -164,7 +166,7 @@ export function dailyRunOutcome(params: {
 
 export class DailyEngineeringEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly ecosystem: GithubEcosystemEngine,
     private readonly config: AppConfig,
@@ -349,7 +351,7 @@ export class DailyEngineeringEngine {
 }>({
           temperature: 0.25,
           maxTokens: 2048,
-          systemInstruction: `You are VYNTRIX Chief Engineering Intelligence analyzing real repository telemetry.
+          systemInstruction: `You are VYNTHERYX Chief Engineering Intelligence analyzing real repository telemetry.
 Propose up to ${remainingSlots} genuine, concrete, testable improvements across the inspected repositories (focusing on unit tests, security hardening, edge-case bug fixes, performance optimizations, or missing validation—NEVER trivial formatting or meaningless README whitespace edits).
 Open-issue work is already queued separately; do NOT propose anything duplicating the queued issues listed by the user.
 Each targetFiles entry MUST be an existing file or a new test file under test/ inside the chosen repoFullName.`,
@@ -530,7 +532,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           const patchRes = await this.gateway.generateJson<ProposedPatch>({
             temperature: 0.15,
             maxTokens: 4096,
-            systemInstruction: `You are ${task.assignedAgent} inside VYNTRIX executing a genuine engineering improvement.
+            systemInstruction: `You are ${task.assignedAgent} inside VYNTHERYX executing a genuine engineering improvement.
 Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact. TEST PATH CONTRACT: tests only count in executed locations — apps/api/test/*.test.ts, agents/_shared/test/*.test.mjs (shared code), or agents/<agent>/test/agent.test.mjs. Never put tests in test/, tests/, or __tests__/ at repo root; guardrails reject unexecuted test files.`,
             messages: [
               {
@@ -747,7 +749,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
       }
 
       const summaryMd = [
-        `# VYNTRIX Daily Engineering Report — ${ist.dateIst}`,
+        `# VYNTHERYX Daily Engineering Report — ${ist.dateIst}`,
         '',
         `- **Trigger:** \`${triggerType}\``,
         `- **Repositories Inspected:** ${repoMap.size}`,
@@ -881,7 +883,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
       const msg = err instanceof Error ? err.message : String(err);
       failedOperations.push(msg);
       const summaryMarkdown = [
-        `# VYNTRIX Daily Engineering Report — ${ist.dateIst}`,
+        `# VYNTHERYX Daily Engineering Report — ${ist.dateIst}`,
         '',
         'Daily Engineering Workflow failed before completion.',
         '',

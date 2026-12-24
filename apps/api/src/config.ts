@@ -7,12 +7,23 @@ const rootDir = path.resolve(__dirname, '..', '..', '..');
 
 dotenv.config({ path: path.join(rootDir, '.env') });
 
+// Rename migration (2026-12-24): VYNTRIX -> VYNTHERYX. Legacy VYNTRIX_*
+// environment variables (existing Render/GitHub secrets) keep working as
+// fallbacks until they are renamed to VYNTHERYX_*.
+for (const [key, value] of Object.entries(process.env)) {
+  if (key.startsWith('VYNTRIX_')) {
+    const renamed = `VYNTHERYX_${key.slice('VYNTRIX_'.length)}`;
+    if (process.env[renamed] === undefined) process.env[renamed] = value;
+  }
+}
+
+
 export interface SchedulerConfig {
   /**
    * Opt-in in-process 24/7 scheduler. Default OFF so tests, local dev and
    * GitHub-Actions-driven deployments never double-run jobs or burn the
    * Groq free-tier budget. Enable on a long-lived host with
-   * VYNTRIX_SCHEDULER=1.
+   * VYNTHERYX_SCHEDULER=1.
    */
   enabled: boolean;
   /** How often the scheduler checks whether a job is due. */
@@ -32,16 +43,16 @@ export interface SchedulerConfig {
 
 export interface AppRepoConfig {
   /**
-   * Opt-in (VYNTRIX_CREATE_APP_REPOS=1): publish each verified generated
+   * Opt-in (VYNTHERYX_CREATE_APP_REPOS=1): publish each verified generated
    * app as its own public repo owner/<slug>. Default OFF.
    */
   enabled: boolean;
   /**
-   * VYNTRIX_GITHUB_PAT. Required when enabled: the Actions GITHUB_TOKEN
+   * VYNTHERYX_GITHUB_PAT. Required when enabled: the Actions GITHUB_TOKEN
    * cannot create user repositories. Never log this value.
    */
   pat: string;
-  /** VYNTRIX_GITHUB_OWNER; empty = derive from the main repo full name. */
+  /** VYNTHERYX_GITHUB_OWNER; empty = derive from the main repo full name. */
   owner: string;
 }
 
@@ -111,32 +122,32 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const host = process.env.HOST || (isProduction ? '0.0.0.0' : '127.0.0.1');
   const dbPath = path.resolve(
     rootDir,
-    process.env.VYNTRIX_DB_PATH || './data/vyntrix.db',
+    process.env.VYNTHERYX_DB_PATH || './data/vyntheryx.db',
   );
   const keyPath = path.resolve(
     rootDir,
-    process.env.VYNTRIX_KEY_PATH || './data/.vyntrix.key',
+    process.env.VYNTHERYX_KEY_PATH || './data/.vyntheryx.key',
   );
 
-  const corsOrigins = (process.env.VYNTRIX_CORS_ORIGINS || '')
+  const corsOrigins = (process.env.VYNTHERYX_CORS_ORIGINS || '')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
 
   const scheduler: SchedulerConfig = {
-    enabled: parseBooleanEnv(process.env.VYNTRIX_SCHEDULER),
+    enabled: parseBooleanEnv(process.env.VYNTHERYX_SCHEDULER),
     tickMs:
-      parseIntEnv(process.env.VYNTRIX_SCHEDULER_TICK_SECONDS, 30, 5, 3600) *
+      parseIntEnv(process.env.VYNTHERYX_SCHEDULER_TICK_SECONDS, 30, 5, 3600) *
       1000,
     discoveryIntervalMs:
-      parseIntEnv(process.env.VYNTRIX_DISCOVERY_INTERVAL_HOURS, 6, 1, 168) *
+      parseIntEnv(process.env.VYNTHERYX_DISCOVERY_INTERVAL_HOURS, 6, 1, 168) *
       60 *
       60 *
       1000,
-    dailyHourIst: parseIntEnv(process.env.VYNTRIX_DAILY_HOUR_IST, 6, 0, 23),
-    dailyMinuteIst: parseIntEnv(process.env.VYNTRIX_DAILY_MINUTE_IST, 0, 0, 59),
+    dailyHourIst: parseIntEnv(process.env.VYNTHERYX_DAILY_HOUR_IST, 6, 0, 23),
+    dailyMinuteIst: parseIntEnv(process.env.VYNTHERYX_DAILY_MINUTE_IST, 0, 0, 59),
     jobGapMs:
-      parseIntEnv(process.env.VYNTRIX_JOB_GAP_SECONDS, 60, 0, 3600) * 1000,
+      parseIntEnv(process.env.VYNTHERYX_JOB_GAP_SECONDS, 60, 0, 3600) * 1000,
   };
 
   return {
@@ -144,7 +155,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     isProduction,
     port,
     host,
-    trustProxy: parseBooleanEnv(process.env.VYNTRIX_TRUST_PROXY),
+    trustProxy: parseBooleanEnv(process.env.VYNTHERYX_TRUST_PROXY),
     dbPath,
     keyPath,
     rootDir,
@@ -152,11 +163,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     reportsDir: path.join(rootDir, 'reports'),
     documentationDir: path.join(rootDir, 'documentation'),
     bugReportsDir: path.join(rootDir, 'bug-reports'),
-    webDistDir: process.env.VYNTRIX_WEB_DIST
-      ? path.resolve(rootDir, process.env.VYNTRIX_WEB_DIST)
+    webDistDir: process.env.VYNTHERYX_WEB_DIST
+      ? path.resolve(rootDir, process.env.VYNTHERYX_WEB_DIST)
       : path.join(rootDir, 'apps', 'web', 'dist'),
     githubToken: process.env.GITHUB_TOKEN || '',
-    apiToken: process.env.VYNTRIX_API_TOKEN || '',
+    apiToken: process.env.VYNTHERYX_API_TOKEN || '',
     corsOrigins: corsOrigins.length
       ? corsOrigins
       : [
@@ -167,9 +178,9 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         ],
     scheduler,
     appRepos: {
-      enabled: parseBooleanEnv(process.env.VYNTRIX_CREATE_APP_REPOS),
-      pat: process.env.VYNTRIX_GITHUB_PAT || '',
-      owner: (process.env.VYNTRIX_GITHUB_OWNER || '').trim(),
+      enabled: parseBooleanEnv(process.env.VYNTHERYX_CREATE_APP_REPOS),
+      pat: process.env.VYNTHERYX_GITHUB_PAT || '',
+      owner: (process.env.VYNTHERYX_GITHUB_OWNER || '').trim(),
     },
     envProviders: {
       groqApiKey: process.env.GROQ_API_KEY || '',

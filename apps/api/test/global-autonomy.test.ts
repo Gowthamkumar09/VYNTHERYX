@@ -13,7 +13,7 @@ import {
   parseSourcePayload,
 } from '../src/engine/global-intelligence.js';
 
-describe('VYNTRIX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptance', () => {
+describe('VYNTHERYX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptance', () => {
   it('parses real source formats (ArXiv XML, HN Algolia JSON, GitHub Search, Dev.to) and scores opportunities', () => {
     const arxivXml = `<feed><entry><id>https://arxiv.org/abs/2601.0001</id><title>Automated Repair Benchmarks</title><summary>Study of repair tools.</summary></entry></feed>`;
     const arxivItems = parseSourcePayload(
@@ -42,7 +42,7 @@ describe('VYNTRIX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptance
   });
 
   it('verifies all 25 modular agents in monorepo registry, runs Global Discovery with deduplication & source error recovery, and validates Python & failed-build guards', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntrix-global-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-global-'));
     const repoRoot = path.resolve(process.cwd(), '..', '..');
 
     const scriptedAdapter: ProviderAdapter = {
@@ -113,7 +113,7 @@ describe('VYNTRIX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptance
             proposedSolution: 'Deterministic Python module & test suite.',
             keyFeatures: ['Checkpoints threshold alert', 'Zero external dependencies'],
             apiDocumentation: 'evaluate_wal(frames, threshold)',
-            readmeMarkdown: '# WAL Checkpoint Monitor\nCreated by VYNTRIX AI',
+            readmeMarkdown: '# WAL Checkpoint Monitor\nCreated by VYNTHERYX AI',
             files: [
               { relativePath: 'requirements.txt', content: '# Standard library Python 3.11+\n' },
               { relativePath: 'src/__init__.py', content: '' },

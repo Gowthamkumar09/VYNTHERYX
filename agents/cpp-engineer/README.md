@@ -1,6 +1,6 @@
 # C++ Engineer
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/cpp-engineer`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/cpp-engineer`).
 
 Audits modern C++ (C++17/20) codebases for RAII hygiene, include guards, and g++ compilation verification.
 

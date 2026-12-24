@@ -3,8 +3,8 @@
   "name": "Documentation Agent",
   "role": "Documentation Agent",
   "version": "1.0.0",
-  "description": "Validates README completeness against VYNTRIX 21-section engineering documentation standards and checks relative file links.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Documentation-Agent",
+  "description": "Validates README completeness against VYNTHERYX 21-section engineering documentation standards and checks relative file links.",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Documentation-Agent",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -23,5 +23,5 @@
     "thinkspace_add_node"
   ],
   "temperature": 0.25,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

@@ -1,6 +1,6 @@
 # C Engineer
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/c-engineer`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/c-engineer`).
 
 Audits C source code for unsafe standard library calls (gets, strcpy, sprintf) and runs gcc syntax/compilation verification.
 

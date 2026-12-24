@@ -5,7 +5,7 @@ import { EmbeddingService } from '../src/ai/embeddings.js';
 import { ModelGateway } from '../src/ai/gateway.js';
 import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/db/connection.js';
-import { VyntrixStore } from '../src/db/repositories.js';
+import { VyntheryxStore } from '../src/db/repositories.js';
 import { SecretVault } from '../src/security/vault.js';
 import { safeEvaluateMath, ToolRegistry } from '../src/tools/registry.js';
 
@@ -21,7 +21,7 @@ describe('ToolRuntime & Deterministic Math', () => {
   it('stores and searches semantic memory, transforms JSON, and blocks private SSRF hosts', async () => {
     const db = openDatabase(':memory:');
     const vault = new SecretVault(crypto.randomBytes(32));
-    const store = new VyntrixStore(db, vault);
+    const store = new VyntheryxStore(db, vault);
     const ws = store.bootstrapDefaults();
     const config = loadConfig({ dbPath: ':memory:' });
     const gateway = new ModelGateway(store, config);

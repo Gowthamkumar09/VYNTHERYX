@@ -1,6 +1,6 @@
 # Deployment Engineer Agent
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/deployment-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/deployment-agent`).
 
 Audits Dockerfile readiness, Vercel/Netlify/Render configs, and executes real HTTP /health endpoint probes.
 

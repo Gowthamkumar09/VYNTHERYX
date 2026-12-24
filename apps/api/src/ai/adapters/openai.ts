@@ -29,7 +29,7 @@ export function responseFormatFor(
   }
   return {
     type: 'json_schema',
-    json_schema: { name: 'vyntrix_structured_output', schema: jsonSchema },
+    json_schema: { name: 'vyntheryx_structured_output', schema: jsonSchema },
   };
 }
 

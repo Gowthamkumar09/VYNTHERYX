@@ -1,6 +1,6 @@
 # DARC Edge Video Accelerator
 
-> **Created by VYNTRIX AI** — Autonomous Multi-Language Software Engineering Platform (`Gowthamkumar09/VYNTRIX`)
+> **Created by VYNTHERYX AI** — Autonomous Multi-Language Software Engineering Platform (`Gowthamkumar09/VYNTHERYX`)
 
 Training-free Defect-Adaptive Reanchoring Controller (DARC) for video
 world models on edge devices, in zero-dependency Python (stdlib 3.11+).
@@ -46,4 +46,4 @@ local module; no network service is exposed.
 
 ## License
 
-MIT License — Created by VYNTRIX AI.
+MIT License — Created by VYNTHERYX AI.

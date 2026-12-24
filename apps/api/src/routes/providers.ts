@@ -1,11 +1,11 @@
-import { CreateProviderSchema, UpdateProviderSchema } from '@vyntrix/shared';
+import { CreateProviderSchema, UpdateProviderSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
-import type { VyntrixRuntime } from '../app.js';
+import type { VyntheryxRuntime } from '../app.js';
 import { RECOMMENDED_GEMINI_MODELS } from '../ai/adapters/gemini.js';
 
 export function registerProviderRoutes(
   app: FastifyInstance,
-  rt: VyntrixRuntime,
+  rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/providers', async () => {
     return {

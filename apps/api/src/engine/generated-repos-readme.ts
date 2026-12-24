@@ -1,5 +1,5 @@
 /**
- * Auto-maintained README table of repositories VYNTRIX created.
+ * Auto-maintained README table of repositories VYNTHERYX created.
  *
  * The daily CLI calls `upsertGeneratedRepoRow` only after an app repo
  * publish succeeds (published/updated), then commits README.md. Rows live
@@ -8,8 +8,8 @@
  * instead of duplicating it.
  */
 
-export const GENERATED_REPOS_START = '<!-- VYNTRIX:GENERATED-REPOS:START -->';
-export const GENERATED_REPOS_END = '<!-- VYNTRIX:GENERATED-REPOS:END -->';
+export const GENERATED_REPOS_START = '<!-- VYNTHERYX:GENERATED-REPOS:START -->';
+export const GENERATED_REPOS_END = '<!-- VYNTHERYX:GENERATED-REPOS:END -->';
 
 export interface GeneratedRepoEntry {
   slug: string;
@@ -121,9 +121,9 @@ export function upsertGeneratedRepoRow(readme: string, entry: GeneratedRepoEntry
   }
   const section = [
     '',
-    '## Repositories Created by VYNTRIX',
+    '## Repositories Created by VYNTHERYX',
     '',
-    'Every repository below was built, tested and published autonomously by VYNTRIX. This table updates itself on each successful daily publish.',
+    'Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish.',
     '',
     table,
     '',

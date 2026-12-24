@@ -8,7 +8,7 @@ const execFileAsync = promisify(execFile);
 const AGENTS_ROOT = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * Discovers all modular agents registered inside the VYNTRIX/agents directory.
+ * Discovers all modular agents registered inside the VYNTHERYX/agents directory.
  */
 export function discoverAgents(agentsDir = AGENTS_ROOT) {
   if (!fs.existsSync(agentsDir)) return [];
@@ -47,7 +47,7 @@ export async function executeRegisteredAgent(slugOrName, input = {}, agentsDir =
       a.role.toLowerCase() === String(slugOrName).toLowerCase(),
   );
   if (!target) {
-    throw new Error(`Registered VYNTRIX agent not found: ${slugOrName}`);
+    throw new Error(`Registered VYNTHERYX agent not found: ${slugOrName}`);
   }
   const entryPath = path.join(target.directory, target.entrypoint || 'src/agent.mjs');
   const mod = await import(pathToFileURL(entryPath).href);

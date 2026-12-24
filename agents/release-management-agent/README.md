@@ -1,6 +1,6 @@
 # Release Management Engineer
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/release-management-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/release-management-agent`).
 
 Computes deterministic SemVer releases from conventional commits, validates changelogs, and prepares verified release notes.
 

@@ -5,10 +5,10 @@ import { promisify } from 'node:util';
 import type {
   CreateApplicationInput,
   GeneratedApplicationDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
 import {
   collectLocalExistingApps,
@@ -72,7 +72,7 @@ function sanitizeSlug(raw: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-  return cleaned || `vyntrix-app-${Date.now().toString(36)}`;
+  return cleaned || `vyntheryx-app-${Date.now().toString(36)}`;
 }
 
 function safeResolveChildPath(rootDir: string, relPath: string): string {
@@ -421,7 +421,7 @@ function build21SectionReadme(params: {
   return [
     `# ${bp.name}`,
     '',
-    `> **Created by VYNTRIX AI** — Autonomous Multi-Language Software Engineering Platform (\`Gowthamkumar09/VYNTRIX\`)`,
+    `> **Created by VYNTHERYX AI** — Autonomous Multi-Language Software Engineering Platform (\`Gowthamkumar09/VYNTHERYX\`)`,
     '',
     `## 1. Project Description`,
     bp.description,
@@ -486,7 +486,7 @@ function build21SectionReadme(params: {
     '```',
     '',
     `## 15. Screenshots & Demo Verification`,
-    'Build and test logs are captured directly in the VYNTRIX Control Center upon verification.',
+    'Build and test logs are captured directly in the VYNTHERYX Control Center upon verification.',
     '',
     `## 16. Security Considerations`,
     'Inputs are validated at entry boundaries, no hardcoded secrets are stored, and tests verify failure paths. See [SECURITY.md](./SECURITY.md).',
@@ -495,20 +495,20 @@ function build21SectionReadme(params: {
     'Standalone single-node local workspace module unless paired with external cloud deployment credentials.',
     '',
     `## 18. Future Improvements`,
-    '- Extended benchmark coverage and automated release packaging via VYNTRIX Continuous Maintenance.',
+    '- Extended benchmark coverage and automated release packaging via VYNTHERYX Continuous Maintenance.',
     '',
     `## 19. Contribution Guidelines`,
     'See [CONTRIBUTING.md](./CONTRIBUTING.md) and open Pull Requests verified with automated checks.',
     '',
     `## 20. License`,
-    'MIT License — see [LICENSE](./LICENSE). Created by VYNTRIX AI.',
+    'MIT License — see [LICENSE](./LICENSE). Created by VYNTHERYX AI.',
     '',
   ].join('\n');
 }
 
 export class AutonomousAppFactory {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly config: AppConfig,
     private readonly runner: AppRunner,
@@ -573,14 +573,14 @@ Mandatory files:
       temperature: 0.2,
       maxTokens: 8192,
       systemInstruction: [
-        'You are the VYNTRIX Autonomous Application Factory & Multi-Language Software Factory coordinating Software Architect, Language Engineers (C, C++, Python, Java, Node.js), Security Engineer, Test Engineer, and Documentation Agent.',
+        'You are the VYNTHERYX Autonomous Application Factory & Multi-Language Software Factory coordinating Software Architect, Language Engineers (C, C++, Python, Java, Node.js), Security Engineer, Test Engineer, and Documentation Agent.',
         '',
         requestedLang === 'auto'
           ? 'Select the single best-suited language among ["nodejs", "python", "c", "cpp", "java"] for the build request, and follow that language file contract accurately.'
           : '',
         languageSpec,
-        'Include "vyntrix.meta.json" declaring { "createdBy": "VYNTRIX AI", "language": "...", "name": "...", "category": "..." }.',
-        'Keep "readmeMarkdown" concise (<400 chars — VYNTRIX automatically expands all 21 documentation sections) and keep every generated code file clean and valid JSON.',
+        'Include "vyntheryx.meta.json" declaring { "createdBy": "VYNTHERYX AI", "language": "...", "name": "...", "category": "..." }.',
+        'Keep "readmeMarkdown" concise (<400 chars — VYNTHERYX automatically expands all 21 documentation sections) and keep every generated code file clean and valid JSON.',
         'Honesty rule: "keyFeatures", "description" and "apiDocumentation" must name ONLY behaviour implemented in the generated source files. No pipelines, fine-tuning, perception or distributed claims unless that code exists.',
         'Tests must contain at least 3 real assertions on behaviour (happy path + edge/error), never trivial assert-true.',
         'Provide "exampleCommand" (one runnable command) and "exampleOutput" (its real expected output).',
@@ -708,7 +708,7 @@ Mandatory files:
         'CONTRIBUTING.md',
         'SECURITY.md',
         'LICENSE',
-        'vyntrix.meta.json',
+        'vyntheryx.meta.json',
       ]),
     ].sort();
     const readmeContent = build21SectionReadme({
@@ -741,13 +741,13 @@ Mandatory files:
       'utf8',
     );
 
-    const metaPath = path.join(appRoot, 'vyntrix.meta.json');
+    const metaPath = path.join(appRoot, 'vyntheryx.meta.json');
     if (!fs.existsSync(metaPath)) {
       fs.writeFileSync(
         metaPath,
         JSON.stringify(
           {
-            createdBy: 'VYNTRIX AI',
+            createdBy: 'VYNTHERYX AI',
             name: bp.name,
             slug: uniqueSlug,
             category: bp.category || input.category || 'SaaS Platform',

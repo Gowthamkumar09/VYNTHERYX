@@ -1,10 +1,10 @@
 # Testing Engineer Agent
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/testing-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/testing-agent`).
 
 Discovers and executes automated test suites in isolated child processes and reports exact pass/fail evidence.
 
-*Migrated from standalone repository: https://github.com/Gowthamkumar09/VYNTRIX-Testing-Agent*
+*Migrated from standalone repository: https://github.com/Gowthamkumar09/VYNTHERYX-Testing-Agent*
 
 ## Capabilities
 - Recursively discovers *.test.mjs / *.test.js test files

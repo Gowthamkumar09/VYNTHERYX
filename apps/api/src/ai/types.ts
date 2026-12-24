@@ -1,4 +1,4 @@
-import type { ProviderType } from '@vyntrix/shared';
+import type { ProviderType } from '@vyntheryx/shared';
 
 export interface ToolSchema {
   name: string;

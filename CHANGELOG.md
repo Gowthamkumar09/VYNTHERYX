@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **VYNTRIX — Autonomous Intelligence. Infinite Engineering.** are documented here.
+All notable changes to **VYNTHERYX — Autonomous Intelligence. Infinite Engineering.** are documented here.
 
 ## [2.0.0] - 2026-12-19
 ### Added
@@ -13,4 +13,4 @@ All notable changes to **VYNTRIX — Autonomous Intelligence. Infinite Engineeri
 
 ## [1.0.0] - 2026-12-18
 ### Added
-- Initial VYNTRIX Cognitive Engine, 9 cognitive modes, ThinkSpace 8-Role Innovation Lab, AES-256-GCM Secret Vault, GitHub Ecosystem tracker, and `06:00 AM IST` persistent scheduler.
+- Initial VYNTHERYX Cognitive Engine, 9 cognitive modes, ThinkSpace 8-Role Innovation Lab, AES-256-GCM Secret Vault, GitHub Ecosystem tracker, and `06:00 AM IST` persistent scheduler.

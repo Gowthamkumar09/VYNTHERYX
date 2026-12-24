@@ -1,4 +1,7 @@
-# VYNTRIX
+# VYNTHERYX
+
+> Renamed from VYNTRIX to **VYNTHERYX** on 2026-12-24 (name collision with existing AI companies). Legacy `VYNTRIX_*` env vars still work as fallbacks; rename secrets to `VYNTHERYX_*` when convenient. Historical daily reports keep the old name.
+
 
 *Insert existing project description here...*
 
@@ -6,7 +9,7 @@
 
 ## Security Hardening
 
-The following checklist outlines the essential security hardening steps for each agent in the VYNTRIX ecosystem. Follow these guidelines when developing or extending agents to ensure robust protection against common attack vectors.
+The following checklist outlines the essential security hardening steps for each agent in the VYNTHERYX ecosystem. Follow these guidelines when developing or extending agents to ensure robust protection against common attack vectors.
 
 ### General Hardening Principles (applies to all agents)
 - **Input Validation**: Sanitize and validate all external inputs before processing. Use strict schemas or type checks.
@@ -40,15 +43,15 @@ The following checklist outlines the essential security hardening steps for each
 
 *For a deeper dive into security practices, see the project's [SECURITY.md](SECURITY.md) file.*
 
-## Repositories Created by VYNTRIX
+## Repositories Created by VYNTHERYX
 
-Every repository below was built, tested and published autonomously by VYNTRIX. This table updates itself on each successful daily publish.
+Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish.
 
-<!-- VYNTRIX:GENERATED-REPOS:START -->
+<!-- VYNTHERYX:GENERATED-REPOS:START -->
 | Repository | What it does | Created |
 | --- | --- | --- |
 | [stridekv-sdk](https://github.com/Gowthamkumar09/stridekv-sdk) | A lightweight Python SDK that simulates adaptive KV‑cache reuse for long‑context decoding, letting developers experiment with cache‑working‑set strategies without external dependencies. | 2026-12-22 |
 | [demographic-bias-auditor](https://github.com/Gowthamkumar09/demographic-bias-auditor) | CLI tool to compute demographic bias scores for occupations from provided demographic counts. | 2026-12-23 |
 | [demographic-bias-t2i-evaluator](https://github.com/Gowthamkumar09/demographic-bias-t2i-evaluator) | A lightweight Python library that lets developers register any text‑to‑image model and compute simple demographic bias metrics (e.g., gender representation) over a set of prompts. | 2026-12-23 |
 | [stridekv-python-sdk](https://github.com/Gowthamkumar09/stridekv-python-sdk) | Python SDK for adaptive KV‑cache reuse in long‑context decoding. | 2026-12-23 |
-<!-- VYNTRIX:GENERATED-REPOS:END -->
+<!-- VYNTHERYX:GENERATED-REPOS:END -->

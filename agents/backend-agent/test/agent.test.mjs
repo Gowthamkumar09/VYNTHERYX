@@ -15,10 +15,10 @@ test('secret detection covers DATABASE_URL and values are never partially shown'
     assert.equal(isSecretKey(k), true, k);
   }
   assert.equal(maskEnvValue('postgres://user:pass@host/db'), '********');
-  process.env.VYNTRIX_TEST_SECRET = 'hunter2';
-  assert.equal(getEnvVar('VYNTRIX_TEST_SECRET'), 'hunter2');
-  delete process.env.VYNTRIX_TEST_SECRET;
-  assert.throws(() => getEnvVar('VYNTRIX_TEST_SECRET', { required: true }), /Missing required/);
+  process.env.VYNTHERYX_TEST_SECRET = 'hunter2';
+  assert.equal(getEnvVar('VYNTHERYX_TEST_SECRET'), 'hunter2');
+  delete process.env.VYNTHERYX_TEST_SECRET;
+  assert.throws(() => getEnvVar('VYNTHERYX_TEST_SECRET', { required: true }), /Missing required/);
 });
 
 test('limitedFetch works without bottleneck dependency', async () => {

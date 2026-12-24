@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const AGENT_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DEFAULT_MODEL_DIR =
-  process.env.VYNTRIX_MODEL_DIR || path.join(AGENT_DIR, 'models');
+  process.env.VYNTHERYX_MODEL_DIR || process.env.VYNTRIX_MODEL_DIR || path.join(AGENT_DIR, 'models');
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
 /**

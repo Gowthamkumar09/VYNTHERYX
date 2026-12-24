@@ -12,6 +12,6 @@
   - `src/app.py`
   - `tests/__init__.py`
   - `tests/test_app.py`
-  - `vyntrix.meta.json`
+  - `vyntheryx.meta.json`
 
 Provide a thin SDK that stores items with explicit scope tags and retrieves only matching scopes, guaranteeing coverage for the requested scope while keeping compute linear in the number of items of that scope.

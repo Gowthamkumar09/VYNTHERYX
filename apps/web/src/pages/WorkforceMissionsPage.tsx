@@ -6,7 +6,7 @@ import type {
   OrchestrationStrategy,
   ProviderDTO,
   ThinkSpaceDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   Bot,
   Cpu,
@@ -242,7 +242,7 @@ export function WorkforceMissionsPage({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-bold text-white">
-              VYNTRIX Autonomous AI Workforce ({agents.length} Specialist Agents)
+              VYNTHERYX Autonomous AI Workforce ({agents.length} Specialist Agents)
             </h1>
             <p className="text-sm text-slate-400 mt-1">
               Every specialist carries defined input/output schemas, authorized tools, temperature routing, and real SQLite performance telemetry.

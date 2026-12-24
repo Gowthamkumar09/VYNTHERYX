@@ -1,6 +1,6 @@
 # GitHub Engineer Agent
 
-> Part of the unified **VYNTRIX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTRIX/agents/github-agent`).
+> Part of the unified **VYNTHERYX Autonomous AI Engineering Organisation** (`Gowthamkumar09/VYNTHERYX/agents/github-agent`).
 
 Enforces conventional commits, branch naming hygiene, PR verification, and safe zero-force-push Git automation.
 

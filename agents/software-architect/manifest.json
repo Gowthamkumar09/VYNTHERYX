@@ -4,7 +4,7 @@
   "role": "Software Architect Agent",
   "version": "1.0.0",
   "description": "Analyzes repository module graphs, enforces clean layer boundaries, and detects circular dependencies.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Software-Architect",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Software-Architect",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -25,5 +25,5 @@
     "json_transform"
   ],
   "temperature": 0.2,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

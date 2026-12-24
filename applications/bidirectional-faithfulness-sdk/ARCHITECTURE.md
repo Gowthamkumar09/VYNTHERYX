@@ -3,7 +3,7 @@
 - **Language:** python
 - **Modules:**
   - `requirements.txt`
-  - `vyntrix.meta.json`
+  - `vyntheryx.meta.json`
   - `src/__init__.py`
   - `src/app.py`
   - `tests/__init__.py`

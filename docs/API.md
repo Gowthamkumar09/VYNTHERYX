@@ -1,4 +1,4 @@
-# VYNTRIX REST & SSE API Reference
+# VYNTHERYX REST & SSE API Reference
 
 Base URL: `http://127.0.0.1:4310/api/v1`
 

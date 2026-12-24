@@ -4,7 +4,7 @@
  * Before proposing work, agents read recent daily reports, shipped/failed
  * patch titles and open issues, and dedupe against them — the duplicate
  * issues #4/#5 happened because nothing checked what was already done.
- * Pure helpers here; persistence stays in VyntrixStore.
+ * Pure helpers here; persistence stays in VyntheryxStore.
  */
 
 export interface SharedMemory {

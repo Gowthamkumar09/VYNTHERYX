@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { describe, it } from 'node:test';
 import { buildApp } from '../src/app.js';
 
-describe('VYNTRIX REST API Integration', () => {
+describe('VYNTHERYX REST API Integration', () => {
   it('serves health, workspaces, providers, memory, thinkspaces, and returns 428 when unconfigured', async () => {
     const { app, runtime } = await buildApp({
       configOverrides: {

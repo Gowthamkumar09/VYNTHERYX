@@ -167,7 +167,7 @@ class EcosystemTestAdapter implements ProviderAdapter {
           category: 'Finance Application',
           techStack: ['Node.js 24', 'node:sqlite', 'HTML/CSS'],
           readmeMarkdown:
-            '# LedgerPulse\n\nLedgerPulse is an autonomous, zero-dependency Node.js 24 and SQLite financial ledger built for remote engineering teams.\n\n## Installation\nRun `node server.mjs` inside the application directory.\n\n## API & Usage\nPOST `/api/expenses` with `{ title, amount }` and GET `/api/expenses` for persistent SQLite storage.\n\n## Verification & Tests\nRun `node --test` to verify database persistence and endpoint behavior.\n\nCreated by VYNTRIX AI',
+            '# LedgerPulse\n\nLedgerPulse is an autonomous, zero-dependency Node.js 24 and SQLite financial ledger built for remote engineering teams.\n\n## Installation\nRun `node server.mjs` inside the application directory.\n\n## API & Usage\nPOST `/api/expenses` with `{ title, amount }` and GET `/api/expenses` for persistent SQLite storage.\n\n## Verification & Tests\nRun `node --test` to verify database persistence and endpoint behavior.\n\nCreated by VYNTHERYX AI',
           files: [
             {
               relativePath: 'package.json',
@@ -237,7 +237,7 @@ class EcosystemTestAdapter implements ProviderAdapter {
       return {
         text: JSON.stringify({
           seoDescription: 'Fast zero-dependency Node.js + SQLite expense ledger.',
-          topics: ['nodejs', 'sqlite', 'finance', 'vyntrix'],
+          topics: ['nodejs', 'sqlite', 'finance', 'vyntheryx'],
           readmeRecommendations: ['Add screenshot preview'],
           targetCommunities: [
             {
@@ -296,7 +296,7 @@ class EcosystemTestAdapter implements ProviderAdapter {
   }
 }
 
-describe('VYNTRIX Full Ecosystem (Factory, Runner, Bug Repair, Scheduler, Growth)', () => {
+describe('VYNTHERYX Full Ecosystem (Factory, Runner, Bug Repair, Scheduler, Growth)', () => {
   it('computes IST schedule times and README SEO score deterministically', () => {
     const ist = getIstParts(new Date('2026-12-18T00:15:00Z')); // 05:45 IST
     assert.equal(ist.dateIst, '2026-12-18');
@@ -308,13 +308,13 @@ describe('VYNTRIX Full Ecosystem (Factory, Runner, Bug Repair, Scheduler, Growth
     const seo = computeReadmeSeoScore(
       '# App\n\n## Installation\nSetup steps...\n\n## API Usage & Examples\nGET /health\n\n## Tests\nnode --test\n\n' +
         'a'.repeat(300) +
-        '\nCreated by VYNTRIX AI',
+        '\nCreated by VYNTHERYX AI',
     );
     assert.equal(seo.score, 100);
   });
 
   it('executes Innovation Lab, App Factory, live preview HTTP check, bug scan + autonomous repair, scheduler, and Growth Engine', async () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntrix-eco-'));
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-eco-'));
     const { app, runtime } = await buildApp({
       disableScheduler: true,
       masterKeyBuffer: crypto.randomBytes(32),

@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<
               Something went wrong
             </h2>
             <p className="text-xs text-slate-400">
-              The VYNTRIX interface hit an unexpected error. Your data and the
+              The VYNTHERYX interface hit an unexpected error. Your data and the
               automation are unaffected.
             </p>
             <p className="text-[11px] font-mono text-red-300 break-words">

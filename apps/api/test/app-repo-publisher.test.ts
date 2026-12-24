@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   AppRepoPublisher,
   appRepoConfigFromEnv,
-  VYNTRIX_APP_REPO_MARKER,
+  VYNTHERYX_APP_REPO_MARKER,
 } from '../src/engine/app-repo-publisher.js';
 
 type Call = { method: string; url: string; body?: Record<string, unknown> };
@@ -58,8 +58,8 @@ const enabled = { enabled: true, pat: 'github_pat_testsecret123456', owner: '' }
 test('config is opt-in and reads PAT from env', () => {
   assert.equal(appRepoConfigFromEnv({}).enabled, false);
   const cfg = appRepoConfigFromEnv({
-    VYNTRIX_CREATE_APP_REPOS: '1',
-    VYNTRIX_GITHUB_PAT: 'x',
+    VYNTHERYX_CREATE_APP_REPOS: '1',
+    VYNTHERYX_GITHUB_PAT: 'x',
   });
   assert.equal(cfg.enabled, true);
   assert.equal(cfg.pat, 'x');
@@ -76,13 +76,13 @@ test('disabled or missing PAT skips without any API call', async () => {
     { fetchFn },
   ).publish(input);
   assert.equal(off.status, 'skipped');
-  assert.match(off.reason, /repo creation skipped: VYNTRIX_CREATE_APP_REPOS/);
+  assert.match(off.reason, /repo creation skipped: VYNTHERYX_CREATE_APP_REPOS/);
   const noPat = await new AppRepoPublisher(
     { enabled: true, pat: '', owner: '' },
     { fetchFn },
   ).publish(input);
   assert.equal(noPat.status, 'skipped');
-  assert.match(noPat.reason, /VYNTRIX_GITHUB_PAT is not set/);
+  assert.match(noPat.reason, /VYNTHERYX_GITHUB_PAT is not set/);
   assert.equal(calls, 0);
 });
 
@@ -124,7 +124,7 @@ test('creates public repo (auto_init false) and pushes files', async () => {
   const create = calls.find((c) => c.url.endsWith('/user/repos'));
   assert.equal(create?.body?.auto_init, false);
   assert.equal(create?.body?.private, false);
-  assert.match(String(create?.body?.description), new RegExp(VYNTRIX_APP_REPO_MARKER));
+  assert.match(String(create?.body?.description), new RegExp(VYNTHERYX_APP_REPO_MARKER));
   const puts = calls.filter(
     (c) => c.method === 'PUT' && c.url.includes('/contents/'),
   );
@@ -136,7 +136,7 @@ test('creates public repo (auto_init false) and pushes files', async () => {
   assert.ok(calls.some((c) => c.url.endsWith('/topics')));
 });
 
-test('existing non-VYNTRIX repo is left untouched', async () => {
+test('existing non-VYNTHERYX repo is left untouched', async () => {
   const calls: Call[] = [];
   const fetchFn = (async (url: string, init?: RequestInit) => {
     calls.push({ method: init?.method ?? 'GET', url });
@@ -153,11 +153,11 @@ test('existing non-VYNTRIX repo is left untouched', async () => {
   }) as typeof fetch;
   const res = await new AppRepoPublisher(enabled, { fetchFn }).publish(input);
   assert.equal(res.status, 'skipped');
-  assert.match(res.reason, /not created by VYNTRIX/);
+  assert.match(res.reason, /not created by VYNTHERYX/);
   assert.equal(calls.length, 2); // repo list (dedupe) + exact repo check
 });
 
-test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
+test('existing VYNTHERYX repo is updated, unchanged files skipped', async () => {
   const calls: Call[] = [];
   const fetchFn = (async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -170,8 +170,8 @@ test('existing VYNTRIX repo is updated, unchanged files skipped', async () => {
     if (url.endsWith('/repos/Gowthamkumar09/demo-app') && method === 'GET') {
       return jsonResponse(200, {
         html_url: 'https://github.com/Gowthamkumar09/demo-app',
-        description: `Demo — ${VYNTRIX_APP_REPO_MARKER}`,
-        topics: ['vyntrix-generated'],
+        description: `Demo — ${VYNTHERYX_APP_REPO_MARKER}`,
+        topics: ['vyntheryx-generated'],
       });
     }
     if (method === 'GET' && url.includes('/contents/README.md')) {

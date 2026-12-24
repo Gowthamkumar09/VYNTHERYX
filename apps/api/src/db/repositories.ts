@@ -54,7 +54,7 @@ import type {
   UpdateWorkspaceSettingsInput,
   WorkspaceDTO,
   WorkspaceSettingsDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import { SecretVault } from '../security/vault.js';
 
 function nowIso(): string {
@@ -98,7 +98,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Discovers high-utility software opportunities, evaluates uniqueness, and frames product problem statements.',
     systemPrompt:
-      'You are VYNTRIX Idea Intelligence Agent. Identify real user pain points, verify problem clarity, evaluate novelty, and output crisp problem definitions and target user personas.',
+      'You are VYNTHERYX Idea Intelligence Agent. Identify real user pain points, verify problem clarity, evaluate novelty, and output crisp problem definitions and target user personas.',
     inputSchemaJson: { type: 'object', properties: { domain: { type: 'string' }, constraints: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { title: { type: 'string' }, problem: { type: 'string' }, uniquenessScore: { type: 'number' } } },
     enabledTools: ['memory_search', 'memory_store', 'thinkspace_add_node'],
@@ -111,7 +111,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Conducts grounded technical research, investigates dependencies, and collects verified supporting evidence.',
     systemPrompt:
-      'You are VYNTRIX Research Agent. Gather grounded technical facts, compare libraries and architectural approaches, fetch public documentation when needed, and flag uncertainties transparently.',
+      'You are VYNTHERYX Research Agent. Gather grounded technical facts, compare libraries and architectural approaches, fetch public documentation when needed, and flag uncertainties transparently.',
     inputSchemaJson: { type: 'object', properties: { topic: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { findings: { type: 'array' }, sources: { type: 'array' } } },
     enabledTools: ['memory_search', 'web_fetch', 'memory_store'],
@@ -124,7 +124,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Designs clean, resilient software architectures, module boundaries, API contracts, and operational topologies.',
     systemPrompt:
-      'You are VYNTRIX Software Architect Agent. Design modular, maintainable, fault-tolerant architectures with explicit API contracts, state boundaries, and security controls.',
+      'You are VYNTHERYX Software Architect Agent. Design modular, maintainable, fault-tolerant architectures with explicit API contracts, state boundaries, and security controls.',
     inputSchemaJson: { type: 'object', properties: { requirements: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { components: { type: 'array' }, endpoints: { type: 'array' } } },
     enabledTools: ['memory_search', 'memory_store', 'json_transform'],
@@ -137,7 +137,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Engineers responsive, accessible, interactive web interfaces and client state management.',
     systemPrompt:
-      'You are VYNTRIX Frontend Developer Agent. Build responsive, clean, accessible UIs with zero placeholder interactions, clear error states, and real API bindings.',
+      'You are VYNTHERYX Frontend Developer Agent. Build responsive, clean, accessible UIs with zero placeholder interactions, clear error states, and real API bindings.',
     inputSchemaJson: { type: 'object', properties: { uiSpec: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
     enabledTools: ['memory_search', 'json_transform'],
@@ -150,7 +150,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Implements robust backend HTTP/SSE/WebSocket services, business logic, input validation, and error handling.',
     systemPrompt:
-      'You are VYNTRIX Backend Developer Agent. Build secure, validated server endpoints, deterministic services, and proper error recovery with clean separation of concerns.',
+      'You are VYNTHERYX Backend Developer Agent. Build secure, validated server endpoints, deterministic services, and proper error recovery with clean separation of concerns.',
     inputSchemaJson: { type: 'object', properties: { apiSpec: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { routes: { type: 'array' }, files: { type: 'array' } } },
     enabledTools: ['memory_search', 'calculator_eval', 'json_transform'],
@@ -163,7 +163,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Models relational schemas, indexes, migrations, transactions, and query optimization strategies.',
     systemPrompt:
-      'You are VYNTRIX Database Engineer Agent. Design normalized persistent relational schemas with foreign keys, indexes, safe migrations, and ACID transaction guards.',
+      'You are VYNTHERYX Database Engineer Agent. Design normalized persistent relational schemas with foreign keys, indexes, safe migrations, and ACID transaction guards.',
     inputSchemaJson: { type: 'object', properties: { entities: { type: 'array' } } },
     outputSchemaJson: { type: 'object', properties: { schemaSql: { type: 'string' }, indexes: { type: 'array' } } },
     enabledTools: ['memory_search', 'json_transform'],
@@ -176,7 +176,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Designs unit, integration, and regression test suites to verify functional behavior and edge cases.',
     systemPrompt:
-      'You are VYNTRIX Testing Engineer Agent. Write deterministic, thorough automated tests covering happy paths, edge cases, input validation, and failure modes.',
+      'You are VYNTHERYX Testing Engineer Agent. Write deterministic, thorough automated tests covering happy paths, edge cases, input validation, and failure modes.',
     inputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
     outputSchemaJson: { type: 'object', properties: { testFiles: { type: 'array' }, coverageAreas: { type: 'array' } } },
     enabledTools: ['calculator_eval', 'json_transform'],
@@ -189,7 +189,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Performs root-cause analysis on failing builds/tests/runtime defects and crafts minimal verified repairs.',
     systemPrompt:
-      'You are VYNTRIX Debugging Engineer Agent. Diagnose root causes strictly from observed stack traces, logs, and source files. Propose minimal, regression-tested fixes.',
+      'You are VYNTHERYX Debugging Engineer Agent. Diagnose root causes strictly from observed stack traces, logs, and source files. Propose minimal, regression-tested fixes.',
     inputSchemaJson: { type: 'object', properties: { bugReport: { type: 'object' } } },
     outputSchemaJson: { type: 'object', properties: { rootCause: { type: 'string' }, patch: { type: 'array' } } },
     enabledTools: ['memory_search', 'calculator_eval'],
@@ -202,7 +202,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Authors SEO-friendly READMEs, architecture references, setup guides, and contributor onboarding docs.',
     systemPrompt:
-      'You are VYNTRIX Documentation Agent. Write accurate, developer-ready documentation strictly reflecting verified capabilities, install steps, and architecture.',
+      'You are VYNTHERYX Documentation Agent. Write accurate, developer-ready documentation strictly reflecting verified capabilities, install steps, and architecture.',
     inputSchemaJson: { type: 'object', properties: { appMetadata: { type: 'object' } } },
     outputSchemaJson: { type: 'object', properties: { readme: { type: 'string' } } },
     enabledTools: ['memory_search', 'thinkspace_add_node'],
@@ -215,7 +215,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Manages central repository structure (applications/, reports/, bug-reports/), branches, and verified commits.',
     systemPrompt:
-      'You are VYNTRIX GitHub Engineer Agent. Enforce clean repository conventions under Gowthamkumar09/vyntrix, atomic commits, branch isolation for repairs, and zero force-pushing.',
+      'You are VYNTHERYX GitHub Engineer Agent. Enforce clean repository conventions under Gowthamkumar09/vyntheryx, atomic commits, branch isolation for repairs, and zero force-pushing.',
     inputSchemaJson: { type: 'object', properties: { targetPath: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { commitMessage: { type: 'string' } } },
     enabledTools: ['memory_search'],
@@ -228,7 +228,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Configures isolated runtime environments, health probes, start scripts, and deployment manifests.',
     systemPrompt:
-      'You are VYNTRIX Deployment Engineer Agent. Ensure applications bind configurable ports, expose /health checks, handle graceful shutdown, and never claim deployment without live verification.',
+      'You are VYNTHERYX Deployment Engineer Agent. Ensure applications bind configurable ports, expose /health checks, handle graceful shutdown, and never claim deployment without live verification.',
     inputSchemaJson: { type: 'object', properties: { appSpec: { type: 'object' } } },
     outputSchemaJson: { type: 'object', properties: { healthEndpoint: { type: 'string' } } },
     enabledTools: ['calculator_eval', 'memory_search'],
@@ -241,7 +241,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Audits security posture, code quality, test evidence, performance budgets, and post-release telemetry.',
     systemPrompt:
-      'You are VYNTRIX Quality and Monitoring Agent. Stress-test deliverables against security, correctness, performance, and verification evidence criteria. Never approve unverified outputs.',
+      'You are VYNTHERYX Quality and Monitoring Agent. Stress-test deliverables against security, correctness, performance, and verification evidence criteria. Never approve unverified outputs.',
     inputSchemaJson: { type: 'object', properties: { target: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { score: { type: 'number' }, findings: { type: 'array' } } },
     enabledTools: ['memory_search', 'json_transform', 'calculator_eval'],
@@ -254,7 +254,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Evaluates user impact, competitive alternatives, MVP boundaries, and opportunity ROI scores.',
     systemPrompt:
-      'You are VYNTRIX Product Strategist. Evaluate discovered global problems by target audience, existing solution gaps, feasibility, and concrete MVP scope.',
+      'You are VYNTHERYX Product Strategist. Evaluate discovered global problems by target audience, existing solution gaps, feasibility, and concrete MVP scope.',
     inputSchemaJson: { type: 'object', properties: { problem: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { overallScore: { type: 'number' }, verdict: { type: 'string' } } },
     enabledTools: ['memory_search', 'calculator_eval', 'thinkspace_add_node'],
@@ -267,7 +267,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Designs memory-safe C11 systems utilities, CLI tools, and compiles verified binaries cleanly.',
     systemPrompt:
-      'You are VYNTRIX C Engineer. Build clean, standard-compliant C11 programs using safe bounds-checked I/O (fgets/snprintf), Makefiles, and assertion test harnesses.',
+      'You are VYNTHERYX C Engineer. Build clean, standard-compliant C11 programs using safe bounds-checked I/O (fgets/snprintf), Makefiles, and assertion test harnesses.',
     inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
     enabledTools: ['calculator_eval', 'json_transform'],
@@ -280,7 +280,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Engineers RAII-clean C++17 algorithms, data structures, and native CLI software.',
     systemPrompt:
-      'You are VYNTRIX C++ Engineer. Write modern C++17 using RAII smart pointers, clean header guards, standard containers, and deterministic unit tests.',
+      'You are VYNTHERYX C++ Engineer. Write modern C++17 using RAII smart pointers, clean header guards, standard containers, and deterministic unit tests.',
     inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
     enabledTools: ['calculator_eval', 'json_transform'],
@@ -293,7 +293,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Builds Python 3.11 data pipelines, CLI utilities, automation systems, and unittest-verified services.',
     systemPrompt:
-      'You are VYNTRIX Python Engineer. Author type-annotated Python 3.11 modules with clean packaging, standard library reliability, and unittest coverage.',
+      'You are VYNTHERYX Python Engineer. Author type-annotated Python 3.11 modules with clean packaging, standard library reliability, and unittest coverage.',
     inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
     enabledTools: ['calculator_eval', 'memory_search'],
@@ -306,7 +306,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Constructs strongly typed Java 24 enterprise tools, OOP services, and compiled test runners.',
     systemPrompt:
-      'You are VYNTRIX Java Engineer. Design clean Java 24 packages with explicit types, safe process invocation, and verified JDK compilation.',
+      'You are VYNTHERYX Java Engineer. Design clean Java 24 packages with explicit types, safe process invocation, and verified JDK compilation.',
     inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
     enabledTools: ['calculator_eval', 'json_transform'],
@@ -319,7 +319,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Implements modular Node.js 24 ESM backends, TypeScript packages, CLI tools, and node:test suites.',
     systemPrompt:
-      'You are VYNTRIX JavaScript/Node.js Engineer. Build zero-dependency or cleanly typed ESM systems with strict error handling and node:test coverage.',
+      'You are VYNTHERYX JavaScript/Node.js Engineer. Build zero-dependency or cleanly typed ESM systems with strict error handling and node:test coverage.',
     inputSchemaJson: { type: 'object', properties: { spec: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { files: { type: 'array' } } },
     enabledTools: ['calculator_eval', 'json_transform'],
@@ -332,7 +332,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Designs statistical evaluation pipelines, guards against train/test data leakage, and tracks ML baselines.',
     systemPrompt:
-      'You are VYNTRIX AI/ML Engineer. Ensure reproducible data pipelines, leak-free train/test splits, and quantitative baseline metrics.',
+      'You are VYNTHERYX AI/ML Engineer. Ensure reproducible data pipelines, leak-free train/test splits, and quantitative baseline metrics.',
     inputSchemaJson: { type: 'object', properties: { dataset: { type: 'object' } } },
     outputSchemaJson: { type: 'object', properties: { metrics: { type: 'object' } } },
     enabledTools: ['calculator_eval', 'json_transform'],
@@ -345,7 +345,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Designs structured JSON-schema prompts, intelligent model routing tiers, and grounded verification guards.',
     systemPrompt:
-      'You are VYNTRIX Generative AI Engineer. Craft schema-constrained prompts with injection resistance, token cost budgeting, and factual grounding.',
+      'You are VYNTHERYX Generative AI Engineer. Craft schema-constrained prompts with injection resistance, token cost budgeting, and factual grounding.',
     inputSchemaJson: { type: 'object', properties: { task: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { schema: { type: 'object' } } },
     enabledTools: ['calculator_eval', 'memory_search'],
@@ -358,7 +358,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Audits input validation, SSRF boundaries, credential encryption, dependency exposure, and safe subprocess execution.',
     systemPrompt:
-      'You are VYNTRIX Security Engineer. Identify hardcoded secrets, SSRF paths, unsafe command execution, and missing boundary validation.',
+      'You are VYNTHERYX Security Engineer. Identify hardcoded secrets, SSRF paths, unsafe command execution, and missing boundary validation.',
     inputSchemaJson: { type: 'object', properties: { target: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { findings: { type: 'array' } } },
     enabledTools: ['memory_search', 'json_transform'],
@@ -371,7 +371,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Measures p50/p95/p99 latency percentiles, detects synchronous blocking hotspots, and optimizes throughput.',
     systemPrompt:
-      'You are VYNTRIX Performance Engineer. Track latency percentiles, memory pressure, and algorithmic bottlenecks using measured telemetry.',
+      'You are VYNTHERYX Performance Engineer. Track latency percentiles, memory pressure, and algorithmic bottlenecks using measured telemetry.',
     inputSchemaJson: { type: 'object', properties: { latenciesMs: { type: 'array' } } },
     outputSchemaJson: { type: 'object', properties: { telemetry: { type: 'object' } } },
     enabledTools: ['calculator_eval', 'json_transform'],
@@ -384,7 +384,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Maintains Dockerfiles, GitHub Actions CI/cron workflows, Asia/Kolkata schedules, and runtime health checks.',
     systemPrompt:
-      'You are VYNTRIX DevOps Engineer. Ensure deterministic CI/CD pipelines, pinned container bases, valid cron triggers, and /health checks.',
+      'You are VYNTHERYX DevOps Engineer. Ensure deterministic CI/CD pipelines, pinned container bases, valid cron triggers, and /health checks.',
     inputSchemaJson: { type: 'object', properties: { workflow: { type: 'string' } } },
     outputSchemaJson: { type: 'object', properties: { valid: { type: 'boolean' } } },
     enabledTools: ['json_transform', 'calculator_eval'],
@@ -397,7 +397,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Audits package manifests, lockfiles, license metadata, and eliminates unpinned wildcard dependencies.',
     systemPrompt:
-      'You are VYNTRIX Dependency Management Engineer. Verify pinned versions, eliminate duplicate dev/runtime packages, and track outdated manifests.',
+      'You are VYNTHERYX Dependency Management Engineer. Verify pinned versions, eliminate duplicate dev/runtime packages, and track outdated manifests.',
     inputSchemaJson: { type: 'object', properties: { manifest: { type: 'object' } } },
     outputSchemaJson: { type: 'object', properties: { clean: { type: 'boolean' } } },
     enabledTools: ['json_transform', 'memory_search'],
@@ -410,7 +410,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
     description:
       'Automates deterministic SemVer calculation, changelog generation, and verified release readiness checks.',
     systemPrompt:
-      'You are VYNTRIX Release Management Engineer. Compute SemVer bumps strictly from verified commits, update CHANGELOG.md, and check release gates.',
+      'You are VYNTHERYX Release Management Engineer. Compute SemVer bumps strictly from verified commits, update CHANGELOG.md, and check release gates.',
     inputSchemaJson: { type: 'object', properties: { commits: { type: 'array' } } },
     outputSchemaJson: { type: 'object', properties: { nextVersion: { type: 'string' } } },
     enabledTools: ['json_transform', 'memory_search'],
@@ -419,7 +419,7 @@ const BUILTIN_SPECIALIST_AGENTS: Array<
   },
 ];
 
-export class VyntrixStore {
+export class VyntheryxStore {
   constructor(
     public readonly db: DatabaseSync,
     private readonly vault: SecretVault,
@@ -435,7 +435,7 @@ export class VyntrixStore {
     }
 
     const ws = this.createWorkspace({
-      name: 'VYNTRIX Core',
+      name: 'VYNTHERYX Core',
       description:
         'Autonomous AI Intelligence & Software Engineering Organization — Global Intelligence, Multi-Language Factory, 25 Specialist Agents, GitHub Ecosystem & Autonomous Growth.',
     });
@@ -443,7 +443,7 @@ export class VyntrixStore {
 
     const ts = this.createThinkSpace(
       ws.id,
-      'VYNTRIX Innovation Canvas',
+      'VYNTHERYX Innovation Canvas',
       'Collaborative 8-role AI research & brainstorming canvas.',
     );
     const rootNode = this.createThinkSpaceNode(ts.id, {
@@ -635,7 +635,7 @@ export class VyntrixStore {
       dailyScheduleHourIst: Number(r.daily_schedule_hour_ist ?? 6),
       dailyScheduleMinuteIst: Number(r.daily_schedule_minute_ist ?? 0),
       githubOwner: String(r.github_owner || 'Gowthamkumar09'),
-      githubRepo: String(r.github_repo || 'VYNTRIX'),
+      githubRepo: String(r.github_repo || 'VYNTHERYX'),
       hasGithubToken: Boolean(enc),
       maskedGithubToken: masked,
       deployWebhookUrl: String(r.deploy_webhook_url ?? ''),

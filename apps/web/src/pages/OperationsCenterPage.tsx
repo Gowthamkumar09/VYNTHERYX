@@ -5,7 +5,7 @@ import type {
   GeneratedApplicationDTO,
   JobQueueItemDTO,
   ProviderDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   Activity,
   Bug,
@@ -475,7 +475,7 @@ export function OperationsCenterPage({
         </div>
       )}
 
-      {/* ── CENTRAL GITHUB CONTROL (Gowthamkumar09/vyntrix) ── */}
+      {/* ── CENTRAL GITHUB CONTROL (Gowthamkumar09/vyntheryx) ── */}
       {view === 'github' && ghStatus && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-3">

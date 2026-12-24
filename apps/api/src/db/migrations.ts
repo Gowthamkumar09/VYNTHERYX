@@ -9,7 +9,7 @@ interface Migration {
 const MIGRATIONS: Migration[] = [
   {
     version: 1,
-    name: 'initial_vyntrix_schema',
+    name: 'initial_vyntheryx_schema',
     sql: `
       CREATE TABLE IF NOT EXISTS workspaces (
         id TEXT PRIMARY KEY,
@@ -184,7 +184,7 @@ const MIGRATIONS: Migration[] = [
   },
   {
     version: 2,
-    name: 'vyntrix_full_ecosystem_v2',
+    name: 'vyntheryx_full_ecosystem_v2',
     sql: `
       ALTER TABLE cognitive_sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto';
 
@@ -204,7 +204,7 @@ const MIGRATIONS: Migration[] = [
         daily_schedule_hour_ist INTEGER NOT NULL DEFAULT 6,
         daily_schedule_minute_ist INTEGER NOT NULL DEFAULT 0,
         github_owner TEXT NOT NULL DEFAULT 'Gowthamkumar09',
-        github_repo TEXT NOT NULL DEFAULT 'VYNTRIX',
+        github_repo TEXT NOT NULL DEFAULT 'VYNTHERYX',
         encrypted_github_token TEXT NOT NULL DEFAULT '',
         deploy_webhook_url TEXT NOT NULL DEFAULT '',
         token_budget_limit INTEGER NOT NULL DEFAULT 2500000,
@@ -242,7 +242,7 @@ const MIGRATIONS: Migration[] = [
         deployment_status TEXT NOT NULL DEFAULT 'not_deployed',
         preview_port INTEGER,
         preview_url TEXT,
-        github_repo TEXT NOT NULL DEFAULT 'Gowthamkumar09/vyntrix',
+        github_repo TEXT NOT NULL DEFAULT 'Gowthamkumar09/vyntheryx',
         github_branch TEXT NOT NULL DEFAULT 'main',
         latest_commit_sha TEXT,
         build_log TEXT NOT NULL DEFAULT '',
@@ -361,7 +361,7 @@ const MIGRATIONS: Migration[] = [
   },
   {
     version: 3,
-    name: 'vyntrix_github_ecosystem_v3',
+    name: 'vyntheryx_github_ecosystem_v3',
     sql: `
       CREATE TABLE IF NOT EXISTS bot_repositories (
         id TEXT PRIMARY KEY,
@@ -473,7 +473,7 @@ const MIGRATIONS: Migration[] = [
   },
   {
     version: 4,
-    name: 'vyntrix_global_autonomy_v4',
+    name: 'vyntheryx_global_autonomy_v4',
     sql: `
       ALTER TABLE generated_applications ADD COLUMN language TEXT NOT NULL DEFAULT 'nodejs';
       ALTER TABLE generated_applications ADD COLUMN repo_url TEXT;
@@ -569,7 +569,7 @@ const MIGRATIONS: Migration[] = [
   },
   {
     version: 5,
-    name: 'vyntrix_agent_evaluations_v5',
+    name: 'vyntheryx_agent_evaluations_v5',
     sql: `
       CREATE TABLE IF NOT EXISTS agent_evaluations (
         id TEXT PRIMARY KEY,

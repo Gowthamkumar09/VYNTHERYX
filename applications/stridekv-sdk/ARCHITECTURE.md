@@ -12,6 +12,6 @@
   - `src/app.py`
   - `tests/__init__.py`
   - `tests/test_app.py`
-  - `vyntrix.meta.json`
+  - `vyntheryx.meta.json`
 
 Provide a pure‑Python SDK that keeps the full KV cache in CPU memory and maintains a small simulated GPU‑resident working set. The SDK decides whether to reuse an existing entry based on a simple distance heuristic, loading new entries only when necessary.

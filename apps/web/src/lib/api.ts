@@ -40,7 +40,7 @@ import type {
   UpdateWorkspaceSettingsInput,
   WorkspaceDTO,
   WorkspaceSettingsDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 
 export class ApiError extends Error {
   constructor(
@@ -53,8 +53,8 @@ export class ApiError extends Error {
   }
 }
 
-/** localStorage key holding the operator's VYNTRIX_API_TOKEN. */
-export const API_TOKEN_STORAGE_KEY = 'vyntrix_api_token';
+/** localStorage key holding the operator's VYNTHERYX_API_TOKEN. */
+export const API_TOKEN_STORAGE_KEY = 'vyntheryx_api_token';
 
 /** True when the API rejected the request for missing/invalid auth. */
 export function isAuthError(error: unknown): boolean {

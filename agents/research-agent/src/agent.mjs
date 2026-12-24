@@ -26,7 +26,7 @@ export async function runAgent(input = {}) {
     const parsed = new URL(input.url);
     if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP/HTTPS allowed');
     if (isPrivateHost(parsed.hostname)) throw new Error('Blocked private or loopback host: ' + parsed.hostname);
-    const res = await fetch(parsed.toString(), { headers: { 'User-Agent': 'VYNTRIX-Research-Agent/1.0' } });
+    const res = await fetch(parsed.toString(), { headers: { 'User-Agent': 'VYNTHERYX-Research-Agent/1.0' } });
     const text = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     return { status: 'completed', url: parsed.toString(), httpStatus: res.status, excerpt: text.slice(0, 1200), keywords: extractKeywords(text) };
   }

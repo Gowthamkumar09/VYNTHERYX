@@ -89,7 +89,7 @@ test('shared memory dedupes duplicate proposals like issues #4/#5', () => {
       {
         summaryMarkdown: 'report',
         items: [
-          { title: 'Consolidate 25 Modular Agents into VYNTRIX Monorepo', stage: 'verified' },
+          { title: 'Consolidate 25 Modular Agents into VYNTHERYX Monorepo', stage: 'verified' },
           { title: 'Cache expensive file reads', stage: 'failed' },
         ],
       },
@@ -98,14 +98,14 @@ test('shared memory dedupes duplicate proposals like issues #4/#5', () => {
   });
   assert.equal(
     isDuplicateTitle(
-      '[FEATURE] Consolidate 25 modular agents into VYNTRIX monorepo & add discovery',
+      '[FEATURE] Consolidate 25 modular agents into VYNTHERYX monorepo & add discovery',
       memory.recentTaskTitles,
     ),
     true,
   );
   const { kept, skipped } = filterDuplicateTasks(
     [
-      { title: 'Consolidate 25 Modular Agents into VYNTRIX Monorepo' },
+      { title: 'Consolidate 25 Modular Agents into VYNTHERYX Monorepo' },
       { title: 'Add eval harness for agents' },
       { title: 'Add eval harness for agents' },
     ],
@@ -167,7 +167,7 @@ test('core agents run sequentially (free-tier token budget)', async () => {
   const order: string[] = [];
   const gw: CoreAgentGateway = {
     async generateJson<T>(options) {
-      order.push(options.systemInstruction?.match(/VYNTRIX (.+?)\./)?.[1] ?? '?');
+      order.push(options.systemInstruction?.match(/VYNTHERYX (.+?)\./)?.[1] ?? '?');
       await new Promise((r) => setTimeout(r, 5));
       return {
         data: { summary: 'ok', verdict: 'proceed', risks: [], nextSteps: [] } as T,

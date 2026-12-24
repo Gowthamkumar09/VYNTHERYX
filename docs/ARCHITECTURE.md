@@ -1,11 +1,11 @@
-# VYNTRIX System Architecture
+# VYNTHERYX System Architecture
 
-**VYNTRIX** (*Autonomous Intelligence. Infinite Engineering.*) is structured as a modular TypeScript monorepo separating shared domain contracts, the Fastify backend/AI engines, persistent SQLite storage, isolated application runtimes, and the React Control Center.
+**VYNTHERYX** (*Autonomous Intelligence. Infinite Engineering.*) is structured as a modular TypeScript monorepo separating shared domain contracts, the Fastify backend/AI engines, persistent SQLite storage, isolated application runtimes, and the React Control Center.
 
 ## Workspace Layout
 
 ```text
-vyntrix/
+vyntheryx/
 ├── packages/
 │   └── shared/               # Zod schemas & TypeScript DTOs shared by API & UI
 ├── apps/

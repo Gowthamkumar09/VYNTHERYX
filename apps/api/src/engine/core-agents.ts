@@ -144,7 +144,7 @@ export async function runCoreAgent(
   const res = await gateway.generateJson<unknown>({
     temperature: 0.2,
     maxTokens: Math.min(def.maxTokens, 2048),
-    systemInstruction: `You are the VYNTRIX ${def.role}. Mission: ${def.mission} Tools available: ${def.tools.join(', ')}. Reply with compact JSON only.`,
+    systemInstruction: `You are the VYNTHERYX ${def.role}. Mission: ${def.mission} Tools available: ${def.tools.join(', ')}. Reply with compact JSON only.`,
     messages: [
       {
         role: 'user',

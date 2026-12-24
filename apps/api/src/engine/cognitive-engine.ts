@@ -5,7 +5,7 @@ import type {
   CognitiveSessionDTO,
   CognitiveStepDTO,
   CognitiveStepType,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   computeLocalVector,
   cosineSimilarity,
@@ -13,7 +13,7 @@ import {
 } from '../ai/embeddings.js';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { ChatMessage } from '../ai/types.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { ToolRegistry } from '../tools/registry.js';
 
 export type CognitiveStreamEvent =
@@ -89,7 +89,7 @@ const MODE_SYSTEM_DIRECTIVES: Record<Exclude<CognitiveMode, 'auto'>, string> = {
 
 export class CognitiveEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly tools: ToolRegistry,
     private readonly embeddings: EmbeddingService,
@@ -234,7 +234,7 @@ export class CognitiveEngine {
             temperature: 0.15,
             signal,
             systemInstruction:
-              'You are the VYNTRIX Intent & Constraint Analyzer. Classify the user request into the best response mode, extract explicit constraints, identify missing critical info, and assess operational risk. Output JSON.',
+              'You are the VYNTHERYX Intent & Constraint Analyzer. Classify the user request into the best response mode, extract explicit constraints, identify missing critical info, and assess operational risk. Output JSON.',
             messages: [
               {
                 role: 'user',
@@ -337,7 +337,7 @@ export class CognitiveEngine {
           temperature: 0.2,
           signal,
           systemInstruction:
-            'You are the VYNTRIX Cognitive Decomposition Planner. Break the objective into verifiable sub-goals, compare candidate approaches with feasibility notes, and identify potential failure modes. Output JSON.',
+            'You are the VYNTHERYX Cognitive Decomposition Planner. Break the objective into verifiable sub-goals, compare candidate approaches with feasibility notes, and identify potential failure modes. Output JSON.',
           messages: [
             {
               role: 'user',
@@ -413,7 +413,7 @@ export class CognitiveEngine {
       // ── Phase 4: Tool-Augmented Reasoning Loop ─────────────────────────────
       const availableTools = req.enableTools ? this.tools.getSchemas() : [];
       const systemPrompt = [
-        'You are the VYNTRIX Cognitive Engine, the central intelligence core of an autonomous engineering organization.',
+        'You are the VYNTHERYX Cognitive Engine, the central intelligence core of an autonomous engineering organization.',
         MODE_SYSTEM_DIRECTIVES[activeMode],
         `Preferred engineering stack context: ${settings.preferredStack}.`,
         'Distinguish verified facts from assumptions. Use tools whenever deterministic calculation, JSON analytics, web retrieval, or memory lookup increases accuracy. Never fabricate tool results, external API responses, or file checks.',
@@ -557,7 +557,7 @@ export class CognitiveEngine {
           temperature: 0.2,
           signal,
           systemInstruction:
-            'You are the VYNTRIX Adversarial Verification Layer. Audit the draft response against the user request. Separate facts from assumptions, detect any contradictions, flag unverified claims, and list concrete improvements.',
+            'You are the VYNTHERYX Adversarial Verification Layer. Audit the draft response against the user request. Separate facts from assumptions, detect any contradictions, flag unverified claims, and list concrete improvements.',
           messages: [
             {
               role: 'user',
@@ -583,7 +583,7 @@ export class CognitiveEngine {
           temperature: 0.25,
           signal,
           systemInstruction:
-            'You are the VYNTRIX Synthesis Core. Produce the final authoritative answer incorporating valid verification fixes while clearly distinguishing confirmed facts from recommendations.',
+            'You are the VYNTHERYX Synthesis Core. Produce the final authoritative answer incorporating valid verification fixes while clearly distinguishing confirmed facts from recommendations.',
           messages: [
             {
               role: 'user',

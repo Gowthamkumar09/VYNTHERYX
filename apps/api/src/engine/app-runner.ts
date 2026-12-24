@@ -2,8 +2,8 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import type { GeneratedApplicationDTO } from '@vyntrix/shared';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { GeneratedApplicationDTO } from '@vyntheryx/shared';
+import type { VyntheryxStore } from '../db/repositories.js';
 
 interface RunningProcess {
   appId: string;
@@ -48,7 +48,7 @@ async function waitForHealth(port: number, timeoutMs = 8000): Promise<boolean> {
 export class AppRunner {
   private readonly processes = new Map<string, RunningProcess>();
 
-  constructor(private readonly store: VyntrixStore) {}
+  constructor(private readonly store: VyntheryxStore) {}
 
   async startApp(appId: string): Promise<GeneratedApplicationDTO> {
     const app = this.store.getApplication(appId);
@@ -185,7 +185,7 @@ export class AppRunner {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        source: 'VYNTRIX',
+        source: 'VYNTHERYX',
         application: {
           id: app.id,
           name: app.name,

@@ -4,7 +4,7 @@
   "role": "Research Agent",
   "version": "1.0.0",
   "description": "Conducts SSRF-guarded technical research from public sources, extracts keywords, and compares supporting evidence.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Research-Agent",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Research-Agent",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -24,5 +24,5 @@
     "memory_store"
   ],
   "temperature": 0.2,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

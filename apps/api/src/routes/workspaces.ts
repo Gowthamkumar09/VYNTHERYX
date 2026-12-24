@@ -1,13 +1,13 @@
 import {
   CreateWorkspaceSchema,
   UpdateWorkspaceSettingsSchema,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
-import type { VyntrixRuntime } from '../app.js';
+import type { VyntheryxRuntime } from '../app.js';
 
 export function registerWorkspaceRoutes(
   app: FastifyInstance,
-  rt: VyntrixRuntime,
+  rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/workspaces', async () => {
     return { workspaces: rt.store.listWorkspaces() };

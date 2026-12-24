@@ -1,6 +1,6 @@
-# Contributing to VYNTRIX
+# Contributing to VYNTHERYX
 
-VYNTRIX is a 25-agent autonomous AI engineering organisation. Contributions welcome.
+VYNTHERYX is a 25-agent autonomous AI engineering organisation. Contributions welcome.
 
 ## Quick start
 1. Fork and clone the repo

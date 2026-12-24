@@ -21,26 +21,26 @@ import {
 /**
  * Opt-in: publish each verified generated application as its own public
  * GitHub repository (owner/<slug>) in addition to applications/<slug> in
- * the VYNTRIX monorepo.
+ * the VYNTHERYX monorepo.
  *
  * Auth reality: the GitHub Actions GITHUB_TOKEN is scoped to the current
  * repository and cannot create user repositories. This therefore requires
- * BOTH VYNTRIX_CREATE_APP_REPOS=1 and VYNTRIX_GITHUB_PAT (a PAT the user
+ * BOTH VYNTHERYX_CREATE_APP_REPOS=1 and VYNTHERYX_GITHUB_PAT (a PAT the user
  * creates and stores as a secret; see docs/CREATE_APP_REPOS.md). When
  * either is missing, or the API fails, publishing is skipped with a clear
  * reason and the daily run continues with the app in applications/ only.
  */
 
-export const VYNTRIX_APP_REPO_MARKER = 'Built autonomously by VYNTRIX';
-export const VYNTRIX_APP_REPO_TOPIC = 'vyntrix-generated';
+export const VYNTHERYX_APP_REPO_MARKER = 'Built autonomously by VYNTHERYX';
+export const VYNTHERYX_APP_REPO_TOPIC = 'vyntheryx-generated';
 
 export function appRepoConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): AppRepoConfig {
   return {
-    enabled: parseBooleanEnv(env.VYNTRIX_CREATE_APP_REPOS),
-    pat: env.VYNTRIX_GITHUB_PAT || '',
-    owner: (env.VYNTRIX_GITHUB_OWNER || '').trim(),
+    enabled: parseBooleanEnv(env.VYNTHERYX_CREATE_APP_REPOS ?? env.VYNTRIX_CREATE_APP_REPOS),
+    pat: env.VYNTHERYX_GITHUB_PAT || env.VYNTRIX_GITHUB_PAT || '',
+    owner: (env.VYNTHERYX_GITHUB_OWNER || env.VYNTRIX_GITHUB_OWNER || '').trim(),
   };
 }
 
@@ -126,12 +126,12 @@ export class AppRepoPublisher {
   ): Promise<PublishAppRepoResult> {
     if (!this.config.enabled) {
       return skipped(
-        'VYNTRIX_CREATE_APP_REPOS is not set to 1 (opt-in, see docs/CREATE_APP_REPOS.md)',
+        'VYNTHERYX_CREATE_APP_REPOS is not set to 1 (opt-in, see docs/CREATE_APP_REPOS.md)',
       );
     }
     if (!this.config.pat) {
       return skipped(
-        'VYNTRIX_GITHUB_PAT is not set; the Actions GITHUB_TOKEN cannot create user repositories (see docs/CREATE_APP_REPOS.md)',
+        'VYNTHERYX_GITHUB_PAT is not set; the Actions GITHUB_TOKEN cannot create user repositories (see docs/CREATE_APP_REPOS.md)',
       );
     }
 
@@ -185,12 +185,12 @@ export class AppRepoPublisher {
 
     const description = (
       input.description?.trim()
-        ? `${input.description.trim()} — ${VYNTRIX_APP_REPO_MARKER}`
-        : VYNTRIX_APP_REPO_MARKER
+        ? `${input.description.trim()} — ${VYNTHERYX_APP_REPO_MARKER}`
+        : VYNTHERYX_APP_REPO_MARKER
     ).slice(0, 350);
     const topics = [
       ...new Set([
-        VYNTRIX_APP_REPO_TOPIC,
+        VYNTHERYX_APP_REPO_TOPIC,
         ...(input.topics ?? [])
           .map((t) => t.toLowerCase().replace(/[^a-z0-9-]/g, '-'))
           .filter((t) => /^[a-z0-9][a-z0-9-]{0,49}$/.test(t)),
@@ -284,13 +284,16 @@ export class AppRepoPublisher {
       };
       repoUrl = repo.html_url || repoUrl;
       const ours =
-        (repo.description ?? '').includes(VYNTRIX_APP_REPO_MARKER) ||
-        (repo.topics ?? []).includes(VYNTRIX_APP_REPO_TOPIC);
+        (repo.description ?? '').includes(VYNTHERYX_APP_REPO_MARKER) ||
+        // Legacy pre-rename marker/topic (VYNTRIX -> VYNTHERYX, 2026-12-24)
+        (repo.description ?? '').includes('Built autonomously by VYNTRIX') ||
+        (repo.topics ?? []).includes(VYNTHERYX_APP_REPO_TOPIC) ||
+        (repo.topics ?? []).includes('vyntrix-generated');
       if (!ours) {
         return {
           status: 'skipped',
           repoUrl,
-          reason: `repo creation skipped: ${owner}/${slug} already exists and was not created by VYNTRIX; leaving it untouched`,
+          reason: `repo creation skipped: ${owner}/${slug} already exists and was not created by VYNTHERYX; leaving it untouched`,
         };
       }
       // Ours: refresh description/homepage, then update files below.
@@ -336,8 +339,8 @@ export class AppRepoPublisher {
         `/repos/${owner}/${slug}/contents/${encodedPath}`,
         {
           message: created
-            ? `feat: add autonomously built ${slug} (VYNTRIX)`
-            : `chore: sync ${slug} from VYNTRIX applications/${slug}`,
+            ? `feat: add autonomously built ${slug} (VYNTHERYX)`
+            : `chore: sync ${slug} from VYNTHERYX applications/${slug}`,
           content: Buffer.from(file.content, 'utf8').toString('base64'),
           ...(sha ? { sha } : {}),
         },
@@ -361,7 +364,7 @@ export class AppRepoPublisher {
       : {
           status: 'updated',
           repoUrl,
-          reason: `updated existing VYNTRIX repo ${owner}/${slug} (${written} file(s) written)`,
+          reason: `updated existing VYNTHERYX repo ${owner}/${slug} (${written} file(s) written)`,
         };
   }
 
@@ -389,7 +392,7 @@ export class AppRepoPublisher {
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
           'Content-Type': 'application/json',
-          'User-Agent': 'VYNTRIX',
+          'User-Agent': 'VYNTHERYX',
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });

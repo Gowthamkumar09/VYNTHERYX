@@ -4,7 +4,7 @@
   "role": "Backend Developer Agent",
   "version": "1.0.0",
   "description": "Validates HTTP/REST API route contracts, mandatory /health endpoints, and server service readiness.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Backend-Agent",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Backend-Agent",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -24,5 +24,5 @@
     "json_transform"
   ],
   "temperature": 0.2,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

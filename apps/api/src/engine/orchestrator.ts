@@ -4,10 +4,10 @@ import type {
   AgentTaskDTO,
   CreateOrchestrationInput,
   OrchestrationRunDTO,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { ChatMessage } from '../ai/types.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { ToolRegistry } from '../tools/registry.js';
 
 interface PlannedDag {
@@ -84,7 +84,7 @@ export class MultiAgentOrchestrator {
   private readonly activeControllers = new Map<string, AbortController>();
 
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly gateway: ModelGateway,
     private readonly tools: ToolRegistry,
   ) {
@@ -234,7 +234,7 @@ export class MultiAgentOrchestrator {
         model,
         temperature: 0.2,
         signal,
-        systemInstruction: `You are the VYNTRIX Orchestration Planner. Decompose the user's mission into a verifiable multi-agent task DAG. Assign each task to one exact agentName from the roster. ${strategyInstruction}`,
+        systemInstruction: `You are the VYNTHERYX Orchestration Planner. Decompose the user's mission into a verifiable multi-agent task DAG. Assign each task to one exact agentName from the roster. ${strategyInstruction}`,
         messages: [
           {
             role: 'user',
@@ -411,7 +411,7 @@ export class MultiAgentOrchestrator {
                 const res = await this.gateway.generate({
                   providerId: agent.providerId || providerId,
                   model: agent.model || model,
-                  systemInstruction: `${agent.systemPrompt}\n\nYou are executing task "${task.title}" inside a VYNTRIX Multi-Agent Orchestration Run. Be thorough, precise, and factual.`,
+                  systemInstruction: `${agent.systemPrompt}\n\nYou are executing task "${task.title}" inside a VYNTHERYX Multi-Agent Orchestration Run. Be thorough, precise, and factual.`,
                   messages,
                   tools: agentTools,
                   temperature: agent.temperature,
@@ -559,7 +559,7 @@ export class MultiAgentOrchestrator {
         temperature: 0.25,
         signal,
         systemInstruction:
-          'You are the VYNTRIX Executive Synthesizer. Integrate the verified outputs from all specialist agents into a clear, structured, actionable final deliverable. Highlight any unresolved risks or failed tasks transparently.',
+          'You are the VYNTHERYX Executive Synthesizer. Integrate the verified outputs from all specialist agents into a clear, structured, actionable final deliverable. Highlight any unresolved risks or failed tasks transparently.',
         messages: [
           {
             role: 'user',

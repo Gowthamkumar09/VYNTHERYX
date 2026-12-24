@@ -34,10 +34,10 @@ const COMMANDS: Array<{
 }> = [
   { id: 'overview', title: 'System Overview', subtitle: 'Control Center metrics, language stats & telemetry', icon: Activity },
   { id: 'global_intel', title: 'Global Intelligence', subtitle: 'Autonomous problem discovery, evidence feeds & scoring', icon: Globe },
-  { id: 'workforce', title: 'Agent Workforce (25)', subtitle: 'Unified modular agents under VYNTRIX/agents/', icon: Bot },
+  { id: 'workforce', title: 'Agent Workforce (25)', subtitle: 'Unified modular agents under VYNTHERYX/agents/', icon: Bot },
   { id: 'missions', title: 'Active Missions', subtitle: 'Multi-Agent DAG Orchestrator', icon: Cpu },
   { id: 'library', title: 'Application Library', subtitle: 'Multi-language apps, source viewer & live previews', icon: AppWindow },
-  { id: 'ecosystem', title: 'GitHub Ecosystem & PRs', subtitle: 'Gowthamkumar09/VYNTRIX monorepo, 10-commit tracker & reports/daily', icon: GitBranch },
+  { id: 'ecosystem', title: 'GitHub Ecosystem & PRs', subtitle: 'Gowthamkumar09/VYNTHERYX monorepo, 10-commit tracker & reports/daily', icon: GitBranch },
   { id: 'growth', title: 'Open-Source Growth', subtitle: 'Real GitHub stars, forks, views/clones, campaigns & SVG studio', icon: Megaphone },
   { id: 'automation', title: 'Scheduler & Dead-Letter Queue', subtitle: '06:00 AM IST cron scheduler & job recovery', icon: CalendarClock },
   { id: 'bugs', title: 'Bug & Security Repair', subtitle: 'Defect scanner & isolated self-repair', icon: Bug },
@@ -85,7 +85,7 @@ export function CommandPalette({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to any VYNTRIX subsystem..."
+            placeholder="Jump to any VYNTHERYX subsystem..."
             className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
           <button

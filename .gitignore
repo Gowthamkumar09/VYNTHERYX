@@ -4,7 +4,7 @@ data/
 *.db
 *.db-wal
 *.db-shm
-.vyntrix.key
+.vyntheryx.key
 .env
 .env.*
 !.env.example

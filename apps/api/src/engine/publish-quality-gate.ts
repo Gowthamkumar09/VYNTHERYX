@@ -2,7 +2,7 @@
  * Publish quality gate (2026-12-22, owner's choice: best language per app).
  *
  * A generated app earns its own public repo only if ALL checks pass.
- * Otherwise it stays inside VYNTRIX applications/ and the daily report
+ * Otherwise it stays inside VYNTHERYX applications/ and the daily report
  * names the failed checks. This exists because aurorua-toolkit published
  * with an overstated README, an MIT claim with no LICENSE file, and no
  * runnable example — and because one builder publishing daily is still

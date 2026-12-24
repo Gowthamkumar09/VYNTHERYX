@@ -12,7 +12,7 @@ import type {
 } from '../src/ai/types.js';
 import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/db/connection.js';
-import { VyntrixStore } from '../src/db/repositories.js';
+import { VyntheryxStore } from '../src/db/repositories.js';
 import { CognitiveEngine } from '../src/engine/cognitive-engine.js';
 import {
   MultiAgentOrchestrator,
@@ -258,7 +258,7 @@ describe('CognitiveEngine, ThinkSpaceAI, and MultiAgentOrchestrator', () => {
   it('executes full multi-stage CognitiveEngine pipeline with real tool call and memory write', async () => {
     const db = openDatabase(':memory:');
     const vault = new SecretVault(crypto.randomBytes(32));
-    const store = new VyntrixStore(db, vault);
+    const store = new VyntheryxStore(db, vault);
     const ws = store.bootstrapDefaults();
     store.createProvider({
       name: 'Test Gemini',
@@ -306,7 +306,7 @@ describe('CognitiveEngine, ThinkSpaceAI, and MultiAgentOrchestrator', () => {
   it('executes ThinkSpaceAI expand & synthesize and MultiAgentOrchestrator DAG', async () => {
     const db = openDatabase(':memory:');
     const vault = new SecretVault(crypto.randomBytes(32));
-    const store = new VyntrixStore(db, vault);
+    const store = new VyntheryxStore(db, vault);
     const ws = store.bootstrapDefaults();
     store.createProvider({
       name: 'Test Gemini',

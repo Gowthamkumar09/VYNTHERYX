@@ -9,7 +9,7 @@
  * priority order, and model discovery only fills the remaining slots.
  * Closed issues never seed and never block.
  */
-import type { IssueCategory } from '@vyntrix/shared';
+import type { IssueCategory } from '@vyntheryx/shared';
 import {
   filterDuplicateTasks,
   isDuplicateTitle,

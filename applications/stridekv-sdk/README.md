@@ -1,6 +1,6 @@
 # StrideKV SDK
 
-> **Created by VYNTRIX AI** — Autonomous Multi-Language Software Engineering Platform (`Gowthamkumar09/VYNTRIX`)
+> **Created by VYNTHERYX AI** — Autonomous Multi-Language Software Engineering Platform (`Gowthamkumar09/VYNTHERYX`)
 
 ## 1. Project Description
 A lightweight Python SDK that simulates adaptive KV‑cache reuse for long‑context decoding, letting developers experiment with cache‑working‑set strategies without external dependencies.
@@ -35,7 +35,7 @@ Modular source/test layout implemented cleanly in **PYTHON**. See [ARCHITECTURE.
 - `src/app.py`
 - `tests/__init__.py`
 - `tests/test_app.py`
-- `vyntrix.meta.json`
+- `vyntheryx.meta.json`
 
 ## 8. Installation
 ```bash
@@ -80,7 +80,7 @@ python -m unittest discover -s tests -v
 ```
 
 ## 15. Screenshots & Demo Verification
-Build and test logs are captured directly in the VYNTRIX Control Center upon verification.
+Build and test logs are captured directly in the VYNTHERYX Control Center upon verification.
 
 ## 16. Security Considerations
 Inputs are validated at entry boundaries, no hardcoded secrets are stored, and tests verify failure paths. See [SECURITY.md](./SECURITY.md).
@@ -89,10 +89,10 @@ Inputs are validated at entry boundaries, no hardcoded secrets are stored, and t
 Standalone single-node local workspace module unless paired with external cloud deployment credentials.
 
 ## 18. Future Improvements
-- Extended benchmark coverage and automated release packaging via VYNTRIX Continuous Maintenance.
+- Extended benchmark coverage and automated release packaging via VYNTHERYX Continuous Maintenance.
 
 ## 19. Contribution Guidelines
 See [CONTRIBUTING.md](./CONTRIBUTING.md) and open Pull Requests verified with automated checks.
 
 ## 20. License
-MIT License — see [LICENSE](./LICENSE). Created by VYNTRIX AI.
+MIT License — see [LICENSE](./LICENSE). Created by VYNTHERYX AI.

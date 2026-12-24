@@ -6,7 +6,7 @@ import type {
   ThinkSpaceLabSessionDTO,
   ThinkSpaceNodeDTO,
   ThinkSpaceNodeType,
-} from '@vyntrix/shared';
+} from '@vyntheryx/shared';
 import {
   Cpu,
   FlaskConical,
@@ -512,7 +512,7 @@ export function ThinkSpacePage({
                 <FlaskConical className="w-5 h-5 text-violet-400" />
                 <div>
                   <h2 className="font-display text-base font-bold text-white">
-                    VYNTRIX ThinkSpace — 8-Role AI Research & Innovation Lab
+                    VYNTHERYX ThinkSpace — 8-Role AI Research & Innovation Lab
                   </h2>
                   <p className="text-xs text-slate-400">
                     Innovator · Architect · Critic · Researcher · Strategist · Optimiser · Risk Analyst · Final Decision Agent

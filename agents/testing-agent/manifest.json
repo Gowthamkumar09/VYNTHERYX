@@ -4,7 +4,7 @@
   "role": "Testing Engineer Agent",
   "version": "1.0.0",
   "description": "Discovers and executes automated test suites in isolated child processes and reports exact pass/fail evidence.",
-  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTRIX-Testing-Agent",
+  "legacyStandaloneRepo": "https://github.com/Gowthamkumar09/VYNTHERYX-Testing-Agent",
   "entrypoint": "src/agent.mjs",
   "cli": "src/cli.mjs",
   "testFile": "test/agent.test.mjs",
@@ -22,5 +22,5 @@
     "json_transform"
   ],
   "temperature": 0.15,
-  "monorepo": "Gowthamkumar09/VYNTRIX"
+  "monorepo": "Gowthamkumar09/VYNTHERYX"
 }

@@ -7,6 +7,6 @@
   - `src/app.py`
   - `tests/__init__.py`
   - `tests/test_app.py`
-  - `vyntrix.meta.json`
+  - `vyntheryx.meta.json`
 
 Provide a lightweight, pure‑Python SDK that turns offline interaction logs into self‑supervised tasks and runs a simple on‑policy learning loop without external dependencies.

@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { BotRepositoryDTO } from '@vyntrix/shared';
+import type { BotRepositoryDTO } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
-import type { VyntrixStore } from '../db/repositories.js';
+import type { VyntheryxStore } from '../db/repositories.js';
 import type { GithubEcosystemEngine } from './github-ecosystem.js';
 
 const execFileAsync = promisify(execFile);
@@ -20,9 +20,9 @@ export interface BotBlueprint {
   usageExample: string;
 }
 
-export const VYNTRIX_BOT_BLUEPRINTS: BotBlueprint[] = [
+export const VYNTHERYX_BOT_BLUEPRINTS: BotBlueprint[] = [
   {
-    repoName: 'VYNTRIX-Research-Agent',
+    repoName: 'VYNTHERYX-Research-Agent',
     agentRole: 'Research Agent',
     description:
       'Autonomous technical research agent with SSRF-guarded web extraction, source comparison, and structured evidence synthesis.',
@@ -60,7 +60,7 @@ export async function runAgent(input = {}) {
     const parsed = new URL(input.url);
     if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP/HTTPS allowed');
     if (isPrivateHost(parsed.hostname)) throw new Error('Blocked private or loopback host: ' + parsed.hostname);
-    const res = await fetch(parsed.toString(), { headers: { 'User-Agent': 'VYNTRIX-Research-Agent/1.0' } });
+    const res = await fetch(parsed.toString(), { headers: { 'User-Agent': 'VYNTHERYX-Research-Agent/1.0' } });
     const text = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
     return { status: 'completed', url: parsed.toString(), httpStatus: res.status, excerpt: text.slice(0, 1200), keywords: extractKeywords(text) };
   }
@@ -81,7 +81,7 @@ test('blocks loopback/private SSRF hosts and extracts keywords', async () => {
     usageExample: `import { runAgent } from './src/agent.mjs';\nconst out = await runAgent({ topic: 'SQLite WAL', corpus: 'SQLite WAL enables concurrent reads and atomic writes.' });\nconsole.log(out);`,
   },
   {
-    repoName: 'VYNTRIX-Software-Architect',
+    repoName: 'VYNTHERYX-Software-Architect',
     agentRole: 'Software Architect Agent',
     description:
       'Analyzes repository module graphs, enforces clean layer boundaries, and generates component architecture blueprints.',
@@ -151,7 +151,7 @@ test('detects circular import cycles accurately', async () => {
     usageExample: `import { runAgent } from './src/agent.mjs';\nconsole.log(await runAgent({ targetDir: '.' }));`,
   },
   {
-    repoName: 'VYNTRIX-Frontend-Agent',
+    repoName: 'VYNTHERYX-Frontend-Agent',
     agentRole: 'Frontend Developer Agent',
     description:
       'Audits HTML/JSX frontend views for responsive viewport metadata, accessibility semantics, and interactive hygiene.',
@@ -213,7 +213,7 @@ test('flags missing alt and viewport tags', () => {
     usageExample: `import { auditFrontendMarkup } from './src/agent.mjs';\nconsole.log(auditFrontendMarkup('<img src="hero.png">'));`,
   },
   {
-    repoName: 'VYNTRIX-Backend-Agent',
+    repoName: 'VYNTHERYX-Backend-Agent',
     agentRole: 'Backend Developer Agent',
     description:
       'Validates HTTP API route definitions, health endpoints, and generates structured Node.js backend service scaffolds.',
@@ -231,7 +231,7 @@ test('flags missing alt and viewport tags', () => {
 }
 
 export async function runAgent(input = {}) {
-  const spec = input.spec || { name: 'vyntrix-service', routes: [{ method: 'GET', path: '/health' }] };
+  const spec = input.spec || { name: 'vyntheryx-service', routes: [{ method: 'GET', path: '/health' }] };
   const validation = validateServiceSpec(spec);
   return { status: validation.valid ? 'completed' : 'failed', validation, endpointsCount: (spec.routes || []).length };
 }`,
@@ -247,7 +247,7 @@ test('validates mandatory /health route in backend spec', async () => {
     usageExample: `import { runAgent } from './src/agent.mjs';\nconsole.log(await runAgent());`,
   },
   {
-    repoName: 'VYNTRIX-Database-Agent',
+    repoName: 'VYNTHERYX-Database-Agent',
     agentRole: 'Database Engineer Agent',
     description:
       'Inspects SQLite databases and SQL migrations for WAL mode, foreign key integrity, and indexed lookup hygiene.',
@@ -291,7 +291,7 @@ test('audits SQLite integrity and SQL migrations', async () => {
     usageExample: `import { runAgent } from './src/agent.mjs';\nconsole.log(await runAgent({ dbPath: ':memory:' }));`,
   },
   {
-    repoName: 'VYNTRIX-Testing-Agent',
+    repoName: 'VYNTHERYX-Testing-Agent',
     agentRole: 'Testing Engineer Agent',
     description:
       'Discovers and runs Node.js test suites in isolated subprocesses and reports exact pass/fail metrics.',
@@ -347,7 +347,7 @@ test('discovers test files inside repository', async () => {
     usageExample: `import { discoverTests } from './src/agent.mjs';\nconsole.log(discoverTests('.'));`,
   },
   {
-    repoName: 'VYNTRIX-Debugging-Agent',
+    repoName: 'VYNTHERYX-Debugging-Agent',
     agentRole: 'Debugging Engineer Agent',
     description:
       'Runs JavaScript/ESM syntax verification, parses error stack traces, and guards patch verification.',
@@ -394,7 +394,7 @@ test('parses stack frames and verifies valid syntax', async () => {
     usageExample: `import { runAgent } from './src/agent.mjs';\nconsole.log(await runAgent({ file: './src/agent.mjs' }));`,
   },
   {
-    repoName: 'VYNTRIX-Documentation-Agent',
+    repoName: 'VYNTHERYX-Documentation-Agent',
     agentRole: 'Documentation Agent',
     description:
       'Audits Markdown documentation quality, computes README completeness scores, and checks local file links.',
@@ -436,7 +436,7 @@ test('scores README completeness accurately', () => {
     usageExample: `import { runAgent } from './src/agent.mjs';\nconsole.log(await runAgent({ readmePath: 'README.md' }));`,
   },
   {
-    repoName: 'VYNTRIX-GitHub-Agent',
+    repoName: 'VYNTHERYX-GitHub-Agent',
     agentRole: 'GitHub Engineer Agent',
     description:
       'Enforces conventional commit messages, inspects git working tree status, and blocks secret leaks before commits.',
@@ -474,7 +474,7 @@ test('validates conventional commit formatting', () => {
     usageExample: `import { isValidConventionalCommit } from './src/agent.mjs';\nconsole.log(isValidConventionalCommit('feat: add issue linking (#4)'));`,
   },
   {
-    repoName: 'VYNTRIX-Deployment-Agent',
+    repoName: 'VYNTHERYX-Deployment-Agent',
     agentRole: 'Deployment Engineer Agent',
     description:
       'Verifies Dockerfile readiness, health probe endpoints, and runtime port bindings before deployment.',
@@ -513,7 +513,7 @@ test('audits Dockerfile for EXPOSE and HEALTHCHECK', () => {
     usageExample: `import { auditDockerfile } from './src/agent.mjs';\nconsole.log(auditDockerfile('FROM node:24-alpine\\nEXPOSE 4310\\nHEALTHCHECK CMD true'));`,
   },
   {
-    repoName: 'VYNTRIX-Quality-Agent',
+    repoName: 'VYNTHERYX-Quality-Agent',
     agentRole: 'Quality and Monitoring Agent',
     description:
       'Scans source repositories for accidental credential leaks, oversized modules, and code quality hygiene.',
@@ -570,7 +570,7 @@ test('detects hardcoded token patterns accurately', () => {
     usageExample: `import { runAgent } from './src/agent.mjs';\nconsole.log(await runAgent({ targetDir: '.' }));`,
   },
   {
-    repoName: 'VYNTRIX-Monitoring-Agent',
+    repoName: 'VYNTHERYX-Monitoring-Agent',
     agentRole: 'Quality and Monitoring Agent',
     description:
       'Computes percentile latency telemetry (p50/p95/p99), error rates, and probes live service endpoints.',
@@ -606,7 +606,7 @@ test('computes deterministic latency percentiles', () => {
 
 export class BotPublisherEngine {
   constructor(
-    private readonly store: VyntrixStore,
+    private readonly store: VyntheryxStore,
     private readonly ecosystem: GithubEcosystemEngine,
     private readonly config: AppConfig,
   ) {}
@@ -631,7 +631,7 @@ export class BotPublisherEngine {
     const published: BotRepositoryDTO[] = [];
     const errors: Array<{ repoName: string; error: string }> = [];
 
-    for (const bp of VYNTRIX_BOT_BLUEPRINTS) {
+    for (const bp of VYNTHERYX_BOT_BLUEPRINTS) {
       const prev = existing.find((b) => b.repoName === bp.repoName);
       if (prev && prev.devStatus === 'active' && prev.latestCommitSha) {
         published.push(prev);
@@ -673,7 +673,7 @@ export class BotPublisherEngine {
       }
     }
 
-    // Automatically update the main VYNTRIX README table with all verified bot repositories
+    // Automatically update the main VYNTHERYX README table with all verified bot repositories
     this.syncMainReadmeAgentsTable(workspaceId);
 
     return { published, errors };
@@ -705,12 +705,12 @@ export class BotPublisherEngine {
 
     const readme = `# ${bp.repoName}
 
-[![VYNTRIX Ecosystem](https://img.shields.io/badge/VYNTRIX-Autonomous%20Agent-22D3EE)](https://github.com/${owner}/VYNTRIX)
+[![VYNTHERYX Ecosystem](https://img.shields.io/badge/VYNTHERYX-Autonomous%20Agent-22D3EE)](https://github.com/${owner}/VYNTHERYX)
 [![CI](https://github.com/${owner}/${bp.repoName}/actions/workflows/ci.yml/badge.svg)](https://github.com/${owner}/${bp.repoName}/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-> **Developed and maintained by VYNTRIX AI.**  
-> Part of the [VYNTRIX Autonomous Engineering Ecosystem](https://github.com/${owner}/VYNTRIX).
+> **Developed and maintained by VYNTHERYX AI.**  
+> Part of the [VYNTHERYX Autonomous Engineering Ecosystem](https://github.com/${owner}/VYNTHERYX).
 
 ## Overview
 
@@ -761,12 +761,12 @@ ${bp.technologies.map((t) => `- ${t}`).join('\n')}
 
 ## License
 
-MIT License — Developed and maintained by VYNTRIX AI.
+MIT License — Developed and maintained by VYNTHERYX AI.
 `;
 
     const ciYml = `name: CI\non:\n  push:\n    branches: [main]\n  pull_request:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: "24"\n      - run: npm test\n`;
 
-    const licenseTxt = `MIT License\n\nCopyright (c) 2026 VYNTRIX AI (${owner})\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction.\n`;
+    const licenseTxt = `MIT License\n\nCopyright (c) 2026 VYNTHERYX AI (${owner})\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction.\n`;
 
     fs.writeFileSync(
       path.join(botDir, 'package.json'),
@@ -802,7 +802,7 @@ MIT License — Developed and maintained by VYNTRIX AI.
       token,
       owner,
       name: bp.repoName,
-      description: `${bp.description} — Developed and maintained by VYNTRIX AI.`,
+      description: `${bp.description} — Developed and maintained by VYNTHERYX AI.`,
     });
     await this.ecosystem.ensureLabels(fullName, token);
 
@@ -869,7 +869,7 @@ MIT License — Developed and maintained by VYNTRIX AI.
     });
 
     const newSection = [
-      '## AI AGENTS CREATED AND MAINTAINED BY VYNTRIX',
+      '## AI AGENTS CREATED AND MAINTAINED BY VYNTHERYX',
       '',
       '| Agent Name | Responsibility | Capabilities | Technologies | GitHub Repository | Status | Latest Verified Update |',
       '| :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
@@ -878,7 +878,7 @@ MIT License — Developed and maintained by VYNTRIX AI.
 
     const current = fs.readFileSync(readmePath, 'utf8');
     const updated = current.replace(
-      /## AI AGENTS CREATED AND MAINTAINED BY VYNTRIX[\s\S]*?(?=\n---\n)/,
+      /## AI AGENTS CREATED AND MAINTAINED BY VYNTHERYX[\s\S]*?(?=\n---\n)/,
       newSection + '\n',
     );
     if (updated !== current) {

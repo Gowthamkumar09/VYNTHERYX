@@ -1,7 +1,7 @@
-import type { ProviderDTO, WorkspaceDTO } from '@vyntrix/shared';
+import type { ProviderDTO, WorkspaceDTO } from '@vyntheryx/shared';
 import { Menu } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { type NavSection, VyntrixLogo } from './components/BrandLogo';
+import { type NavSection, VyntheryxLogo } from './components/BrandLogo';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
@@ -50,7 +50,7 @@ export function App() {
   } | null>(null);
 
   // Bootstrap lifecycle: never sit on "Initializing…" forever. A 401 from
-  // the authenticated API (no/wrong vyntrix_api_token in this browser)
+  // the authenticated API (no/wrong vyntheryx_api_token in this browser)
   // lands on the token prompt; other failures land on a retry panel.
   const [bootstrapStatus, setBootstrapStatus] = useState<
     'loading' | 'ready' | 'auth' | 'error'
@@ -92,7 +92,7 @@ export function App() {
         setBootstrapStatus('auth');
       } else {
         setBootstrapError(
-          error instanceof Error ? error.message : 'Could not reach the VYNTRIX API.',
+          error instanceof Error ? error.message : 'Could not reach the VYNTHERYX API.',
         );
         setBootstrapStatus('error');
       }
@@ -195,7 +195,7 @@ export function App() {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <VyntrixLogo size={26} />
+          <VyntheryxLogo size={26} />
           <div className="w-8" />
         </header>
 
@@ -203,7 +203,7 @@ export function App() {
           <ErrorBoundary>
           {bootstrapStatus === 'loading' ? (
             <div className="h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-slate-400 p-6 text-center">
-              <span>Initializing VYNTRIX Core...</span>
+              <span>Initializing VYNTHERYX Core...</span>
               <span className="text-[11px] text-slate-500">
                 First load on a free host can take up to a minute while the
                 server wakes up.
@@ -220,10 +220,10 @@ export function App() {
                 </h2>
                 <p className="text-xs text-slate-400">
                   {health?.hasConfiguredProvider
-                    ? 'VYNTRIX is online and its AI provider is configured. '
-                    : 'VYNTRIX is online. '}
+                    ? 'VYNTHERYX is online and its AI provider is configured. '
+                    : 'VYNTHERYX is online. '}
                   The control centre is locked behind the operator token
-                  (<span className="font-mono">VYNTRIX_API_TOKEN</span>) set
+                  (<span className="font-mono">VYNTHERYX_API_TOKEN</span>) set
                   on the server. Visitors without the token can see this demo
                   shell, but workspace data stays private.
                 </p>
@@ -238,12 +238,12 @@ export function App() {
                   autoComplete="current-password"
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
-                  placeholder="Paste VYNTRIX_API_TOKEN"
+                  placeholder="Paste VYNTHERYX_API_TOKEN"
                   className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white"
                 />
                 <p className="text-[11px] text-slate-500">
                   Saved only in this browser (localStorage), never sent
-                  anywhere except this VYNTRIX server. You only do this once
+                  anywhere except this VYNTHERYX server. You only do this once
                   per browser.
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -252,7 +252,7 @@ export function App() {
                     disabled={submittingToken || !tokenInput.trim()}
                     className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    {submittingToken ? 'Checking…' : 'Unlock VYNTRIX'}
+                    {submittingToken ? 'Checking…' : 'Unlock VYNTHERYX'}
                   </button>
                   {tokenRejected && (
                     <button
@@ -270,7 +270,7 @@ export function App() {
             <div className="h-full flex items-center justify-center p-6">
               <div className="w-full max-w-md rounded-2xl border border-red-500/30 bg-[#0C1018] p-5 space-y-3">
                 <h2 className="font-display text-base font-semibold text-white">
-                  Could not load VYNTRIX
+                  Could not load VYNTHERYX
                 </h2>
                 <p className="text-xs font-mono text-red-300 break-words">
                   {bootstrapError}
@@ -414,7 +414,7 @@ export function App() {
             className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3"
           >
             <h3 className="font-display text-base font-semibold text-white">
-              Create VYNTRIX Workspace
+              Create VYNTHERYX Workspace
             </h3>
             <input
               required
