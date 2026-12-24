@@ -221,19 +221,19 @@ export function CommandCenterPage({
             <button
               key={tile.id}
               onClick={() => onNavigate(tile.id)}
-              className="group text-left rounded-2xl border border-slate-800 bg-[#0C1018] p-4 hover:border-cyan-500/40 transition cursor-pointer flex flex-col justify-between gap-2"
+              className="group min-w-0 overflow-hidden text-left rounded-2xl border border-slate-800 bg-[#0C1018] p-5 hover:border-cyan-500/40 transition cursor-pointer flex flex-col justify-between gap-3"
             >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-800 text-cyan-300">
+              <div className="flex items-center justify-between gap-2">
+                <span className="max-w-[85%] truncate font-mono text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300">
                   {tile.badge}
                 </span>
-                <ArrowUpRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-300 transition" />
+                <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-500 group-hover:text-cyan-300 transition" />
               </div>
-              <div>
-                <h3 className="font-display text-sm font-semibold text-white">
+              <div className="min-w-0">
+                <h3 className="font-display text-sm font-semibold leading-snug text-white break-words">
                   {tile.title}
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">{tile.desc}</p>
+                <p className="text-xs leading-relaxed text-slate-400 mt-1 break-words">{tile.desc}</p>
               </div>
             </button>
           ))}
