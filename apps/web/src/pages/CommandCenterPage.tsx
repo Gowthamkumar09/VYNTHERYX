@@ -35,17 +35,16 @@ export function CommandCenterPage({
   const [metricsData, setMetricsData] =
     useState<WorkspaceMetricsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [locked, setLocked] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    Promise.all([api.health(), api.getWorkspaceMetrics(workspaceId)])
-      .then(([h, m]) => {
-        if (!mounted) return;
-        setHealth(h);
-        setMetricsData(m);
-      })
-      .catch(() => {})
+    setLocked(false);
+    api.health().then((h) => { if (mounted) setHealth(h); }).catch(() => {});
+    api.getWorkspaceMetrics(workspaceId)
+      .then((m) => { if (mounted) setMetricsData(m); })
+      .catch(() => { if (mounted) setLocked(true); })
       .finally(() => {
         if (mounted) setLoading(false);
       });
@@ -144,10 +143,10 @@ export function CommandCenterPage({
                 <Icon className={`w-4 h-4 ${card.accent}`} />
               </div>
               <div className="font-display text-2xl sm:text-3xl font-bold text-white mt-2">
-                {loading ? '—' : card.value.toLocaleString()}
+                {loading || locked ? '—' : card.value.toLocaleString()}
               </div>
               <div className="text-[11px] font-mono text-slate-500 mt-1">
-                {card.sub}
+                {locked ? 'Locked — unlock operator token' : card.sub}
               </div>
             </div>
           );
@@ -198,13 +197,13 @@ export function CommandCenterPage({
               id: 'global_intel' as NavSection,
               title: 'Global Problem Discovery',
               desc: 'Monitors GitHub, HN, ArXiv & Dev.to continuously; scores and routes solutions automatically.',
-              badge: `${m?.discoveredProblems ?? 0} problems`,
+              badge: locked ? 'Locked' : `${m?.discoveredProblems ?? 0} problems`,
             },
             {
               id: 'ecosystem' as NavSection,
               title: 'Unified GitHub Monorepo',
               desc: 'Gowthamkumar09/VYNTRIX, automated issues/PRs, daily 10-commit engine & reports/daily.',
-              badge: `${m?.openPullRequests ?? 0} PRs`,
+              badge: locked ? 'Locked' : `${m?.openPullRequests ?? 0} PRs`,
             },
             {
               id: 'workforce' as NavSection,

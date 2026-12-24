@@ -64,7 +64,9 @@ button{border-radius:9999px!important}
 input,select,textarea{border-radius:9999px!important;background:#0a0a0a!important;border-color:rgba(255,255,255,.22)!important;color:#fff!important}
 [class*="rounded"]{border-radius:24px}
 button[class*="rounded"],a[class*="rounded"]{border-radius:9999px!important}
-[class*="bg-cyan"],[class*="bg-violet"],[class*="bg-emerald"],[class*="bg-blue"],[class*="bg-purple"]{background-color:#fff!important;color:#000!important}
-[class*="text-cyan"],[class*="text-violet"],[class*="text-emerald"],[class*="text-blue"],[class*="text-purple"],[class*="text-amber"]{color:#fff!important}
-[class*="border-cyan"],[class*="border-violet"],[class*="border-emerald"]{border-color:rgba(255,255,255,.35)!important}
-[class*="from-"],[class*="via-"],[class*="to-"]{--tw-gradient-from:#111!important;--tw-gradient-to:#000!important;--tw-gradient-stops:#111,#000!important}
+/* Luxury obsidian/platinum/champagne — plain rgba/hex, no white-on-white */
+[class*="bg-cyan-500/"],[class*="bg-violet-500/"],[class*="bg-emerald-500/"],[class*="bg-blue-500/"],[class*="bg-purple-500/"]{background-color:rgba(201,162,39,.10)!important}
+[class*="text-cyan"],[class*="text-violet"],[class*="text-emerald"],[class*="text-blue"],[class*="text-purple"],[class*="text-amber"]{color:#e8c874!important}
+[class~="bg-cyan-500"],[class~="bg-emerald-500"],[class~="bg-violet-500"]{background-color:#c9a227!important;color:#000!important}
+[class*="border-cyan"],[class*="border-violet"],[class*="border-emerald"]{border-color:rgba(201,162,39,.35)!important}
+[class*="from-"],[class*="via-"],[class*="to-"]{--tw-gradient-from:#141005!important;--tw-gradient-to:#000!important;--tw-gradient-stops:#141005,#000!important}
