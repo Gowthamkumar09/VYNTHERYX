@@ -98,7 +98,7 @@ describe('24/7 config', () => {
 });
 
 describe('production auth fails closed', () => {
-  it('no token in production: health public, API 401 even from loopback', async () => {
+  it('no token in production: public view open, sensitive API 401 even from loopback', async () => {
     const { app } = await buildApp({
       configOverrides: {
         nodeEnv: 'production',
@@ -121,13 +121,14 @@ describe('production auth fails closed', () => {
     assert.equal(health.json().schedulerEnabled, false);
     assert.ok(!health.body.includes('token'));
 
-    const loopback = await app.inject({ method: 'GET', url: '/api/v1/workspaces' });
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/workspaces' })).statusCode, 200);
+    const loopback = await app.inject({ method: 'GET', url: '/api/v1/providers' });
     assert.equal(loopback.statusCode, 401);
     assert.match(loopback.json().error, /VYNTHERYX_API_TOKEN/);
     await app.close();
   });
 
-  it('token set in production: bearer token required and accepted', async () => {
+  it('token set in production: public view open, sensitive bearer token required and accepted', async () => {
     const { app } = await buildApp({
       configOverrides: {
         nodeEnv: 'production',
@@ -140,7 +141,8 @@ describe('production auth fails closed', () => {
       masterKeyBuffer: crypto.randomBytes(32),
       disableScheduler: true,
     });
-    const unauth = await app.inject({ method: 'GET', url: '/api/v1/workspaces' });
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/workspaces' })).statusCode, 200);
+    const unauth = await app.inject({ method: 'GET', url: '/api/v1/providers' });
     assert.equal(unauth.statusCode, 401);
     const ok = await app.inject({
       method: 'GET',

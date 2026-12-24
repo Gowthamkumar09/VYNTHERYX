@@ -183,8 +183,8 @@ export async function buildApp(
   if (runtime.config.isProduction && !runtime.config.apiToken) {
     console.error(
       '[security] NODE_ENV=production but VYNTHERYX_API_TOKEN is not set: ' +
-        'the API fails closed (401 for every /api/v1/* route except ' +
-        'GET /api/v1/health) until you set VYNTHERYX_API_TOKEN in the ' +
+        'the API fails closed (401 for every non-public /api/v1/* route) ' +
+        'until you set VYNTHERYX_API_TOKEN in the ' +
         'host environment. Invent a long random value; never commit it.',
     );
   }
@@ -203,15 +203,31 @@ export async function buildApp(
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
   });
 
-  // API authentication (issue #3): every /api/v1/* route except the
-  // health probe requires `Authorization: Bearer <VYNTHERYX_API_TOKEN>`
-  // when a token is configured. With no token configured the API is
-  // loopback-only, so a public deployment fails closed instead of
-  // silently exposing GitHub commit/push routes unauthenticated.
+  // Public read-only view: visitors can see health, workspaces, metrics,
+  // agents and overviews. Every write/control route and every sensitive
+  // GET (providers, memory, settings, files, cognitive, thinkspaces,
+  // orchestrations, GitHub status) still requires the operator token.
+  const publicGetPaths = new Set([
+    '/api/v1/health',
+    '/api/v1/workspaces',
+    '/api/v1/agents',
+    '/api/v1/agents/registry',
+    '/api/v1/tools',
+    '/api/v1/ecosystem/overview',
+    '/api/v1/global/overview',
+    '/api/v1/growth/overview',
+    '/api/v1/deployment/overview',
+    '/api/v1/scheduler/overview',
+  ]);
+  const isPublicReadOnly = (method: string, pathname: string) =>
+    method === 'GET' &&
+    (publicGetPaths.has(pathname) ||
+      /^\/api\/v1\/workspaces\/[^/]+\/metrics$/.test(pathname));
+
   app.addHook('onRequest', async (req, reply) => {
     const pathname = req.url.split('?')[0];
     if (!pathname.startsWith('/api/v1/')) return;
-    if (req.method === 'GET' && pathname === '/api/v1/health') return;
+    if (isPublicReadOnly(req.method, pathname)) return;
     if (req.method === 'OPTIONS') return;
 
     const { apiToken } = runtime.config;

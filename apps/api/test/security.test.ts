@@ -98,7 +98,7 @@ describe('input validation (issue #3)', () => {
 });
 
 describe('API authentication', () => {
-  it('requires the bearer token when VYNTHERYX_API_TOKEN is set, health stays open', async () => {
+  it('public read-only GETs open, writes and sensitive GETs require token', async () => {
     const { app } = await buildApp({
       configOverrides: {
         dbPath: ':memory:',
@@ -112,13 +112,21 @@ describe('API authentication', () => {
     const health = await app.inject({ method: 'GET', url: '/api/v1/health' });
     assert.equal(health.statusCode, 200);
 
-    const unauthenticated = await app.inject({ method: 'GET', url: '/api/v1/workspaces' });
-    assert.equal(unauthenticated.statusCode, 401);
-    assert.equal(unauthenticated.json().code, 'UNAUTHORIZED');
-
+    for (const url of ['/api/v1/workspaces','/api/v1/agents','/api/v1/agents/registry','/api/v1/tools','/api/v1/ecosystem/overview','/api/v1/global/overview','/api/v1/growth/overview','/api/v1/deployment/overview','/api/v1/scheduler/overview']) {
+      const res = await app.inject({ method: 'GET', url });
+      assert.equal(res.statusCode, 200, url);
+    }
+    const wsId = (await app.inject({ method: 'GET', url: '/api/v1/workspaces' })).json().workspaces[0].id;
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/workspaces/${wsId}/metrics` })).statusCode, 200);
+    for (const url of ['/api/v1/providers','/api/v1/providers/usage','/api/v1/memory','/api/v1/github/status',`/api/v1/workspaces/${wsId}/settings`]) {
+      assert.equal((await app.inject({ method: 'GET', url })).statusCode, 401, url);
+    }
+    for (const [method,url] of [['POST','/api/v1/workspaces'],['POST','/api/v1/agents'],['POST','/api/v1/scheduler/trigger'],['POST','/api/v1/github/init'],['DELETE','/api/v1/memory/x'],['PATCH',`/api/v1/workspaces/${wsId}/settings`]] as const) {
+      assert.equal((await app.inject({ method, url, payload: {} })).statusCode, 401, `${method} ${url}`);
+    }
     const wrong = await app.inject({
       method: 'GET',
-      url: '/api/v1/workspaces',
+      url: '/api/v1/providers',
       headers: { authorization: 'Bearer wrong-token' },
     });
     assert.equal(wrong.statusCode, 401);
@@ -149,7 +157,7 @@ describe('API authentication', () => {
 
     const remote = await app.inject({
       method: 'GET',
-      url: '/api/v1/workspaces',
+      url: '/api/v1/providers',
       remoteAddress: '203.0.113.10',
     });
     assert.equal(remote.statusCode, 401);

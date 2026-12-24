@@ -60,6 +60,8 @@ export function App() {
   const [tokenInput, setTokenInput] = useState('');
   const [tokenRejected, setTokenRejected] = useState(false);
   const [submittingToken, setSubmittingToken] = useState(false);
+  const [publicView, setPublicView] = useState(false);
+  const [showUnlock, setShowUnlock] = useState(false);
 
   const refreshBootstrap = async () => {
     setBootstrapStatus('loading');
@@ -72,19 +74,26 @@ export function App() {
       setHealth(null);
     }
     try {
-      const [wsRes, prvRes] = await Promise.all([
-        api.listWorkspaces(),
-        api.listProviders(),
-      ]);
+      const wsRes = await api.listWorkspaces();
       setWorkspaces(wsRes.workspaces);
       setActiveWorkspaceId((current) =>
         wsRes.workspaces.some((w) => w.id === current)
           ? current
           : (wsRes.workspaces[0]?.id ?? ''),
       );
-      setProviders(prvRes.providers);
-      setRecommendedModels(prvRes.recommendedModels);
-      setTokenRejected(false);
+      try {
+        const prvRes = await api.listProviders();
+        setProviders(prvRes.providers);
+        setRecommendedModels(prvRes.recommendedModels);
+        setPublicView(false);
+        setTokenRejected(false);
+      } catch (error) {
+        if (!isAuthError(error)) throw error;
+        // Visitor: public read-only view, controls stay locked server-side.
+        setProviders([]);
+        setPublicView(true);
+        setTokenRejected(Boolean(getApiToken()));
+      }
       setBootstrapStatus('ready');
     } catch (error) {
       if (isAuthError(error)) {
@@ -111,6 +120,7 @@ export function App() {
     setApiToken(tokenInput);
     setTokenInput('');
     await refreshBootstrap();
+    setShowUnlock(false);
     setSubmittingToken(false);
   };
 
@@ -160,7 +170,8 @@ export function App() {
       setShowNewWorkspace(false);
       if (isAuthError(error)) {
         setTokenRejected(Boolean(getApiToken()));
-        setBootstrapStatus('auth');
+        setPublicView(true);
+        setShowUnlock(true);
       } else {
         setBootstrapError(
           error instanceof Error ? error.message : 'Could not create the workspace.',
@@ -199,6 +210,12 @@ export function App() {
           <div className="w-8" />
         </header>
 
+        {publicView && bootstrapStatus === 'ready' && (
+          <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 flex items-center justify-between gap-3 shrink-0">
+            <span>Public read-only view — you can explore, controls are locked.</span>
+            <button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-amber-400/50 cursor-pointer shrink-0">Operator unlock</button>
+          </div>
+        )}
         <main className="flex-1 min-h-0 overflow-y-auto">
           <ErrorBoundary>
           {bootstrapStatus === 'loading' ? (
@@ -397,6 +414,20 @@ export function App() {
         </main>
       </div>
 
+      {showUnlock && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setShowUnlock(false)}>
+          <form onSubmit={handleSubmitToken} onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3">
+            <h3 className="font-display text-base font-semibold text-white">Operator unlock</h3>
+            <p className="text-xs text-slate-400">Visitors stay read-only. Paste the operator token only on your own device to control VYNTHERYX.</p>
+            {tokenRejected && <p className="text-xs text-red-300">Saved token was rejected.</p>}
+            <input type="password" autoComplete="current-password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="Paste VYNTHERYX_API_TOKEN" className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowUnlock(false)} className="px-3 py-2 text-xs text-slate-400 cursor-pointer">Cancel</button>
+              <button type="submit" disabled={submittingToken || !tokenInput.trim()} className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50">{submittingToken ? 'Checking…' : 'Unlock'}</button>
+            </div>
+          </form>
+        </div>
+      )}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
