@@ -60,14 +60,14 @@ export function VyntheryxLogo({
         <path d="M32 39.2 L34.6 43.5 L32 43.5 Z" fill="#fff3d6" />
       </svg>
       {showWordmark && (
-        <div className="flex flex-col leading-none">
+        <div className="flex flex-col items-center text-center leading-none">
           <span
             className="text-[19px] tracking-[0.32em] text-[#f2f0ea]"
             style={{ fontFamily: "'Marcellus', 'Cinzel', Georgia, serif" }}
           >
             VYNTHERY<span className="text-[#d4af5f]">X</span>
           </span>
-          <span className="mt-1.5 flex items-center gap-1.5 text-[8px] font-light uppercase tracking-[0.42em] text-[#a7abb6]">
+          <span className="mt-1 flex items-center justify-center gap-1 text-[6.5px] font-light uppercase tracking-[0.34em] text-[#a7abb6]">
             <span className="h-px w-3 bg-gradient-to-r from-transparent to-[#d4af5f]/70" />
             Infinite Engineering
           </span>
