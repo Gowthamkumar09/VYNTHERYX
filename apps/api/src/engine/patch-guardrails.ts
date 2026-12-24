@@ -28,6 +28,7 @@ export interface GuardrailResult {
 /** Test locations actually executed by this repo's test commands. */
 const EXECUTED_TEST_PATTERNS: RegExp[] = [
   /^apps\/api\/test\/[^/]+\.test\.ts$/, // npm test (node --test test/**/*.test.ts)
+  /^agents\/_shared\/test\/[^/]+\.test\.mjs$/, // root npm test: node --test "agents/_shared/test/*.test.mjs"
   /^agents\/[^/]+\/test\/agent\.test\.mjs$/, // agents/registry.mjs test
   /^applications\/[^/]+\/tests\/test_[^/]+\.py$/, // python -m unittest discover
   /^packages\/[^/]+\/test\/[^/]+\.test\.ts$/,
@@ -71,7 +72,7 @@ export function checkPatchGuardrails(files: PatchFile[]): GuardrailResult {
         rule: 'unexecuted-test-file',
         path: rel,
         message:
-          'Test file is not executed by any test command (allowed: apps/api/test/*.test.ts, agents/*/test/agent.test.mjs, applications/*/tests/test_*.py). Wire it into an executed suite instead.',
+          'Test file is not executed by any test command (allowed: apps/api/test/*.test.ts, agents/_shared/test/*.test.mjs, agents/*/test/agent.test.mjs, applications/*/tests/test_*.py). Wire it into an executed suite instead.',
       });
     }
 

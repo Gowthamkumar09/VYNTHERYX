@@ -183,3 +183,10 @@ test('core agents run sequentially (free-tier token budget)', async () => {
   assert.equal(results.length, 2);
   assert.deepEqual(order, ['Research Agent', 'Testing Engineer']);
 });
+
+test('guardrails accept executed agent test paths incl _shared', () => {
+  for (const relativePath of ['agents/_shared/test/manifest.test.mjs','agents/backend-agent/test/agent.test.mjs','apps/api/test/x.test.ts']) {
+    assert.equal(checkPatchGuardrails([{relativePath,content:'import test from "node:test";'}]).ok,true,relativePath);
+  }
+  assert.equal(checkPatchGuardrails([{relativePath:'tests/root.test.mjs',content:'x'}]).ok,false);
+});

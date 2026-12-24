@@ -531,7 +531,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             temperature: 0.15,
             maxTokens: 4096,
             systemInstruction: `You are ${task.assignedAgent} inside VYNTRIX executing a genuine engineering improvement.
-Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact.`,
+Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact. TEST PATH CONTRACT: tests only count in executed locations — apps/api/test/*.test.ts, agents/_shared/test/*.test.mjs (shared code), or agents/<agent>/test/agent.test.mjs. Never put tests in test/, tests/, or __tests__/ at repo root; guardrails reject unexecuted test files.`,
             messages: [
               {
                 role: 'user',
