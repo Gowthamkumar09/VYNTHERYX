@@ -54,4 +54,5 @@ Every repository below was built, tested and published autonomously by VYNTHERYX
 | [demographic-bias-auditor](https://github.com/Gowthamkumar09/demographic-bias-auditor) | CLI tool to compute demographic bias scores for occupations from provided demographic counts. | 2026-12-23 |
 | [demographic-bias-t2i-evaluator](https://github.com/Gowthamkumar09/demographic-bias-t2i-evaluator) | A lightweight Python library that lets developers register any text‑to‑image model and compute simple demographic bias metrics (e.g., gender representation) over a set of prompts. | 2026-12-23 |
 | [stridekv-python-sdk](https://github.com/Gowthamkumar09/stridekv-python-sdk) | Python SDK for adaptive KV‑cache reuse in long‑context decoding. | 2026-12-23 |
+| [websitebench-devtool](https://github.com/Gowthamkumar09/websitebench-devtool) | A stdlib‑only Python library that fetches a page, extracts a simple UI component tree, and emits placeholder code – addressing the WebsiteBench benchmark gap. | 2026-12-24 |
 <!-- VYNTHERYX:GENERATED-REPOS:END -->
