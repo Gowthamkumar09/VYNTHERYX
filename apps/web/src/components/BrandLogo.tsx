@@ -53,13 +53,9 @@ export function VyntheryxLogo({
             <stop offset="100%" stopColor="#8a6a2f" />
           </linearGradient>
         </defs>
-        <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#vy-obsidian)" />
-        <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="16.25" fill="none" stroke="#d4af5f" strokeOpacity="0.38" />
-        <path d="M14 9.5 A24.5 24.5 0 0 1 50 9.5" stroke="#e8cf94" strokeOpacity="0.55" strokeLinecap="round" />
-        <path d="M50 54.5 A24.5 24.5 0 0 1 14 54.5" stroke="#c9ccd4" strokeOpacity="0.32" strokeLinecap="round" />
         <path d="M13 14 L27.2 14 L32 34.5 L28.6 43.5 Z" fill="url(#vy-platinum)" />
         <path d="M51 14 L39.5 14 L32 34.5 L35.4 43.5 Z" fill="url(#vy-champagne)" />
-        <path d="M28.6 43.5 L32 34.5 L35.4 43.5 L32 51 Z" fill="#0a0a0c" />
+        <path d="M28.6 43.5 L32 34.5 L35.4 43.5 L32 51 Z" fill="none" />
         <path d="M32 39.2 L34.6 43.5 L32 47.8 L29.4 43.5 Z" fill="#e8cf94" />
         <path d="M32 39.2 L34.6 43.5 L32 43.5 Z" fill="#fff3d6" />
       </svg>
