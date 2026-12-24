@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { NavSection } from '../components/BrandLogo';
+import { AgentIcon } from '../components/AgentIcon';
 import { MarkdownView } from '../components/MarkdownView';
 import { ProviderSetupBanner } from '../components/ProviderSetupBanner';
 import { StatusBadge } from '../components/StatusBadge';
@@ -306,7 +307,7 @@ export function WorkforceMissionsPage({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <div className="p-2 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-300">
-                      <Bot className="w-4 h-4" />
+                      <AgentIcon name={a.name} />
                     </div>
                     <div>
                       <div className="font-display text-sm font-semibold text-white">
