@@ -3,7 +3,19 @@
 > Renamed from VYNTRIX to **VYNTHERYX** on 2026-12-24 (name collision with existing AI companies). Legacy `VYNTRIX_*` env vars still work as fallbacks; rename secrets to `VYNTHERYX_*` when convenient. Historical daily reports keep the old name.
 
 
-*Insert existing project description here...*
+**VYNTHERYX is an autonomous AI software engineering organisation** — 25 specialist
+agents that discover real software problems, design a solution, build it in the best
+language for the job (C/C++, Python, Java, Node.js), test it, and publish it as its
+own GitHub repository only when it passes a quality gate: real tests, a README whose
+claims match the code, a runnable example, and a LICENSE.
+
+- **Live:** https://vyntheryx.onrender.com
+- **How it works:** a daily autonomous run proposes work security-first from open
+  issues, then fills remaining slots with global problem discovery. A patch closes an
+  issue only when its tests actually run and pass — no verified test, no merge claim.
+- **Honest status:** the daily loop, quality gate, dedupe guard and generated-repo
+  publishing are live; the bot's verified-fix rate is still being hardened
+  (test-path wiring landed 2026-12-24, next daily run is the proof).
 
 ---
 
@@ -17,22 +29,19 @@ The following checklist outlines the essential security hardening steps for each
 - **Command Execution**: Avoid constructing shell commands from user input. Prefer language‑level APIs (e.g., `subprocess.run` with `args` list) and whitelist allowed commands.
 - **Error Reporting**: Do not expose stack traces or internal details to end‑users. Log securely instead.
 
-### Agent‑Specific Guidance
+### Agent-Specific Guidance
 
-- **FileAgent**
-  - Validate file paths to prevent directory traversal.
-  - Use safe file‑open modes (`'rb'`, `'wb'`) and enforce file size limits.
-  - **Relevant code**: [src/agents/fileAgent.js](src/agents/fileAgent.js)
+Real agents live under [`agents/`](agents/).
 
-- **NetworkAgent**
-  - Verify hostnames/IPs against an allow‑list before establishing connections.
-  - Enforce TLS/SSL for all outbound traffic.
-  - **Relevant code**: [src/agents/networkAgent.js](src/agents/networkAgent.js)
-
-- **ProcessAgent**
-  - Whitelist executable commands and avoid passing raw strings to the shell.
+- **Security Agent** ([`agents/security-agent/`](agents/security-agent/))
+  - Validate file paths to prevent directory traversal; enforce file size limits.
+  - Verify hostnames/IPs against an allow-list before outbound connections; enforce TLS/SSL.
+- **Backend Agent** ([`agents/backend-agent/`](agents/backend-agent/))
+  - Validate all external inputs with strict schemas; never hard-code credentials.
+  - Whitelist executable commands; never pass raw user strings to a shell.
+- **Shared agent CLI** ([`agents/_shared/cli.mjs`](agents/_shared/cli.mjs))
   - Drop unnecessary privileges before spawning child processes.
-  - **Relevant code**: [src/agents/processAgent.js](src/agents/processAgent.js)
+  - Do not expose stack traces or internal details to end-users.
 
 ### How to Contribute
 1. Review the above checklist when adding new agents or modifying existing ones.
