@@ -28,8 +28,7 @@ export interface GuardrailResult {
 /** Test locations actually executed by this repo's test commands. */
 const EXECUTED_TEST_PATTERNS: RegExp[] = [
   /^apps\/api\/test\/[^/]+\.test\.ts$/, // npm test (node --test test/**/*.test.ts)
-  /^agents\/_shared\/test\/[^/]+\.test\.mjs$/, // root npm test: node --test "agents/_shared/test/*.test.mjs"
-  /^agents\/[^/]+\/test\/agent\.test\.mjs$/, // agents/registry.mjs test
+  /^agents\/[^/]+\/test\/[^/]+\.test\.mjs$/, // root npm test: scripts/run-agent-tests.mjs (incl. _shared)
   /^applications\/[^/]+\/tests\/test_[^/]+\.py$/, // python -m unittest discover
   /^packages\/[^/]+\/test\/[^/]+\.test\.ts$/,
   // Generated applications: verified by app-factory compile/test runners.
@@ -72,7 +71,7 @@ export function checkPatchGuardrails(files: PatchFile[]): GuardrailResult {
         rule: 'unexecuted-test-file',
         path: rel,
         message:
-          'Test file is not executed by any test command (allowed: apps/api/test/*.test.ts, agents/_shared/test/*.test.mjs, agents/*/test/agent.test.mjs, applications/*/tests/test_*.py). Wire it into an executed suite instead.',
+          'Test file is not executed by any test command (allowed: apps/api/test/*.test.ts, agents/*/test/*.test.mjs, applications/*/tests/test_*.py). Wire it into an executed suite instead; helper modules must not live under a test/ folder.',
       });
     }
 

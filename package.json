@@ -12,7 +12,7 @@
     "dev:api": "npm run dev --workspace=@vyntheryx/api",
     "dev:web": "npm run dev --workspace=@vyntheryx/web",
     "build": "npm run build --workspace=@vyntheryx/shared && npm run build --workspace=@vyntheryx/api && npm run build --workspace=@vyntheryx/web",
-    "test": "npm run test --workspace=@vyntheryx/api && node --test \"agents/_shared/test/*.test.mjs\"",
+    "test": "npm run test --workspace=@vyntheryx/api && node scripts/run-agent-tests.mjs",
     "typecheck": "npm run typecheck --workspace=@vyntheryx/shared && npm run typecheck --workspace=@vyntheryx/api && npm run typecheck --workspace=@vyntheryx/web",
     "start": "node apps/api/dist/index.js"
   }

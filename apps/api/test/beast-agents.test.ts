@@ -185,8 +185,10 @@ test('core agents run sequentially (free-tier token budget)', async () => {
 });
 
 test('guardrails accept executed agent test paths incl _shared', () => {
-  for (const relativePath of ['agents/_shared/test/manifest.test.mjs','agents/backend-agent/test/agent.test.mjs','apps/api/test/x.test.ts']) {
+  for (const relativePath of ['agents/_shared/test/manifest.test.mjs','agents/backend-agent/test/agent.test.mjs','agents/ai-ml-engineer/test/manifestCache.test.mjs','agents/c-engineer/test/cli_security.test.mjs','apps/api/test/x.test.ts']) {
     assert.equal(checkPatchGuardrails([{relativePath,content:'import test from "node:test";'}]).ok,true,relativePath);
   }
   assert.equal(checkPatchGuardrails([{relativePath:'tests/root.test.mjs',content:'x'}]).ok,false);
+  // Helper modules under test/ are not executed and stay rejected.
+  assert.equal(checkPatchGuardrails([{relativePath:'agents/_shared/test/runLoadManifest.mjs',content:'x'}]).ok,false);
 });
