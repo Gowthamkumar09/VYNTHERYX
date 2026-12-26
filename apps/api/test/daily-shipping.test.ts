@@ -4,8 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  canStartTask,
+  dailyBudgetMs,
   dailyRunOutcome,
+  formatElapsed,
   shouldCommitDailyReport,
+  shouldSkipBaselineTest,
 } from '../src/engine/daily-engineering.js';
 import {
   resolvePythonCommand,
@@ -84,4 +88,33 @@ test('python verification resolves python3 on Linux runners', async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('daily budget defaults to 12min and honours env override', () => {
+  assert.equal(dailyBudgetMs({}), 12 * 60_000);
+  assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: '600000' }), 600_000);
+  assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: '5' }), 12 * 60_000);
+  assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: 'junk' }), 12 * 60_000);
+});
+
+test('canStartTask stops starting tasks near the budget', () => {
+  assert.equal(canStartTask(0, 720_000), true);
+  assert.equal(canStartTask(600_000, 720_000), true);
+  assert.equal(canStartTask(660_000, 720_000), false);
+  assert.equal(canStartTask(720_000, 720_000), false);
+});
+
+test('formatElapsed renders mm:ss for progress logs', () => {
+  assert.equal(formatElapsed(0), '00:00');
+  assert.equal(formatElapsed(65_000), '01:05');
+  assert.equal(formatElapsed(12 * 60_000), '12:00');
+});
+
+test('baseline test skipped only in CI unless opted back in', () => {
+  assert.equal(shouldSkipBaselineTest({ CI: 'true' }), true);
+  assert.equal(
+    shouldSkipBaselineTest({ CI: 'true', VYNTHERYX_DAILY_BASELINE_TEST: '1' }),
+    false,
+  );
+  assert.equal(shouldSkipBaselineTest({}), false);
 });

@@ -39,6 +39,41 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/** Default wall-clock budget for one daily run's task loop (12 min). */
+export const DEFAULT_DAILY_BUDGET_MS = 12 * 60_000;
+/** Never start a task with less than this much budget left. */
+export const MIN_TASK_BUDGET_MS = 90_000;
+
+export function dailyBudgetMs(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = Number(env.VYNTHERYX_DAILY_BUDGET_MS);
+  return Number.isFinite(raw) && raw >= 60_000 ? raw : DEFAULT_DAILY_BUDGET_MS;
+}
+
+export function formatElapsed(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+/** True when enough budget remains to start another task. */
+export function canStartTask(elapsedMs: number, budgetMs: number): boolean {
+  return budgetMs - elapsedMs >= MIN_TASK_BUDGET_MS;
+}
+
+/**
+ * In GitHub Actions the workflow already ran `npm test` before the CLI, so
+ * re-running the full suite as a baseline inspection only burns minutes.
+ * Opt back in with VYNTHERYX_DAILY_BASELINE_TEST=1.
+ */
+export function shouldSkipBaselineTest(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env.CI === 'true' && env.VYNTHERYX_DAILY_BASELINE_TEST !== '1';
+}
+
 /**
  * Executes an npm subcommand safely across Windows and POSIX without hitting
  * Windows Node 20+/24 CVE-2024-27980 `spawn EINVAL` on `.cmd` batch wrappers.
@@ -192,7 +227,17 @@ export class DailyEngineeringEngine {
     triggerType: DailyEngineeringReportDTO['triggerType'] = 'manual',
     maxCommits = 10,
     extraNotes: string[] = [],
+    opts: { budgetMs?: number; log?: (msg: string) => void } = {},
   ): Promise<DailyEngineeringReportDTO> {
+    const startedAt = Date.now();
+    const budgetMs = opts.budgetMs ?? dailyBudgetMs();
+    const log = (msg: string) =>
+      (opts.log ?? console.log)(
+        `[daily +${formatElapsed(Date.now() - startedAt)}] ${msg}`,
+      );
+    log(
+      `start trigger=${triggerType} target=${maxCommits} budget=${Math.round(budgetMs / 60000)}min`,
+    );
     const ist = getIstParts();
     const report = this.store.createDailyEngineeringReport({
       workspaceId,
@@ -293,10 +338,13 @@ export class DailyEngineeringEngine {
           );
         }
 
-        // Run existing tests
-        testsExecuted++;
+        // Run existing tests (skip duplicate main baseline in CI: the
+        // workflow step already ran the full suite before this CLI).
         let testStatus = 'unknown';
-        try {
+        if (info.isMain && shouldSkipBaselineTest()) {
+          testStatus = 'passed (workflow step; duplicate baseline skipped)';
+        } else try {
+          testsExecuted++;
           if (info.isMain) {
             await runNpmCommand(['test'], info.path, 90000);
           } else {
@@ -512,8 +560,25 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
 
       issuesDiscovered = proposedTasks.length;
 
+      log(
+        `queue ready: ${proposedTasks.length} task(s) (${seededTasks.length} issue-driven)`,
+      );
       // ── STEP 4–9: ISSUE CREATION, DEVELOPMENT, TESTING, COMMIT & VERIFY ───
-      for (const task of proposedTasks) {
+      for (const [taskIdx, task] of proposedTasks.entries()) {
+        if (!canStartTask(Date.now() - startedAt, budgetMs)) {
+          const remaining = proposedTasks.length - taskIdx;
+          log(
+            `budget reached (${Math.round(budgetMs / 60000)}min); skipping ${remaining} remaining task(s)`,
+          );
+          pendingWork.push(
+            `Time budget ${Math.round(budgetMs / 60000)}min reached; ${remaining} queued task(s) deferred to next run: ${proposedTasks
+              .slice(taskIdx)
+              .map((t) => t.title)
+              .join(' · ')}`,
+          );
+          break;
+        }
+        log(`task ${taskIdx + 1}/${proposedTasks.length} start: ${task.title}`);
         const targetRepoInfo = repoMap.get(task.repoFullName);
         if (!targetRepoInfo) {
           pendingWork.push(`Skipped unknown repo target: ${task.repoFullName}`);
@@ -599,6 +664,9 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           let repairFeedback = '';
           let skipTask = false;
           for (let attempt = 0; attempt < 2; attempt++) {
+            log(
+              `task ${taskIdx + 1} attempt ${attempt + 1}/2: generating patch`,
+            );
            try {
           patchRes = await this.gateway.generateJson<ProposedPatch>({
             temperature: 0.15,
@@ -722,6 +790,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           );
 
           testsExecuted++;
+          log(`task ${taskIdx + 1} verifying: typecheck + tests`);
           verifyOut = '';
           if (targetRepoInfo.isMain) {
             const tc = await runNpmCommand(
@@ -760,7 +829,10 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             ).slice(-3000);
            }
           }
-          if (skipTask) continue;
+          if (skipTask) {
+            log(`task ${taskIdx + 1} skipped (no verified patch)`);
+            continue;
+          }
 
           // STEP 8 & 9: COMMIT, PUSH, VERIFY & CLOSE ISSUE
           if (token) {
@@ -837,6 +909,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             }
           }
           const msg = err instanceof Error ? err.message : String(err);
+          log(`task ${taskIdx + 1} failed: ${msg.slice(0, 200)}`);
           failedOperations.push(`${task.title}: ${msg}`);
           this.store.updateDailyCommitItem(item.id, {
             stage: 'failed',
@@ -845,6 +918,9 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         }
       }
 
+      log(
+        `tasks done: verified=${commitsVerified}/${maxCommits}; writing report`,
+      );
       const unmet = Math.max(0, maxCommits - commitsVerified);
       if (unmet > 0) {
         pendingWork.push(

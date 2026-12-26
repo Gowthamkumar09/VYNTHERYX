@@ -153,6 +153,11 @@ async function commitGeneratedApp(
 }
 
 async function runCliDaily(): Promise<number> {
+  const cliStartedAt = Date.now();
+  const phase = (msg: string) =>
+    console.log(
+      `[cli +${Math.floor((Date.now() - cliStartedAt) / 60000)}m${String(Math.floor(((Date.now() - cliStartedAt) % 60000) / 1000)).padStart(2, '0')}s] ${msg}`,
+    );
   const rt = createRuntime({ disableScheduler: true });
   try {
     const ws = rt.store.listWorkspaces()[0];
@@ -170,6 +175,7 @@ async function runCliDaily(): Promise<number> {
       return outcome.exitCode;
     }
 
+    phase('global discovery + app factory start');
     let globalError: string | null = null;
     const globalResult = await rt.globalIntel
       .discoverAndEvaluate(ws.id, { forceScan: true, executeTop: true })
@@ -207,12 +213,19 @@ async function runCliDaily(): Promise<number> {
         ? [globalError]
         : []),
     ];
+    phase('daily engineering start');
+    const maxTasksRaw = Number(process.env.VYNTHERYX_DAILY_MAX_TASKS);
+    const maxTasks =
+      Number.isFinite(maxTasksRaw) && maxTasksRaw >= 1
+        ? Math.min(10, Math.floor(maxTasksRaw))
+        : 10;
     const report = await rt.dailyEngineering.runDailyWorkflow(
       ws.id,
       'cli',
-      10,
+      maxTasks,
       reportNotes,
     );
+    phase('daily engineering done');
     const outcome = dailyRunOutcome({
       providerConfigured,
       globalError,
