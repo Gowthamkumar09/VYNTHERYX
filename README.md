@@ -101,5 +101,6 @@ Every repository below was built, tested and published autonomously by VYNTHERYX
 | [stridekv-python-sdk](https://github.com/Gowthamkumar09/stridekv-python-sdk) | Python SDK for adaptive KV‑cache reuse in long‑context decoding. | 2026-12-23 |
 | [websitebench-devtool](https://github.com/Gowthamkumar09/websitebench-devtool) | A stdlib‑only Python library that fetches a page, extracts a simple UI component tree, and emits placeholder code – addressing the WebsiteBench benchmark gap. | 2026-12-24 |
 | [ai-decision-explainability-sdk](https://github.com/Gowthamkumar09/ai-decision-explainability-sdk) | A lightweight, stdlib‑only Python SDK that generates human‑readable explanations for AI decisions, helping developers provide audit‑ready justifications for approvals or declines. | 2026-12-25 |
+| [mo-gepa-prompt-refinement](https://github.com/Gowthamkumar09/mo-gepa-prompt-refinement) | Pareto-aware multi-objective search for prompt refinement balancing accuracy and token cost. | 2026-12-26 |
 | [worldshop-scene-editing](https://github.com/Gowthamkumar09/worldshop-scene-editing) | A Python developer tool for intercepting and editing chunks in interactive autoregressive world model generation pipelines without retraining. | 2026-12-26 |
 <!-- VYNTHERYX:GENERATED-REPOS:END -->
