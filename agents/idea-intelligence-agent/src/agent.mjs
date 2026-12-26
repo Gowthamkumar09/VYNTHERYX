@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function jaccardSimilarity(a, b) {
   const tok = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length >= 2));
   const sa = tok(a);

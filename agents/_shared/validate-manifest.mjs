@@ -1,0 +1,70 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCHEMA_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'manifest.schema.json');
+const MANIFEST_SCHEMA = JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+
+/**
+ * Validates an agent manifest object against agents/_shared/manifest.schema.json.
+ * Throws a descriptive Error when required properties are missing or malformed.
+ */
+export function validateManifest(manifest) {
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    throw new Error('Invalid manifest: expected a JSON object');
+  }
+
+  for (const prop of MANIFEST_SCHEMA.required) {
+    if (!(prop in manifest) || manifest[prop] === undefined || manifest[prop] === null) {
+      throw new Error(`Invalid manifest: missing required property '${prop}'`);
+    }
+  }
+
+  for (const [key, spec] of Object.entries(MANIFEST_SCHEMA.properties)) {
+    if (!(key in manifest) || manifest[key] === undefined || manifest[key] === null) continue;
+    const val = manifest[key];
+    if (spec.type === 'string') {
+      if (typeof val !== 'string') {
+        throw new Error(`Invalid manifest: property '${key}' must be a string`);
+      }
+      if (spec.minLength && val.trim().length < spec.minLength) {
+        throw new Error(`Invalid manifest: property '${key}' must not be empty`);
+      }
+    } else if (spec.type === 'number') {
+      if (typeof val !== 'number' || !Number.isFinite(val)) {
+        throw new Error(`Invalid manifest: property '${key}' must be a finite number`);
+      }
+      if (spec.minimum !== undefined && val < spec.minimum) {
+        throw new Error(`Invalid manifest: property '${key}' must be >= ${spec.minimum}`);
+      }
+      if (spec.maximum !== undefined && val > spec.maximum) {
+        throw new Error(`Invalid manifest: property '${key}' must be <= ${spec.maximum}`);
+      }
+    } else if (spec.type === 'array') {
+      if (!Array.isArray(val) || (spec.items?.type === 'string' && !val.every((x) => typeof x === 'string'))) {
+        throw new Error(`Invalid manifest: property '${key}' must be an array of strings`);
+      }
+    }
+  }
+
+  return manifest;
+}
+
+/**
+ * Loads, parses, and validates an agent's manifest.json from disk.
+ */
+export function loadManifest(manifestPath) {
+  let raw;
+  try {
+    raw = fs.readFileSync(manifestPath, 'utf8');
+  } catch (err) {
+    throw new Error(`Invalid manifest: unable to read ${manifestPath}: ${err.message}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`Invalid manifest: malformed JSON in ${manifestPath}: ${err.message}`);
+  }
+  return validateManifest(parsed);
+}

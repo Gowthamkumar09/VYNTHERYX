@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function auditPromptAndSchema(spec = {}) {
   const issues = [];
   if (!spec.systemInstruction || spec.systemInstruction.length < 20) issues.push('System instruction is too brief for reliable role grounding.');

@@ -1,5 +1,8 @@
 import net from 'node:net';
 
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function isPrivateHost(hostname) {
   const h = String(hostname || '').toLowerCase();
   if (['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(h) || h.endsWith('.local')) return true;

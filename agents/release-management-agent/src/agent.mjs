@@ -1,3 +1,6 @@
+import { loadManifest } from '../../_shared/validate-manifest.mjs';
+export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
+
 export function computeNextSemver(currentVersion = '1.0.0', commits = []) {
   const parts = String(currentVersion).replace(/^v/, '').split('.').map(Number);
   let [maj, min, pat] = [parts[0] || 1, parts[1] || 0, parts[2] || 0];
