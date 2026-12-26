@@ -34,6 +34,8 @@ export interface GenerateOptions {
   maxTokens?: number;
   jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
+  /** Per-provider timeout override (ms); gateway default applies otherwise. */
+  timeoutMs?: number;
   onTextDelta?: (delta: string) => void;
   onThoughtDelta?: (delta: string) => void;
 }

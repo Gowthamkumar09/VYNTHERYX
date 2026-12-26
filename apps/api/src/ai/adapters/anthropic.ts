@@ -95,7 +95,9 @@ export class AnthropicAdapter implements ProviderAdapter {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(body),
-      signal: options.signal,
+      signal: options.signal
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 90_000)])
+        : AbortSignal.timeout(options.timeoutMs ?? 90_000),
     });
 
     if (!res.ok) {

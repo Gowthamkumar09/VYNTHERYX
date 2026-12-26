@@ -70,7 +70,7 @@ const sleep = (ms: number) =>
 export class OpenAICompatibleAdapter implements ProviderAdapter {
   constructor(
     private readonly sleepFn: (ms: number) => Promise<void> = sleep,
-    private readonly maxRateLimitRetries = 3,
+    private readonly maxRateLimitRetries = 1,
   ) {}
 
   private baseUrl(provider: ResolvedProvider): string {
@@ -169,15 +169,21 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
 
     let res: Response;
     for (let attempt = 0; ; attempt++) {
+      const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? 90_000);
       res = await fetch(`${base}/chat/completions`, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
-        signal: options.signal,
+        signal: options.signal
+          ? AbortSignal.any([options.signal, timeoutSignal])
+          : timeoutSignal,
       });
       if (res.ok) break;
       const errText = await res.text().catch(() => '');
-      const retryable = res.status === 429 || res.status === 503;
+      // 429 with an empty balance (OpenAI "no credits") never recovers by
+      // waiting; fail fast so the gateway falls through / circuit-breaks.
+      const noCredit = /no credits|insufficient[_ ]?(quota|balance|credits?)|credit balance|payment|billing|unavailable for free/i.test(errText);
+      const retryable = !noCredit && (res.status === 429 || res.status === 503);
       if (!retryable || attempt >= this.maxRateLimitRetries) {
         throw new ProviderExecutionError(
           `OpenAI-compatible API (${res.status}): ${errText || res.statusText}`,
@@ -188,7 +194,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       const waitMs = Math.min(
         parseRetryAfterMs(res.headers.get('retry-after'), errText, attempt) +
           250,
-        65000,
+        20000,
       );
       await this.sleepFn(waitMs);
     }

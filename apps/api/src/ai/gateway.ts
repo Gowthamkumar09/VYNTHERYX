@@ -127,14 +127,20 @@ export function extractJsonObject<T>(raw: string): T {
 }
 
 
-export type ProviderErrorKind = 'rate_limit' | 'transient' | 'json' | 'auth' | 'fatal';
+export type ProviderErrorKind = 'rate_limit' | 'transient' | 'json' | 'auth' | 'no_credit' | 'fatal';
 
 /** Classify a provider failure to decide fallback vs fail-fast. */
 export function classifyProviderError(message: string): ProviderErrorKind {
   if (/json_validate_failed|not valid.*json|invalid json|failed to parse/i.test(message)) return 'json';
+  // No-credit / billing failures never recover within a run (OpenAI 429
+  // "no credits", Anthropic 400 "credit balance too low", SambaNova/HF 402
+  // payment required, OpenRouter "unavailable for free"). Check before
+  // rate_limit: OpenAI reports empty balance as 429, and retrying it with
+  // backoff on every task is what stretched daily runs past 20 minutes.
+  if (/\b402\b|no credits|insufficient[_ ]?(quota|balance|credits?)|credit balance|payment[_ ]method[_ ]required|payment required|add a card|billing|unavailable for free|balance_units\W+0/i.test(message)) return 'no_credit';
   if (/\b429\b|rate limit|quota|too many requests|tokens per minute|requests per/i.test(message)) return 'rate_limit';
   if (/\b401\b|\b403\b|invalid api key|unauthorized|authentication/i.test(message)) return 'auth';
-  if (/\b408\b|\b5\d\d\b|timeout|timed out|overloaded|high demand|unavailable|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(message)) return 'transient';
+  if (/\b408\b|\b5\d\d\b|timeout|timed out|overloaded|high demand|unavailable|ECONNRESET|ETIMEDOUT|fetch failed|network|abort/i.test(message)) return 'transient';
   return 'fatal';
 }
 
@@ -219,12 +225,15 @@ export class ModelGateway {
     byProvider: {},
   };
   private totalLatencyMs = 0;
+  /** providerId -> epoch ms until which it is skipped (Infinity = this process). */
+  private readonly providerCooldownUntil = new Map<string, number>();
 
   constructor(
     private readonly store: VyntheryxStore,
     private readonly config: AppConfig,
     customAdapters?: Partial<Record<ProviderType, ProviderAdapter>>,
     private readonly sleepFn: (ms: number) => Promise<void> = sleepMs,
+    private readonly providerTimeoutMs = 90_000,
   ) {
     this.adapters = {
       gemini: customAdapters?.gemini ?? new GeminiAdapter(),
@@ -281,28 +290,17 @@ export class ModelGateway {
         source: 'environment',
       });
     }
-    if (this.config.envProviders.openaiApiKey) {
-      list.push({
-        id: 'env_openai',
-        name: 'OpenAI (.env)',
-        type: 'openai',
-        baseUrl: this.config.envProviders.openaiBaseUrl,
-        apiKey: this.config.envProviders.openaiApiKey,
-        defaultModel: this.config.envProviders.openaiModel || 'gpt-4o',
-        source: 'environment',
-      });
-    }
-    // OpenAI-compatible fallbacks, tried in order after OpenAI.
+    // OpenAI-compatible fallbacks: OpenRouter free router first, then the rest.
     const compat: Array<[string, string, string | undefined, string, string]> = [
+      ['env_openrouter', 'OpenRouter (.env)', this.config.envProviders.openrouterApiKey,
+       this.config.envProviders.openrouterBaseUrl || 'https://openrouter.ai/api/v1',
+       this.config.envProviders.openrouterModel || 'openrouter/free'],
       ['env_cerebras', 'Cerebras (.env)', this.config.envProviders.cerebrasApiKey,
        this.config.envProviders.cerebrasBaseUrl || 'https://api.cerebras.ai/v1',
        this.config.envProviders.cerebrasModel || 'llama-3.3-70b'],
       ['env_mistral', 'Mistral (.env)', this.config.envProviders.mistralApiKey,
        this.config.envProviders.mistralBaseUrl || 'https://api.mistral.ai/v1',
        this.config.envProviders.mistralModel || 'mistral-small-latest'],
-      ['env_openrouter', 'OpenRouter (.env)', this.config.envProviders.openrouterApiKey,
-       this.config.envProviders.openrouterBaseUrl || 'https://openrouter.ai/api/v1',
-       this.config.envProviders.openrouterModel || 'openai/gpt-oss-120b:free'],
       ['env_together', 'Together (.env)', this.config.envProviders.togetherApiKey,
        this.config.envProviders.togetherBaseUrl || 'https://api.together.xyz/v1',
        this.config.envProviders.togetherModel || 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
@@ -315,6 +313,18 @@ export class ModelGateway {
     ];
     for (const [id, name, apiKey, baseUrl, defaultModel] of compat) {
       if (apiKey) list.push({ id, name, type: 'openai', baseUrl, apiKey, defaultModel, source: 'environment' });
+    }
+    // Paid/no-credit-prone providers last: free tiers first.
+    if (this.config.envProviders.openaiApiKey) {
+      list.push({
+        id: 'env_openai',
+        name: 'OpenAI (.env)',
+        type: 'openai',
+        baseUrl: this.config.envProviders.openaiBaseUrl,
+        apiKey: this.config.envProviders.openaiApiKey,
+        defaultModel: this.config.envProviders.openaiModel || 'gpt-4o',
+        source: 'environment',
+      });
     }
     if (this.config.envProviders.anthropicApiKey) {
       list.push({
@@ -378,7 +388,7 @@ export class ModelGateway {
     }
   }
 
-  /** Primary provider first, then env fallbacks Groq->Gemini->OpenAI->Cerebras->Mistral->OpenRouter->Together->SambaNova->HuggingFace. Explicit providerId = no fallback. */
+  /** Primary provider first, then env fallbacks Groq->Gemini->OpenRouter(free)->Cerebras->Mistral->Together->SambaNova->HuggingFace->OpenAI->Anthropic. Explicit providerId = no fallback. */
   resolveProviderChain(providerId?: string | null, excludeIds: string[] = []): ResolvedProvider[] {
     const primary = this.resolveProvider(providerId);
     const chain = providerId ? [primary] : [primary, ...this.getEnvironmentProviders()];
@@ -398,8 +408,21 @@ export class ModelGateway {
       excludeProviderIds?: string[];
     },
   ): Promise<GenerateResult & { provider: ResolvedProvider }> {
-    const chain = this.resolveProviderChain(options.providerId, options.excludeProviderIds ?? []);
-    if (chain.length === 0) throw new ProviderNotConfiguredError();
+    const fullChain = this.resolveProviderChain(options.providerId, options.excludeProviderIds ?? []);
+    if (fullChain.length === 0) throw new ProviderNotConfiguredError();
+    // Circuit breaker: a provider that already said no-credit/auth (or is in
+    // rate-limit cooldown) is skipped instead of re-failing on every task.
+    // Explicit providerId always tries (caller asked for that provider).
+    const now = Date.now();
+    const chain = options.providerId
+      ? fullChain
+      : fullChain.filter((p) => (this.providerCooldownUntil.get(p.id) ?? 0) <= now);
+    if (chain.length === 0) {
+      throw new Error(
+        `All AI providers are in cooldown / out of credit (${fullChain.map((p) => p.name).join(' -> ')}); ` +
+        'add credit or wait for rate limits to reset.',
+      );
+    }
     const failures: string[] = [];
     for (let i = 0; i < chain.length; i++) {
       const provider = chain[i];
@@ -409,7 +432,7 @@ export class ModelGateway {
       const model = (i === 0 && options.model) || provider.defaultModel;
       const bucket = this.bucketFor(provider, model);
       try {
-        const result = await adapter.generate(provider, { ...options, model });
+        const result = await this.generateWithTimeout(adapter, provider, { ...options, model });
         return this.recordSuccessTelemetry(provider, bucket, result);
       } catch (err) {
         this.telemetry.failures++;
@@ -419,13 +442,13 @@ export class ModelGateway {
         if (kind === 'rate_limit') this.telemetry.rateLimits++;
         failures.push(`${provider.name}: ${msg.slice(0, 160)}`);
         // Gemini: try its other models before leaving the provider.
-        if (provider.type === 'gemini' && !options.model && kind !== 'auth' && kind !== 'fatal') {
+        if (provider.type === 'gemini' && !options.model && kind !== 'auth' && kind !== 'fatal' && kind !== 'no_credit') {
           let recovered: (GenerateResult & { provider: ResolvedProvider }) | null = null;
           for (const fallbackModel of RECOMMENDED_GEMINI_MODELS) {
             if (fallbackModel === model) continue;
             const b2 = this.bucketFor(provider, fallbackModel);
             try {
-              const retryRes = await adapter.generate(provider, { ...options, model: fallbackModel });
+              const retryRes = await this.generateWithTimeout(adapter, provider, { ...options, model: fallbackModel });
               recovered = this.recordSuccessTelemetry(provider, b2, retryRes);
               break;
             } catch {
@@ -435,17 +458,54 @@ export class ModelGateway {
           }
           if (recovered) return recovered;
         }
+        if (kind === 'no_credit' || kind === 'auth') {
+          this.providerCooldownUntil.set(provider.id, Number.POSITIVE_INFINITY);
+        } else if (kind === 'rate_limit') {
+          this.providerCooldownUntil.set(provider.id, Date.now() + 60_000);
+        } else if (kind === 'transient') {
+          this.providerCooldownUntil.set(provider.id, Date.now() + 15_000);
+        }
         if (kind === 'fatal' && chain.length === 1) throw err;
-        if (i < chain.length - 1) {
-          // Bounded backoff between providers; adapters already honour
-          // provider Retry-After internally for rate limits.
-          await this.sleepFn(Math.min(500 * 2 ** i, 4000));
+        if (i < chain.length - 1 && (kind === 'rate_limit' || kind === 'transient')) {
+          // Short bounded backoff only where waiting can help; dead
+          // (no-credit/auth/fatal) providers fall through immediately.
+          await this.sleepFn(Math.min(250 * 2 ** i, 1000));
         }
       }
     }
     throw new Error(
       `All AI providers failed (${chain.map((p) => p.name).join(' -> ')}): ${failures.join(' | ')}`,
     );
+  }
+
+  /** Per-provider hard timeout so one hung provider cannot stall the chain. */
+  private async generateWithTimeout(
+    adapter: ProviderAdapter,
+    provider: ResolvedProvider,
+    options: GenerateOptions & { model: string },
+  ): Promise<GenerateResult> {
+    const timeoutMs = options.timeoutMs ?? this.providerTimeoutMs;
+    if (!timeoutMs || timeoutMs <= 0) return adapter.generate(provider, options);
+    const controller = new AbortController();
+    const onCallerAbort = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    else options.signal?.addEventListener('abort', onCallerAbort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        adapter.generate(provider, { ...options, signal: controller.signal }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error(`Provider ${provider.name} timeout after ${timeoutMs}ms`));
+          }, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onCallerAbort);
+    }
   }
 
   private bucketFor(provider: ResolvedProvider, model: string) {

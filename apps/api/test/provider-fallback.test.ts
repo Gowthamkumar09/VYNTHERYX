@@ -60,12 +60,12 @@ function gatewayWith(
 const msg = [{ role: 'user' as const, content: 'hi' }];
 
 describe('9-provider fallback chain', () => {
-  it('orders Groq, Gemini, OpenAI, Cerebras, Mistral, OpenRouter, Together, SambaNova, HuggingFace', () => {
+  it('orders free-first: Groq, Gemini, OpenRouter, Cerebras, Mistral, Together, SambaNova, HuggingFace, OpenAI', () => {
     const calls: string[] = [];
     const gw = gatewayWith({}, calls);
     assert.deepEqual(
       gw.getEnvironmentProviders().map((p) => p.id),
-      ['env_groq', 'env_gemini', 'env_openai', 'env_cerebras', 'env_mistral', 'env_openrouter', 'env_together', 'env_sambanova', 'env_huggingface'],
+      ['env_groq', 'env_gemini', 'env_openrouter', 'env_cerebras', 'env_mistral', 'env_together', 'env_sambanova', 'env_huggingface', 'env_openai'],
     );
   });
 
@@ -74,12 +74,12 @@ describe('9-provider fallback chain', () => {
     const gw = gatewayWith({
       env_groq: new Error('429 rate limit reached'),
       env_gemini: new Error('401 invalid api key'),
-      env_openai: new Error('503 overloaded'),
+      env_openrouter: new Error('503 overloaded'),
       env_cerebras: '{"ok":"cerebras"}',
     }, calls);
     const res = await gw.generate({ messages: msg });
     assert.equal(res.provider.id, 'env_cerebras');
-    assert.deepEqual(calls, ['env_groq', 'env_gemini', 'env_openai', 'env_cerebras']);
+    assert.deepEqual(calls, ['env_groq', 'env_gemini', 'env_openrouter', 'env_cerebras']);
   });
 
   it('explicit providerId disables fallback', async () => {
@@ -135,6 +135,11 @@ describe('9-provider fallback chain', () => {
     assert.equal(classifyProviderError('400 json_validate_failed'), 'json');
     assert.equal(classifyProviderError('429 quota exceeded'), 'rate_limit');
     assert.equal(classifyProviderError('fetch failed'), 'transient');
+    // Real 2026-12-26 Actions failures: empty balances must not retry as rate limits.
+    assert.equal(classifyProviderError('429 {"error":{"message":"You have no credits remaining"}}'), 'no_credit');
+    assert.equal(classifyProviderError('402 {"code":"PAYMENT_METHOD_REQUIRED","balance_units":0}'), 'no_credit');
+    assert.equal(classifyProviderError('400 Your credit balance is too low to access the Anthropic API'), 'no_credit');
+    assert.equal(classifyProviderError('404 This model is unavailable for free'), 'no_credit');
     assert.deepEqual(
       validateJsonAgainstSchema({ count: 'two' }, {
         type: 'object', required: ['name'],
@@ -142,5 +147,44 @@ describe('9-provider fallback chain', () => {
       }),
       ['missing required field "name"', 'field "count" must be number'],
     );
+  });
+});
+
+describe('circuit breaker, timeout, free OpenRouter default', () => {
+  it('skips no-credit providers on later calls in the same process', async () => {
+    const calls: string[] = [];
+    const gw = gatewayWith({
+      env_groq: new Error('429 You have no credits remaining'),
+      env_gemini: '{"ok":"gemini"}',
+    }, calls);
+    assert.equal((await gw.generate({ messages: msg })).provider.id, 'env_gemini');
+    assert.equal((await gw.generate({ messages: msg })).provider.id, 'env_gemini');
+    assert.deepEqual(calls, ['env_groq', 'env_gemini', 'env_gemini']);
+  });
+
+  it('times out a hung provider and falls through', async () => {
+    const calls: string[] = [];
+    const config = loadConfig({ dbPath: ':memory:', envProviders: allKeys });
+    const fakeStore = { getProviderSecret: () => null, getDefaultProviderSecret: () => null, listProviders: () => [] };
+    const hanging: ProviderAdapter = {
+      generate: (provider) => {
+        calls.push(provider.id);
+        if (provider.id === 'env_groq') return new Promise(() => {});
+        return Promise.resolve({ text: '{"ok":true}', thoughtSummary: '', toolCalls: [], tokensIn: 1, tokensOut: 1, latencyMs: 1, model: provider.defaultModel });
+      },
+      testConnection: async () => ({ ok: true, latencyMs: 1, message: 'ok' }),
+    };
+    const gw = new ModelGateway(fakeStore as never, config, { openai: hanging, gemini: hanging }, async () => {});
+    const res = await gw.generate({ messages: msg, timeoutMs: 25 });
+    assert.equal(res.provider.id, 'env_gemini');
+    assert.deepEqual(calls, ['env_groq', 'env_gemini']);
+  });
+
+  it('defaults OpenRouter to the free-models router slug', () => {
+    const calls: string[] = [];
+    const gw = gatewayWith({}, calls);
+    const or = gw.getEnvironmentProviders().find((p) => p.id === 'env_openrouter');
+    assert.equal(or?.defaultModel, 'openrouter/free');
+    assert.equal(gw.getEnvironmentProviders()[1].id, 'env_gemini');
   });
 });
