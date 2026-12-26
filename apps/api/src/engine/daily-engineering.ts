@@ -62,6 +62,21 @@ import {
   selectCoreAgentSlug,
   type CoreAgentGateway,
 } from './core-agents.js';
+import {
+  advancedFeatureEnabled,
+  appendFailureMemory,
+  diagnoseCiFailure,
+  failureMemoryPath,
+  generateTestFile,
+  indexRepoFiles,
+  loadFailureMemory,
+  recallSimilarFailures,
+  runDebate,
+  scanSecurity,
+  searchCodebase,
+  type CodeChunk,
+  type DebateVote,
+} from './advanced.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -612,6 +627,13 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
       );
       let judgeCalls = 0;
       const judgeScores: number[] = [];
+      const debateLines: string[] = [];
+      let securityScans = 0;
+      let memoryRecalls = 0;
+      let codeIndex: CodeChunk[] | null = null;
+      const failureMemory = advancedFeatureEnabled('codebase-memory')
+        ? loadFailureMemory(this.config.reportsDir)
+        : [];
       // Core agents live-wired: one of the five reviews each task before
       // patch generation (bounded calls, non-blocking failures).
       let coreCalls = 0;
@@ -708,6 +730,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         // judge and the full test suite still decide what ships, and a
         // core-agent failure/timeout never blocks the task.
         let coreGuidance = '';
+        let coreVote: DebateVote | null = null;
         if (
           coreAgentsEnabled() &&
           coreCalls < coreAgentMaxCalls() &&
@@ -731,6 +754,11 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           );
           if (review) {
             coreGuidance = formatCoreAgentGuidance(review);
+            coreVote = {
+              agent: slug,
+              verdict: review.output.verdict,
+              reasons: review.output.risks,
+            };
             coreVerdicts.push(`${slug}:${review.output.verdict}`);
             log(
               `task ${taskIdx + 1} core agent ${slug}: verdict=${review.output.verdict}`,
@@ -740,6 +768,34 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             log(
               `task ${taskIdx + 1} core agent ${slug}: unavailable (non-blocking)`,
             );
+          }
+        }
+
+        // Codebase memory/RAG: recall similar past failures + relevant
+        // code chunks into the patch prompt (offline, bounded, advisory).
+        let advancedGuidance = '';
+        if (advancedFeatureEnabled('codebase-memory')) {
+          try {
+            const recalled = recallSimilarFailures(
+              failureMemory,
+              `${task.title} ${task.problem}`,
+              3,
+            );
+            let hits: ReturnType<typeof searchCodebase> = [];
+            if (targetRepoInfo.isMain) {
+              codeIndex ??= indexRepoFiles(targetRepoInfo.path);
+              hits = searchCodebase(codeIndex, `${task.title} ${task.targetFiles.join(' ')}`, 3);
+            }
+            if (recalled.length > 0 || hits.length > 0) {
+              memoryRecalls++;
+              advancedGuidance = [
+                'Codebase memory (advisory):',
+                ...recalled.map((r) => `- Past failure (${r.stage}): ${r.lesson}`),
+                ...hits.map((h) => `- Relevant code: ${h.path}:${h.startLine}`),
+              ].join('\n');
+            }
+          } catch {
+            // Memory recall must never block a task.
           }
         }
 
@@ -825,6 +881,18 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             };
             appendAttempt(this.config.reportsDir, row);
             mlHistory.push(row);
+            if (
+              outcome === 0 &&
+              failureStage !== 'none' &&
+              failureStage !== 'no_token' &&
+              advancedFeatureEnabled('codebase-memory')
+            ) {
+              appendFailureMemory(this.config.reportsDir, {
+                task: task.title,
+                stage: failureStage,
+                lesson: `Attempt ${attemptCtx?.attempt ?? 0} failed at ${failureStage}; guardrail violations=${attemptCtx?.guardrailViolations ?? 0}, judge=${attemptCtx?.judge?.score ?? 'none'}. Avoid repeating this shape.`,
+              });
+            }
           } catch {
             // Dataset logging must never abort a run.
           }
@@ -860,6 +928,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
                   `Expected: ${task.expectedBehavior}`,
                   `Current Target Files:\n${JSON.stringify(currentFiles, null, 2)}`,
                   ...(coreGuidance ? [coreGuidance] : []),
+                  ...(advancedGuidance ? [advancedGuidance] : []),
                   ...(repairFeedback
                     ? [
                         `REPAIR: your previous patch failed verification. Fix the cause, keep every existing export and test passing, and return complete corrected files. Failure output:\n${repairFeedback}`,
@@ -936,6 +1005,34 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             continue;
           }
 
+          // Auto test generation: a brand-new API module with no test in
+          // the patch gets a generated contract test in an executed path.
+          if (
+            advancedFeatureEnabled('auto-tests') &&
+            !validPatches.some((f) => /test/.test(f.relativePath))
+          ) {
+            const newModule = validPatches.find(
+              (f) =>
+                /^apps\/api\/src\/.+\.ts$/.test(f.relativePath) &&
+                !fs.existsSync(path.resolve(targetRepoInfo.path, f.relativePath)),
+            );
+            if (newModule) {
+              const generated = generateTestFile({
+                modulePath: newModule.relativePath,
+                source: newModule.content,
+              });
+              if (generated.exports.length > 0) {
+                validPatches.push({
+                  relativePath: generated.relativePath,
+                  content: generated.content,
+                });
+                log(
+                  `task ${taskIdx + 1} auto-test: generated ${generated.relativePath}`,
+                );
+              }
+            }
+          }
+
           const guardrails = checkPatchGuardrails(validPatches);
           if (attemptCtx) {
             attemptCtx.guardrailOk = guardrails.ok;
@@ -1006,6 +1103,59 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             }
           }
 
+          // Security scanner + agent debate: deterministic scan first,
+          // then weighted vote (core agent + testing + security + judge).
+          // A critical finding or debate reject on attempt 1 earns the
+          // repair retry; guardrails + executed tests still decide.
+          if (
+            advancedFeatureEnabled('security-scanner') ||
+            advancedFeatureEnabled('debate')
+          ) {
+            const scan = scanSecurity(validPatches);
+            securityScans++;
+            const votes: DebateVote[] = [];
+            if (coreVote) votes.push(coreVote);
+            votes.push({
+              agent: 'testing-agent',
+              verdict: validPatches.some((f) => /test/.test(f.relativePath))
+                ? 'proceed'
+                : 'revise',
+              reasons: validPatches.some((f) => /test/.test(f.relativePath))
+                ? []
+                : ['no executed test file in patch'],
+            });
+            votes.push({
+              agent: 'security-agent',
+              verdict:
+                scan.critical > 0
+                  ? 'reject'
+                  : scan.findings.some((f) => f.severity === 'high')
+                    ? 'revise'
+                    : 'proceed',
+              reasons: scan.findings.slice(0, 3).map((f) => `${f.rule} ${f.path}`),
+            });
+            const debate = runDebate(votes, {
+              guardrailOk: guardrails.ok,
+              securityCritical: scan.critical > 0,
+              judgeScore: judge?.score ?? null,
+            });
+            debateLines.push(`${task.title.slice(0, 60)}: ${debate.summary}`);
+            log(`task ${taskIdx + 1} debate: ${debate.summary}`);
+            if (scan.critical > 0 && attempt === 0) {
+              logAttempt(0, 'guardrail', null, true);
+              repairFeedback = `Security scanner found critical issue(s): ${scan.findings
+                .filter((f) => f.severity === 'critical')
+                .map((f) => `${f.rule} in ${f.path}:${f.line}`)
+                .join('; ')}. Remove the secret/unsafe pattern; never commit credential values.`;
+              continue;
+            }
+            if (debate.decision === 'reject' && attempt === 0) {
+              logAttempt(0, 'judge_reject', null, false);
+              repairFeedback = `Agent debate rejected the patch: ${debate.summary} Dissent: ${debate.dissent.join('; ')}. Fix these issues and return complete corrected files.`;
+              continue;
+            }
+          }
+
           changedRelPaths = [];
           for (const f of validPatches) {
             const safeFull = path.resolve(targetRepoInfo.path, f.relativePath);
@@ -1067,6 +1217,15 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             repairFeedback = (
               attemptErr instanceof Error ? attemptErr.message : String(attemptErr)
             ).slice(-3000);
+            if (advancedFeatureEnabled('self-healing-ci')) {
+              const diagnosis = diagnoseCiFailure(repairFeedback);
+              if (diagnosis.category !== 'unknown') {
+                log(
+                  `task ${taskIdx + 1} self-healing CI: ${diagnosis.category} — ${diagnosis.rootCause}`,
+                );
+                repairFeedback += `\nSelf-healing CI diagnosis (${diagnosis.category}): ${diagnosis.rootCause}`;
+              }
+            }
            }
           }
           if (skipTask) {
@@ -1224,6 +1383,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           : '',
         `## Agent Evaluations\n${summariseEvals(agentEvals)}`,
         `## Core Agents\n${coreReportLine}`,
+        `## Advanced Features\nDebate/security scans: ${securityScans} patch(es) scanned; memory recalls: ${memoryRecalls}. ${debateLines.length ? debateLines.join(' · ') : 'No debate votes this run.'} Smart router, auto-tests, self-healing CI, PR reviewer, mission control, multi-repo and release drafts are available via /api/v1/advanced/* (operator-only writes; see docs/ADVANCED_FEATURES.md).`,
         `## ML Patch Predictor\n${mlReportLine}`,
         failedOperations.length > 0
           ? `## Failed Operations\n${failedOperations.map((f) => `- ${f}`).join('\n')}`
@@ -1257,6 +1417,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             ...reportFiles,
             attemptsPath(this.config.reportsDir),
             modelPath(this.config.reportsDir),
+            failureMemoryPath(this.config.reportsDir),
           ]
             .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))
@@ -1371,6 +1532,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             ...reportFiles,
             attemptsPath(this.config.reportsDir),
             modelPath(this.config.reportsDir),
+            failureMemoryPath(this.config.reportsDir),
           ]
             .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))

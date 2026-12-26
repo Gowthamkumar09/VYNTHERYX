@@ -1,6 +1,10 @@
 import type { ProviderDTO, ProviderType } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
+import {
+  advancedFeatureEnabled,
+  routeProvider,
+} from '../engine/advanced.js';
 import { AnthropicAdapter } from './adapters/anthropic.js';
 import { GeminiAdapter, RECOMMENDED_GEMINI_MODELS } from './adapters/gemini.js';
 import { OllamaAdapter } from './adapters/ollama.js';
@@ -424,9 +428,34 @@ export class ModelGateway {
     // rate-limit cooldown) is skipped instead of re-failing on every task.
     // Explicit providerId always tries (caller asked for that provider).
     const now = Date.now();
-    const chain = options.providerId
+    let chain = options.providerId
       ? fullChain
       : fullChain.filter((p) => (this.providerCooldownUntil.get(p.id) ?? 0) <= now);
+    // Smart provider router (opt out VYNTHERYX_SMART_ROUTER=0): reorder
+    // inside the free-first fallback by task complexity. Explicit
+    // providerId and the circuit breaker above always win.
+    if (!options.providerId && advancedFeatureEnabled('smart-router')) {
+      const promptChars = options.messages.reduce(
+        (n, m) => n + ('content' in m ? m.content.length : 0),
+        0,
+      );
+      const decision = routeProvider({
+        title: options.messages
+          .map((m) => ('content' in m ? m.content : ''))
+          .join(' ')
+          .slice(0, 300),
+        promptChars,
+        complexity: options.taskComplexity,
+        availableProviderIds: chain.map((p) => p.id),
+      });
+      const rank = new Map(decision.preferredOrder.map((id, i) => [id, i]));
+      chain = [...chain].sort(
+        (a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99),
+      );
+      if (decision.complexity === 'low' && options.maxTokens === undefined) {
+        options = { ...options, maxTokens: decision.maxTokens };
+      }
+    }
     if (chain.length === 0) {
       throw new Error(
         `All AI providers are in cooldown / out of credit (${fullChain.map((p) => p.name).join(' -> ')}); ` +

@@ -20,6 +20,7 @@ import { GithubEcosystemPage } from './pages/GithubEcosystemPage';
 import { GlobalIntelligencePage } from './pages/GlobalIntelligencePage';
 import { GrowthPublicityPage } from './pages/GrowthPublicityPage';
 import { MemoryPage } from './pages/MemoryPage';
+import { MissionControlPage } from './pages/MissionControlPage';
 import { OperationsCenterPage } from './pages/OperationsCenterPage';
 import { SettingsVaultPage } from './pages/SettingsVaultPage';
 import { ThinkSpacePage } from './pages/ThinkSpacePage';
@@ -379,6 +380,8 @@ export function App() {
               onClearPrefill={() => setSwarmPrefill(null)}
               onNavigate={setSection}
             />
+          ) : section === 'mission_control' ? (
+            <MissionControlPage />
           ) : section === 'ecosystem' ? (
             <GithubEcosystemPage
               workspaceId={activeWorkspaceId}

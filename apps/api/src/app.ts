@@ -32,6 +32,7 @@ import { GrowthEngine } from './engine/growth-engine.js';
 import { MultiAgentOrchestrator } from './engine/orchestrator.js';
 import { DailyAutonomousScheduler } from './engine/scheduler.js';
 import { ThinkSpaceAI } from './engine/thinkspace-ai.js';
+import { registerAdvancedRoutes } from './routes/advanced.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerBugRoutes } from './routes/bugs.js';
@@ -218,6 +219,7 @@ export async function buildApp(
     '/api/v1/growth/overview',
     '/api/v1/deployment/overview',
     '/api/v1/scheduler/overview',
+    '/api/v1/advanced/status',
   ]);
   const isPublicReadOnly = (method: string, pathname: string) =>
     method === 'GET' &&
@@ -329,6 +331,7 @@ export async function buildApp(
   registerDeploymentRoutes(app, runtime);
   registerSchedulerRoutes(app, runtime);
   registerGrowthRoutes(app, runtime);
+  registerAdvancedRoutes(app, runtime);
 
   if (fs.existsSync(runtime.config.webDistDir)) {
     await app.register(fastifyStatic, {

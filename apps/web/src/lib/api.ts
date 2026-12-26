@@ -876,4 +876,45 @@ export const api = {
     request<{ job: unknown }>(`/api/v1/scheduler/jobs/${jobId}/retry`, {
       method: 'POST',
     }),
+
+  // Advanced feature pack (status is public; controls are operator-only)
+  advancedStatus: () =>
+    request<{
+      features: Array<{
+        id: string;
+        name: string;
+        enabled: boolean;
+        optOutEnv: string;
+      }>;
+      note: string;
+    }>('/api/v1/advanced/status'),
+  missionPlan: (goal: string) =>
+    request<{
+      plan: {
+        goal: string;
+        summary: string;
+        tasks: Array<{
+          title: string;
+          agent: string;
+          category: string;
+          priority: string;
+          acceptanceCriteria: string[];
+          dependsOn: number[];
+        }>;
+        risks: string[];
+      };
+    }>('/api/v1/advanced/mission/plan', {
+      method: 'POST',
+      body: JSON.stringify({ goal }),
+    }),
+  ciDiagnose: (log: string) =>
+    request<{ diagnosis: Record<string, unknown> }>('/api/v1/advanced/ci/diagnose', {
+      method: 'POST',
+      body: JSON.stringify({ log }),
+    }),
+  releaseDraft: (currentVersion: string, commits: string[]) =>
+    request<{ release: Record<string, unknown> }>('/api/v1/advanced/release/draft', {
+      method: 'POST',
+      body: JSON.stringify({ currentVersion, commits }),
+    }),
 };

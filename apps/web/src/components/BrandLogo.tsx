@@ -7,6 +7,7 @@ export type NavSection =
   | 'library'
   | 'workforce'
   | 'missions'
+  | 'mission_control'
   | 'automation'
   | 'bugs'
   | 'github'

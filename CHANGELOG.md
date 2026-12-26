@@ -2,6 +2,10 @@
 
 All notable changes to **VYNTHERYX — Autonomous Intelligence. Infinite Engineering.** are documented here.
 
+## [Unreleased] - 2026-12-26
+### Added
+- **Advanced feature pack v1:** agent debate + voting (security veto), codebase memory/RAG + failure recall, self-healing CI diagnosis, auto test generation, security scanner, PR reviewer drafts, Mission Control page/API, multi-repo health, smart provider router, release-manager drafts. See `docs/ADVANCED_FEATURES.md` for honest v1 limits.
+
 ## [2.0.0] - 2026-12-19
 ### Added
 - **Unified Monorepo Architecture (`agents/`):** Consolidated standalone specialist bots into 25 modular agent packages under `agents/<slug>/` with dynamic discovery (`agents/registry.mjs`) and backend `AgentRegistryService`.

@@ -49,9 +49,18 @@ claims match the code, a runnable example, and a LICENSE.
 - **Speed cap:** the daily task loop self-caps at a 12-minute budget with
   `[daily +mm:ss]` progress logs; unfinished tasks are deferred and named
   in the report, not silently dropped.
-- **Test wiring:** root `npm test` runs the API suite (135 tests) plus every
+- **Test wiring:** root `npm test` runs the API suite plus every
   registered agent's tests (26 suites), so a bot-written test actually runs
   before its patch can verify.
+- **Advanced feature pack (2026-12-26):** agent debate + voting with a
+  security veto, offline codebase memory/RAG + failure recall,
+  self-healing CI diagnosis, auto test generation in executed paths, a
+  security scanner (secrets/deps/unsafe patterns), a PR reviewer agent
+  (draft comments only), Mission Control (goal → plan → tasks; public
+  status, operator-only controls), multi-repo health scoring, a smart
+  provider router inside the free-first fallback, and release-manager
+  drafts. Deterministic-first, per-feature opt-outs, honest v1 limits in
+  [`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md).
 
 ---
 
