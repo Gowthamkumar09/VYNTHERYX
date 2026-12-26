@@ -1,0 +1,1 @@
+alignment_note=Python 3.11 Standard Library Only (Zero External Dependencies)
