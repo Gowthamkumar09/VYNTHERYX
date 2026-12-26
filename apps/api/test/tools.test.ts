@@ -3,11 +3,20 @@ import crypto from 'node:crypto';
 import { describe, it } from 'node:test';
 import { EmbeddingService } from '../src/ai/embeddings.js';
 import { ModelGateway } from '../src/ai/gateway.js';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, type AppConfig } from '../src/config.js';
 import { openDatabase } from '../src/db/connection.js';
 import { VyntheryxStore } from '../src/db/repositories.js';
 import { SecretVault } from '../src/security/vault.js';
 import { safeEvaluateMath, ToolRegistry } from '../src/tools/registry.js';
+
+// Hermetic config: CI exports real provider keys; embeddings must stay
+// on the local fallback instead of calling a live provider.
+const emptyProviders: AppConfig['envProviders'] = {
+  groqApiKey: '', groqBaseUrl: 'https://api.groq.com/openai/v1',
+  groqModel: 'openai/gpt-oss-120b', geminiApiKey: '', openaiApiKey: '',
+  openaiBaseUrl: 'https://api.openai.com/v1', anthropicApiKey: '',
+  ollamaBaseUrl: 'http://127.0.0.1:11434',
+};
 
 describe('ToolRuntime & Deterministic Math', () => {
   it('evaluates math expressions safely and rejects injection', () => {
@@ -23,7 +32,7 @@ describe('ToolRuntime & Deterministic Math', () => {
     const vault = new SecretVault(crypto.randomBytes(32));
     const store = new VyntheryxStore(db, vault);
     const ws = store.bootstrapDefaults();
-    const config = loadConfig({ dbPath: ':memory:' });
+    const config = loadConfig({ dbPath: ':memory:', envProviders: emptyProviders });
     const gateway = new ModelGateway(store, config);
     const embeddings = new EmbeddingService(gateway);
     const tools = new ToolRegistry(store, embeddings);

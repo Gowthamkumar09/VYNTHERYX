@@ -10,7 +10,7 @@ import type {
   ProviderTestResult,
   ResolvedProvider,
 } from '../src/ai/types.js';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, type AppConfig } from '../src/config.js';
 import { openDatabase } from '../src/db/connection.js';
 import { VyntheryxStore } from '../src/db/repositories.js';
 import { CognitiveEngine } from '../src/engine/cognitive-engine.js';
@@ -21,6 +21,17 @@ import {
 import { ThinkSpaceAI } from '../src/engine/thinkspace-ai.js';
 import { SecretVault } from '../src/security/vault.js';
 import { ToolRegistry } from '../src/tools/registry.js';
+
+// Hermetic config: in CI the daily workflow exports real provider keys,
+// and the smart router would send these tests to a live model (which
+// returned 3 expansion nodes instead of the adapter's 2). Clearing
+// envProviders keeps the DeterministicTestAdapter the only provider.
+const emptyProviders: AppConfig['envProviders'] = {
+  groqApiKey: '', groqBaseUrl: 'https://api.groq.com/openai/v1',
+  groqModel: 'openai/gpt-oss-120b', geminiApiKey: '', openaiApiKey: '',
+  openaiBaseUrl: 'https://api.openai.com/v1', anthropicApiKey: '',
+  ollamaBaseUrl: 'http://127.0.0.1:11434',
+};
 
 class DeterministicTestAdapter implements ProviderAdapter {
   async testConnection(): Promise<ProviderTestResult> {
@@ -268,7 +279,7 @@ describe('CognitiveEngine, ThinkSpaceAI, and MultiAgentOrchestrator', () => {
       isDefault: true,
     });
 
-    const config = loadConfig({ dbPath: ':memory:' });
+    const config = loadConfig({ dbPath: ':memory:', envProviders: emptyProviders });
     const gateway = new ModelGateway(store, config, {
       gemini: new DeterministicTestAdapter(),
     });
@@ -316,7 +327,7 @@ describe('CognitiveEngine, ThinkSpaceAI, and MultiAgentOrchestrator', () => {
       isDefault: true,
     });
 
-    const config = loadConfig({ dbPath: ':memory:' });
+    const config = loadConfig({ dbPath: ':memory:', envProviders: emptyProviders });
     const gateway = new ModelGateway(store, config, {
       gemini: new DeterministicTestAdapter(),
     });
