@@ -215,6 +215,7 @@ describe('advanced feature pack v1 (all 10)', () => {
     const { app } = await buildApp({
       configOverrides: {
         dbPath: ':memory:',
+        reportsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'vyn-adv-api-')),
         apiToken: 'test-operator-token',
         envProviders: {
           groqApiKey: '',

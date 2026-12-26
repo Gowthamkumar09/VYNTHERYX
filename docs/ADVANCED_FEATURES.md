@@ -13,7 +13,7 @@ Nothing here posts to GitHub or publishes a release by itself.
 | 4 | Auto test generation | Daily loop for brand-new API modules; `POST /api/v1/advanced/tests/generate` | `VYNTHERYX_AUTO_TESTS=0` |
 | 5 | Security scanner | Daily loop before writing patch files; `POST /api/v1/advanced/security/scan` | `VYNTHERYX_SECURITY_SCANNER=0` |
 | 6 | PR reviewer agent | `POST /api/v1/advanced/pr/review` (draft comment only) | `VYNTHERYX_PR_REVIEWER=0` |
-| 7 | Mission control | Web page + `POST /api/v1/advanced/mission/plan` | `VYNTHERYX_MISSION_CONTROL=0` |
+| 7 | Mission control | Web page + plan/approve/queue APIs (`/api/v1/advanced/missions*`) | `VYNTHERYX_MISSION_CONTROL=0` |
 | 8 | Multi-repo manager | `POST /api/v1/advanced/repos/health` | `VYNTHERYX_MULTI_REPO=0` |
 | 9 | Smart provider router | Inside `ModelGateway.generate` fallback ordering | `VYNTHERYX_SMART_ROUTER=0` |
 | 10 | Release manager | `POST /api/v1/advanced/release/draft` (draft only) | `VYNTHERYX_RELEASE_MANAGER=0` |
@@ -90,3 +90,18 @@ MCP plugins (`GET /advanced/plugins`, `POST /advanced/plugins/call` with
 scopes), demo/social drafts (`POST /advanced/demo-social/draft`).
 All routes operator-only except public feature status. Voice Mission
 Control was explicitly skipped by the owner.
+
+
+## Mission Control approval + execution queue
+
+Plan a mission in the web UI, then **Approve & Queue** (operator token
+required; public visitors get 401). Status flows
+`planned -> approved -> queued -> running -> done/failed`, with
+reject/cancel/retry. The daily engine claims queued missions before
+discovery, runs stage tasks through guardrails, debate, security scan
+and full tests, saves progress (`nextTaskIndex`) when only a slice fits
+the daily budget, and commits `reports/missions/queue.json` +
+`audit.jsonl` with the daily report. On Render free tier the disk is
+ephemeral, so approval also bridges to a GitHub issue when a token is
+configured; the daily issue-driven queue then executes it even after a
+Render restart. Audit notes are redacted; no secret values are stored.

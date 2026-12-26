@@ -10,7 +10,6 @@ import {
   indexRepoFiles,
   loadFailureMemory,
   multiRepoReport,
-  planMission,
   recallSimilarFailures,
   reviewPullRequest,
   routeProvider,
@@ -24,6 +23,15 @@ import {
 import type { PatchFile } from '../engine/patch-guardrails.js';
 import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fineTuneDataset, listPlugins, nextLevelStatus, observabilityReport, recordTrace, runMultiRoundDebate, sandboxPlan, triageIssue, visualQaPlan } from '../engine/next-level.js';
 import { loadAttempts } from '../engine/patch-ml.js';
+import {
+  approveMission,
+  attachMissionIssue,
+  createMission,
+  getMission,
+  loadMissions,
+  missionCounts,
+  transitionMission,
+} from '../engine/mission-queue.js';
 
 /**
  * Advanced feature pack API. Only GET /advanced/status is public
@@ -42,6 +50,7 @@ export function registerAdvancedRoutes(
 
   app.get('/api/v1/advanced/status', async () => ({
     features: [...advancedStatus(), ...nextLevelStatus()],
+    missions: missionCounts(rt.config.reportsDir),
     note: 'Controls are operator-only; visitors see this status only.',
   }));
 
@@ -126,10 +135,96 @@ export function registerAdvancedRoutes(
     };
   });
 
-  app.post('/api/v1/advanced/mission/plan', async (req) => {
+  app.post('/api/v1/advanced/mission/plan', async (req, reply) => {
     const { goal } = (req.body || {}) as { goal?: string };
-    return { plan: planMission(String(goal ?? '')) };
+    try {
+      const mission = createMission(rt.config.reportsDir, String(goal ?? ''));
+      return { mission, plan: mission.plan };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : 'Invalid mission goal' });
+    }
   });
+
+  app.get('/api/v1/advanced/missions', async () => ({
+    missions: loadMissions(rt.config.reportsDir),
+    counts: missionCounts(rt.config.reportsDir),
+    persistence:
+      'Queue file in reports/missions (committed by daily runs). Render free disk is ephemeral, so approval also bridges to a GitHub issue when a token is configured.',
+  }));
+
+  app.get('/api/v1/advanced/missions/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const mission = getMission(rt.config.reportsDir, id);
+    if (!mission) return reply.code(404).send({ error: 'Mission not found' });
+    return { mission };
+  });
+
+  app.post('/api/v1/advanced/missions/:id/approve', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    let mission;
+    try {
+      mission = approveMission(rt.config.reportsDir, id);
+    } catch (err) {
+      return reply.code(409).send({ error: err instanceof Error ? err.message : 'Approve failed' });
+    }
+    // Bridge to GitHub so the daily issue-driven queue executes this even
+    // if Render restarts and loses its ephemeral queue file. Failure to
+    // bridge never un-queues the mission; it stays queued locally.
+    try {
+      const workspaceId = rt.store.listWorkspaces()[0]?.id;
+      if (!workspaceId) throw new Error('No workspace configured');
+      const res = await rt.ecosystem.createOrReuseIssue({
+        workspaceId,
+        title: `[Mission] ${mission.goal}`.slice(0, 180),
+        problem:
+          `Operator-approved Mission Control mission ${mission.id}. Goal: ${mission.goal}. ` +
+          `Plan stages: ${mission.plan.tasks.map((t, i) => `${i + 1}. ${t.title}`).join(' ')}`,
+        expectedBehavior:
+          'Daily engine executes the smallest verified slice through guardrails, debate, security scan and full tests. Nothing ships on opinion alone.',
+        acceptanceCriteria: mission.plan.tasks.flatMap((t) => t.acceptanceCriteria).slice(0, 8),
+        category: 'feature',
+        priority: 'high',
+      });
+      mission =
+        attachMissionIssue(
+          rt.config.reportsDir,
+          id,
+          { number: res.issue.issueNumber, url: res.issue.htmlUrl, created: res.created },
+          `Approved, queued, and bridged to GitHub issue #${res.issue.issueNumber} for daily execution.`,
+        ) ?? mission;
+    } catch (err) {
+      mission =
+        attachMissionIssue(
+          rt.config.reportsDir,
+          id,
+          null,
+          `Approved and queued locally. GitHub bridge unavailable (${err instanceof Error ? err.message : 'unknown'}); daily engine claims the queue file when it runs in this environment.`,
+        ) ?? mission;
+    }
+    return { mission };
+  });
+
+  for (const [action, to] of [
+    ['reject', 'rejected'],
+    ['cancel', 'cancelled'],
+    ['retry', 'queued'],
+  ] as const) {
+    app.post(`/api/v1/advanced/missions/:id/${action}`, async (req, reply) => {
+      const { id } = req.params as { id: string };
+      try {
+        const mission = transitionMission(
+          rt.config.reportsDir,
+          id,
+          to,
+          `Operator ${action} mission.`,
+          { executionNote: `Mission ${to} by operator.` },
+        );
+        return { mission };
+      } catch (err) {
+        return reply.code(409).send({ error: err instanceof Error ? err.message : `${action} failed` });
+      }
+    });
+  }
 
   app.post('/api/v1/advanced/repos/health', async (req) => {
     const { repos } = (req.body || {}) as { repos?: RepoHealthInput[] };

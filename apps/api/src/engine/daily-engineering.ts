@@ -77,6 +77,13 @@ import {
   type CodeChunk,
   type DebateVote,
 } from './advanced.js';
+import {
+  claimQueuedMissions,
+  missionAuditPath,
+  missionExecutionTasks,
+  missionQueuePath,
+  transitionMission,
+} from './mission-queue.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -167,6 +174,9 @@ interface ProposedImprovement {
   /** Set when seeded from an existing open GitHub issue. */
   sourceIssueNumber?: number;
   sourceIssueUrl?: string | null;
+  /** Set when claimed from an operator-approved Mission Control mission. */
+  missionId?: string;
+  missionTaskIndex?: number;
 }
 
 interface ProposedPatch {
@@ -442,13 +452,45 @@ export class DailyEngineeringEngine {
             .join(' · ')}`,
         );
       }
-      const remainingSlots = Math.max(0, maxCommits - seededTasks.length); // includes reserved self-feature slots
+      // Operator-approved Mission Control missions claim slots before
+      // discovery/self-improve: the operator explicitly approved these.
+      const missionSlots = Math.max(
+        0,
+        Math.min(2, maxCommits - seededTasks.length),
+      );
+      const claimedMissions =
+        missionSlots > 0
+          ? claimQueuedMissions(this.config.reportsDir, 1)
+          : [];
+      const missionTasks = claimedMissions.flatMap((m) =>
+        missionExecutionTasks(m, overview.mainRepo.fullName, missionSlots),
+      );
+      if (missionTasks.length > 0) {
+        pendingWork.push(
+          `Mission Control queue: ${claimedMissions
+            .map((m) => `"${m.goal}" (${missionTasks.length} stage task(s) claimed)`)
+            .join(' · ')}`,
+        );
+      }
+      const missionOutcomes = new Map<
+        string,
+        { attempted: number; verified: number; planned: number }
+      >(
+        claimedMissions.map((m) => [
+          m.id,
+          { attempted: 0, verified: 0, planned: missionTasks.filter((t) => t.missionId === m.id).length },
+        ]),
+      );
+      let remainingSlots = Math.max(
+        0,
+        maxCommits - seededTasks.length - missionTasks.length,
+      ); // includes reserved self-feature slots
       const seededText = seededTasks
         .map((t) => `- [#${t.sourceIssueNumber}] ${t.title}`)
         .join('\n');
 
       // ── STEP 3: AI DISCOVERY FOR REMAINING SLOTS ─────────────────────────
-      let proposedTasks: ProposedImprovement[] = [...seededTasks];
+      let proposedTasks: ProposedImprovement[] = [...seededTasks, ...missionTasks];
       if (remainingSlots > 0 && this.gateway.hasConfiguredProvider()) {
        try {
         const analysis = await this.gateway.generateJson<{
@@ -565,7 +607,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
               .join(' · ')}`,
           );
         }
-        proposedTasks = [...seededTasks, ...selfKept].slice(0, maxCommits);
+        proposedTasks = [...seededTasks, ...missionTasks, ...selfKept].slice(0, maxCommits);
        } catch (analysisErr) {
         // Rate limits / invalid model JSON must not abort the whole run:
         // record it, still write + commit the daily report below.
@@ -590,7 +632,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           pendingWork.push(
             `Self-improvement fallback queue: ${fill.kept.map((t) => t.title).join(' · ')}`,
           );
-          proposedTasks = [...seededTasks, ...fill.kept].slice(0, maxCommits);
+          proposedTasks = [...seededTasks, ...missionTasks, ...fill.kept].slice(0, maxCommits);
         }
        }
       } else if (remainingSlots > 0) {
@@ -654,6 +696,10 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           break;
         }
         log(`task ${taskIdx + 1}/${proposedTasks.length} start: ${task.title}`);
+        if (task.missionId) {
+          const outcome = missionOutcomes.get(task.missionId);
+          if (outcome) outcome.attempted++;
+        }
         const targetRepoInfo = repoMap.get(task.repoFullName);
         if (!targetRepoInfo) {
           pendingWork.push(`Skipped unknown repo target: ${task.repoFullName}`);
@@ -1261,6 +1307,10 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             commitsCreated++;
             if (commitRes.pushed) commitsPushed++;
             if (commitRes.verifiedOnGithub) commitsVerified++;
+            if (task.missionId && commitRes.verifiedOnGithub) {
+              const outcome = missionOutcomes.get(task.missionId);
+              if (outcome) outcome.verified++;
+            }
             reposUpdated.add(task.repoFullName);
 
             if (task.category === 'bug') bugsFixed++;
@@ -1329,6 +1379,50 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             stage: 'failed',
             error: msg,
           });
+        }
+      }
+
+      // Mission Control outcomes: done only when every plan stage has a
+      // verified slice; partial progress re-queues at the next stage;
+      // budget deferral re-queues untouched; verified-nothing fails.
+      for (const mission of claimedMissions) {
+        const outcome = missionOutcomes.get(mission.id) ?? {
+          attempted: 0, verified: 0, planned: 0,
+        };
+        try {
+          if (outcome.attempted < outcome.planned) {
+            transitionMission(
+              this.config.reportsDir, mission.id, 'queued',
+              'Daily budget deferred mission stages; re-queued.',
+              { executionNote: 'Deferred by daily budget; queued for next run.' },
+            );
+          } else if (outcome.verified > 0 && outcome.verified >= outcome.attempted) {
+            const nextIndex = mission.nextTaskIndex + outcome.attempted;
+            if (nextIndex >= mission.plan.tasks.length) {
+              transitionMission(
+                this.config.reportsDir, mission.id, 'done',
+                'All mission stages shipped verified slices.',
+                { nextTaskIndex: nextIndex, executionNote: 'Done: all stages verified.' },
+              );
+            } else {
+              transitionMission(
+                this.config.reportsDir, mission.id, 'queued',
+                `Verified slice shipped; ${mission.plan.tasks.length - nextIndex} stage(s) remain.`,
+                {
+                  nextTaskIndex: nextIndex,
+                  executionNote: `Progress saved at stage ${nextIndex + 1}/${mission.plan.tasks.length}; queued.`,
+                },
+              );
+            }
+          } else {
+            transitionMission(
+              this.config.reportsDir, mission.id, 'failed',
+              'Mission stages attempted but none verified this run.',
+              { executionNote: 'Failed this run; operator can retry from Mission Control.' },
+            );
+          }
+        } catch {
+          // Mission bookkeeping must never abort the daily report.
         }
       }
 
@@ -1418,6 +1512,8 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             attemptsPath(this.config.reportsDir),
             modelPath(this.config.reportsDir),
             failureMemoryPath(this.config.reportsDir),
+            missionQueuePath(this.config.reportsDir),
+            missionAuditPath(this.config.reportsDir),
           ]
             .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))
@@ -1533,6 +1629,8 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             attemptsPath(this.config.reportsDir),
             modelPath(this.config.reportsDir),
             failureMemoryPath(this.config.reportsDir),
+            missionQueuePath(this.config.reportsDir),
+            missionAuditPath(this.config.reportsDir),
           ]
             .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))

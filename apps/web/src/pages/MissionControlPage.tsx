@@ -13,6 +13,15 @@ interface MissionTask {
   priority: string;
   acceptanceCriteria: string[];
 }
+interface MissionRecord {
+  id: string;
+  goal: string;
+  status: string;
+  nextTaskIndex: number;
+  executionNote: string;
+  issue: { number: number; url: string } | null;
+  plan: { tasks: MissionTask[] };
+}
 
 /**
  * Mission Control: public visitors see the 10 advanced features and
@@ -28,12 +37,27 @@ export function MissionControlPage() {
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [missions, setMissions] = useState<MissionRecord[]>([]);
+  const [currentId, setCurrentId] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const refreshMissions = async () => {
+    try {
+      const res = await api.missions();
+      setMissions(res.missions);
+      setLocked(false);
+    } catch (err) {
+      if (isAuthError(err)) setLocked(true);
+    }
+  };
 
   useEffect(() => {
     api
       .advancedStatus()
       .then((res) => setFeatures(res.features))
       .catch(() => setFeatures([]));
+    void refreshMissions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const plan = async () => {
@@ -42,6 +66,8 @@ export function MissionControlPage() {
     setError('');
     try {
       const res = await api.missionPlan(goal.trim());
+      setCurrentId(res.mission.id);
+      setNotice('Planned. Approve & Queue to send it to the daily execution engine.');
       setTasks(res.plan.tasks);
       setSummary(res.plan.summary);
       setLocked(false);
@@ -50,6 +76,28 @@ export function MissionControlPage() {
       else setError(err instanceof Error ? err.message : 'Plan failed');
     } finally {
       setBusy(false);
+      void refreshMissions();
+    }
+  };
+
+  const act = async (id: string, action: 'approve' | 'reject' | 'cancel' | 'retry') => {
+    setBusy(true);
+    setError('');
+    try {
+      const res =
+        action === 'approve'
+          ? await api.missionApprove(id)
+          : await api.missionAction(id, action);
+      setNotice(
+        `Mission ${res.mission.status}. ${res.mission.executionNote ?? ''}`,
+      );
+      if (res.mission.status !== 'planned') setCurrentId('');
+    } catch (err) {
+      if (isAuthError(err)) setLocked(true);
+      else setError(err instanceof Error ? err.message : 'Mission action failed');
+    } finally {
+      setBusy(false);
+      void refreshMissions();
     }
   };
 
@@ -115,6 +163,25 @@ export function MissionControlPage() {
         )}
         {error && <p className="text-sm text-rose-300">{error}</p>}
         {summary && <p className="text-sm text-slate-300">{summary}</p>}
+        {notice && <p className="text-sm text-emerald-300">{notice}</p>}
+        {currentId && tasks.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => act(currentId, 'approve')}
+              disabled={busy}
+              className="rounded-xl bg-emerald-500/90 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-sm font-semibold px-4 py-2 cursor-pointer"
+            >
+              Approve &amp; Queue
+            </button>
+            <button
+              onClick={() => act(currentId, 'reject')}
+              disabled={busy}
+              className="rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-sm font-semibold px-4 py-2 cursor-pointer"
+            >
+              Reject
+            </button>
+          </div>
+        )}
         {tasks.length > 0 && (
           <ol className="space-y-2">
             {tasks.map((task, i) => (
@@ -142,6 +209,68 @@ export function MissionControlPage() {
             ))}
           </ol>
         )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-white">Execution queue</h2>
+          <button
+            onClick={() => void refreshMissions()}
+            className="rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer"
+          >
+            Refresh
+          </button>
+        </div>
+        {missions.length === 0 && (
+          <p className="text-sm text-slate-400">
+            No missions yet. Plan one above, then Approve &amp; Queue.
+          </p>
+        )}
+        {missions.map((mission) => (
+          <div
+            key={mission.id}
+            className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-slate-100">{mission.goal}</span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300">
+                {mission.status}
+              </span>
+              <span className="text-[10px] font-mono text-slate-500">
+                stage {Math.min(mission.nextTaskIndex + 1, mission.plan.tasks.length)}/{mission.plan.tasks.length}
+              </span>
+              {mission.issue && (
+                <a
+                  href={mission.issue.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] text-cyan-300 underline"
+                >
+                  GitHub issue #{mission.issue.number}
+                </a>
+              )}
+            </div>
+            <p className="text-xs text-slate-400">{mission.executionNote}</p>
+            <div className="flex flex-wrap gap-2">
+              {mission.status === 'planned' && (
+                <>
+                  <button onClick={() => act(mission.id, 'approve')} disabled={busy} className="rounded-lg bg-emerald-500/90 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Approve &amp; Queue</button>
+                  <button onClick={() => act(mission.id, 'reject')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Reject</button>
+                </>
+              )}
+              {(mission.status === 'queued' || mission.status === 'approved') && (
+                <button onClick={() => act(mission.id, 'cancel')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Cancel</button>
+              )}
+              {mission.status === 'failed' && (
+                <button onClick={() => act(mission.id, 'retry')} disabled={busy} className="rounded-lg bg-amber-500/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Retry queue</button>
+              )}
+            </div>
+          </div>
+        ))}
+        <p className="text-[11px] text-slate-500">
+          Approved missions run in the daily engine through guardrails, debate,
+          security scan and full tests. Public visitors cannot approve anything.
+        </p>
       </section>
     </div>
   );

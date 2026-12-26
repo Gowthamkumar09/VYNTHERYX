@@ -891,6 +891,7 @@ export const api = {
   observability: () => request<{ report: any }>('/api/v1/advanced/observability'),
   missionPlan: (goal: string) =>
     request<{
+      mission: any;
       plan: {
         goal: string;
         summary: string;
@@ -907,6 +908,18 @@ export const api = {
     }>('/api/v1/advanced/mission/plan', {
       method: 'POST',
       body: JSON.stringify({ goal }),
+    }),
+  missions: () =>
+    request<{ missions: any[]; counts: Record<string, number>; persistence: string }>(
+      '/api/v1/advanced/missions',
+    ),
+  missionApprove: (id: string) =>
+    request<{ mission: any }>(`/api/v1/advanced/missions/${id}/approve`, {
+      method: 'POST',
+    }),
+  missionAction: (id: string, action: 'reject' | 'cancel' | 'retry') =>
+    request<{ mission: any }>(`/api/v1/advanced/missions/${id}/${action}`, {
+      method: 'POST',
     }),
   ciDiagnose: (log: string) =>
     request<{ diagnosis: Record<string, unknown> }>('/api/v1/advanced/ci/diagnose', {

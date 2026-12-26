@@ -96,7 +96,7 @@ claims match the code, a runnable example, and a LICENSE.
 | 4 | Auto test generation | Contract tests only in executed test paths; the daily loop adds one for brand-new API modules that arrive without a test. |
 | 5 | Security scanner | Committed-secret patterns, unsafe patterns (eval, shell/SQL interpolation, TLS off, wildcard CORS), unpinned dependencies. Findings never print secret values; critical findings block the patch into repair. |
 | 6 | PR reviewer agent | Risk score + comment draft for external PRs. `requiresApprovalToPost` is always true — it never posts by itself. |
-| 7 | Mission Control | Goal → ordered tasks API + web page. Feature status is public read-only; planning is operator-only. |
+| 7 | Mission Control | Goal → plan → operator Approve & Queue → daily execution. Feature status is public read-only; planning/approval is operator-only. |
 | 8 | Multi-repo manager | Health scoring across the owner's repositories, archived separated, worst-first attention list. |
 | 9 | Smart provider router | Complexity-based model ordering inside the free-first fallback; explicit provider choice and circuit breaker still win; small tasks are token-capped. |
 | 10 | Release manager | Semver bump + grouped changelog/release-notes drafts. Publishing always needs operator approval. |
