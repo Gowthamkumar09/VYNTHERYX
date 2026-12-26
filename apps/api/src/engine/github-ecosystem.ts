@@ -298,7 +298,7 @@ export class GithubEcosystemEngine {
 
     if (!token) {
       throw new Error(
-        'GITHUB_TOKEN not configured. Add a valid token in Intelligence Settings to create GitHub Issues.',
+        'GITHUB_TOKEN not configured. Set GITHUB_TOKEN (or VYNTHERYX_GITHUB_PAT) in the host environment to create GitHub Issues.',
       );
     }
 

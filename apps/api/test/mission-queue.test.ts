@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
 import {
   approveMission,
   claimQueuedMissions,
@@ -148,6 +149,91 @@ describe('mission control approval + execution queue', () => {
         headers: auth,
       });
       assert.equal(cancelled.json().mission.status, 'cancelled');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('githubToken falls back to VYNTHERYX_GITHUB_PAT alias', () => {
+    const saved = { ...process.env };
+    try {
+      delete process.env.GITHUB_TOKEN;
+      process.env.VYNTHERYX_GITHUB_PAT = ' alias-pat ';
+      assert.equal(loadConfig().githubToken, 'alias-pat');
+      process.env.GITHUB_TOKEN = ' primary-token ';
+      assert.equal(loadConfig().githubToken, 'primary-token');
+      delete process.env.GITHUB_TOKEN;
+      delete process.env.VYNTHERYX_GITHUB_PAT;
+      assert.equal(loadConfig().githubToken, '');
+    } finally {
+      process.env = saved;
+    }
+  });
+
+  it('retry re-bridges an already-queued mission; public retry is 401', async () => {
+    const reportsDir = tempReports();
+    const { app, runtime } = await buildApp({
+      configOverrides: {
+        dbPath: ':memory:',
+        reportsDir,
+        apiToken: 'test-operator-token',
+        githubToken: '',
+        envProviders: {
+          groqApiKey: '',
+          groqBaseUrl: 'https://api.groq.com/openai/v1',
+          groqModel: 'openai/gpt-oss-120b',
+          geminiApiKey: '',
+          openaiApiKey: '',
+          openaiBaseUrl: 'https://api.openai.com/v1',
+          anthropicApiKey: '',
+          ollamaBaseUrl: 'http://127.0.0.1:11434',
+        },
+      },
+      masterKeyBuffer: crypto.randomBytes(32),
+      disableScheduler: true,
+    });
+    const auth = { authorization: 'Bearer test-operator-token' };
+    try {
+      const planned = await app.inject({
+        method: 'POST',
+        url: '/api/v1/advanced/mission/plan',
+        headers: auth,
+        payload: { goal: 'Redesign website luxury aesthetic' },
+      });
+      const id = planned.json().mission.id as string;
+      const approved = await app.inject({
+        method: 'POST',
+        url: `/api/v1/advanced/missions/${id}/approve`,
+        headers: auth,
+      });
+      assert.equal(approved.json().mission.status, 'queued');
+      assert.equal(approved.json().mission.issue, null);
+      assert.match(approved.json().mission.executionNote, /Retry GitHub bridge/);
+
+      const denied = await app.inject({
+        method: 'POST',
+        url: `/api/v1/advanced/missions/${id}/retry`,
+      });
+      assert.equal(denied.statusCode, 401);
+
+      // Token added later: bridge now succeeds on Retry, mission stays queued.
+      (runtime.ecosystem as any).createOrReuseIssue = async () => ({
+        issue: {
+          issueNumber: 99,
+          htmlUrl: 'https://github.com/Gowthamkumar09/VYNTHERYX/issues/99',
+        },
+        created: true,
+      });
+      const retried = await app.inject({
+        method: 'POST',
+        url: `/api/v1/advanced/missions/${id}/retry`,
+        headers: auth,
+      });
+      assert.equal(retried.statusCode, 200);
+      assert.equal(retried.json().mission.status, 'queued');
+      assert.equal(retried.json().mission.issue.number, 99);
+      assert.match(retried.json().mission.executionNote, /bridged to GitHub issue #99/);
+      assert.ok(!JSON.stringify(retried.json()).includes('alias-pat'));
     } finally {
       await app.close();
     }

@@ -186,7 +186,13 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     webDistDir: process.env.VYNTHERYX_WEB_DIST
       ? path.resolve(rootDir, process.env.VYNTHERYX_WEB_DIST)
       : path.join(rootDir, 'apps', 'web', 'dist'),
-    githubToken: process.env.GITHUB_TOKEN || '',
+    // Mission Control bridge + GitHub ops: GITHUB_TOKEN wins, the
+    // app-repo PAT name is an accepted alias (legacy VYNTRIX_GITHUB_PAT
+    // is renamed by the shim above). Never log this value.
+    githubToken:
+      (process.env.GITHUB_TOKEN || '').trim() ||
+      (process.env.VYNTHERYX_GITHUB_PAT || '').trim() ||
+      '',
     apiToken: process.env.VYNTHERYX_API_TOKEN || '',
     corsOrigins: corsOrigins.length
       ? corsOrigins
@@ -199,7 +205,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     scheduler,
     appRepos: {
       enabled: parseBooleanEnv(process.env.VYNTHERYX_CREATE_APP_REPOS),
-      pat: process.env.VYNTHERYX_GITHUB_PAT || '',
+      pat: (process.env.VYNTHERYX_GITHUB_PAT || '').trim(),
       owner: (process.env.VYNTHERYX_GITHUB_OWNER || '').trim(),
     },
     envProviders: {

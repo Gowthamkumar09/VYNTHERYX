@@ -259,7 +259,12 @@ export function MissionControlPage() {
                 </>
               )}
               {(mission.status === 'queued' || mission.status === 'approved') && (
-                <button onClick={() => act(mission.id, 'cancel')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Cancel</button>
+                <>
+                  {!mission.issue && (
+                    <button onClick={() => act(mission.id, 'retry')} disabled={busy} className="rounded-lg bg-amber-500/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Retry GitHub bridge</button>
+                  )}
+                  <button onClick={() => act(mission.id, 'cancel')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Cancel</button>
+                </>
               )}
               {mission.status === 'failed' && (
                 <button onClick={() => act(mission.id, 'retry')} disabled={busy} className="rounded-lg bg-amber-500/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Retry queue</button>

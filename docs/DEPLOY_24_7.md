@@ -30,7 +30,7 @@ committed).
 |---|---|---|
 | `GROQ_API_KEY` | Yes, for thinking | Your Groq key from <https://console.groq.com/keys>. Preferred free provider: no training on inputs/outputs, Zero Data Retention available. Same value as the GitHub Actions secret. |
 | `VYNTHERYX_API_TOKEN` | **Yes in production** | A long random password **you invent** to protect your own API. Nobody issues it. Generate one in a password manager, or run `openssl rand -hex 32` anywhere. Without it, production fails closed: every `/api/v1/*` route except health returns `401`, and the server log says why. In the web UI, store the same value once via the browser console: `localStorage.setItem('vyntheryx_api_token', '<your token>')`. |
-| `GITHUB_TOKEN` | Only if the server must push | Lets the hosted server itself commit/push/issues on GitHub. Not needed for the UI, discovery, or when GitHub Actions is the engine (Actions gets its own automatic token). If you set it, use a **fine-grained PAT scoped to only the VYNTHERYX repository** with Contents + Issues read/write, and an expiry date. |
+| `GITHUB_TOKEN` | **Yes for Mission Control bridge** | Lets the hosted server create the GitHub issue an approved mission bridges to (Render disk is ephemeral, so without it an approved mission may never reach the daily engine), plus commit/push/issues. `VYNTHERYX_GITHUB_PAT` (legacy `VYNTRIX_GITHUB_PAT`) is accepted as an alias. Use a **fine-grained PAT scoped to only the VYNTHERYX repository** with **Issues read/write** (add Contents read/write only if the server itself must push), and an expiry date. Never paste it in chat. |
 | `NODE_ENV` | Yes | `production` (Docker/Render set this for you). |
 | `PORT` / `HOST` | Host sets | Render injects `PORT`; app binds `0.0.0.0:$PORT`. Docker/Oracle default `4310`. |
 | `VYNTHERYX_SCHEDULER` | Choice | `1` = in-process daily/discovery scheduler. `0` = GitHub Actions is the engine. Default off. |
@@ -59,7 +59,7 @@ Mobile-browser steps:
 5. In **Environment**, add:
    - `VYNTHERYX_API_TOKEN` = the long random value you invented
    - `GROQ_API_KEY` = your Groq key
-   - `GITHUB_TOKEN` = only if this server should push (usually skip)
+   - `GITHUB_TOKEN` = fine-grained PAT, only VYNTHERYX repo, Issues read/write (required for Mission Control approval bridge; `VYNTHERYX_GITHUB_PAT` alias also works)
    - Leave `VYNTHERYX_SCHEDULER=0`.
 6. Tap **Create Web Service** and wait for the deploy to go green.
 7. Open `https://<your-service>.onrender.com/api/v1/health` — expect

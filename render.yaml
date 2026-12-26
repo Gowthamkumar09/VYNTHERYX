@@ -31,9 +31,14 @@ services:
       # Preferred free provider key from console.groq.com/keys.
       - key: GROQ_API_KEY
         sync: false
-      # Optional: only if this server itself should commit/push to
-      # GitHub. Fine-grained PAT scoped to VYNTHERYX only.
+      # Required for Mission Control approval bridge (creates the
+      # GitHub issue the daily engine executes) and for this server
+      # itself to commit/push. Fine-grained PAT scoped to VYNTHERYX
+      # only, Issues read/write (Contents read/write only if pushing).
+      # VYNTHERYX_GITHUB_PAT is accepted as an alias name.
       - key: GITHUB_TOKEN
+        sync: false
+      - key: VYNTHERYX_GITHUB_PAT
         sync: false
       # NOTE: free plan has no persistent disk, so SQLite at
       # /app/data/vyntheryx.db resets on redeploy/restart. Add a Render

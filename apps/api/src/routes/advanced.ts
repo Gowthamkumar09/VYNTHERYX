@@ -31,6 +31,7 @@ import {
   loadMissions,
   missionCounts,
   transitionMission,
+  type MissionRecord,
 } from '../engine/mission-queue.js';
 
 /**
@@ -159,17 +160,12 @@ export function registerAdvancedRoutes(
     return { mission };
   });
 
-  app.post('/api/v1/advanced/missions/:id/approve', async (req, reply) => {
-    const { id } = req.params as { id: string };
-    let mission;
-    try {
-      mission = approveMission(rt.config.reportsDir, id);
-    } catch (err) {
-      return reply.code(409).send({ error: err instanceof Error ? err.message : 'Approve failed' });
-    }
-    // Bridge to GitHub so the daily issue-driven queue executes this even
-    // if Render restarts and loses its ephemeral queue file. Failure to
-    // bridge never un-queues the mission; it stays queued locally.
+  // Bridge to GitHub so the daily issue-driven queue executes this even
+  // if Render restarts and loses its ephemeral queue file. Failure to
+  // bridge never un-queues the mission; it stays queued locally and the
+  // operator can Retry the bridge after adding the token.
+  const bridgeMission = async (mission: MissionRecord): Promise<MissionRecord> => {
+    if (mission.issue) return mission;
     try {
       const workspaceId = rt.store.listWorkspaces()[0]?.id;
       if (!workspaceId) throw new Error('No workspace configured');
@@ -185,29 +181,69 @@ export function registerAdvancedRoutes(
         category: 'feature',
         priority: 'high',
       });
-      mission =
+      return (
         attachMissionIssue(
           rt.config.reportsDir,
-          id,
+          mission.id,
           { number: res.issue.issueNumber, url: res.issue.htmlUrl, created: res.created },
           `Approved, queued, and bridged to GitHub issue #${res.issue.issueNumber} for daily execution.`,
-        ) ?? mission;
+        ) ?? mission
+      );
     } catch (err) {
-      mission =
+      return (
         attachMissionIssue(
           rt.config.reportsDir,
-          id,
+          mission.id,
           null,
-          `Approved and queued locally. GitHub bridge unavailable (${err instanceof Error ? err.message : 'unknown'}); daily engine claims the queue file when it runs in this environment.`,
-        ) ?? mission;
+          `Approved and queued locally. GitHub bridge unavailable (${err instanceof Error ? err.message : 'unknown'}); add GITHUB_TOKEN on the host, then Retry GitHub bridge.`,
+        ) ?? mission
+      );
     }
+  };
+
+  app.post('/api/v1/advanced/missions/:id/approve', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    let mission;
+    try {
+      mission = approveMission(rt.config.reportsDir, id);
+    } catch (err) {
+      return reply.code(409).send({ error: err instanceof Error ? err.message : 'Approve failed' });
+    }
+    mission = await bridgeMission(mission);
     return { mission };
+  });
+
+  // Retry: failed -> queued, and/or re-attempt the GitHub bridge for an
+  // already-queued mission that approved before the token was added.
+  app.post('/api/v1/advanced/missions/:id/retry', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const existing = getMission(rt.config.reportsDir, id);
+    if (!existing) return reply.code(404).send({ error: 'Mission not found' });
+    try {
+      let mission = existing;
+      if (mission.status === 'failed') {
+        mission = transitionMission(
+          rt.config.reportsDir,
+          id,
+          'queued',
+          'Operator retry mission.',
+          { executionNote: 'Mission queued by operator.' },
+        );
+      } else if (mission.status !== 'queued' && mission.status !== 'approved') {
+        return reply.code(409).send({
+          error: `Mission ${id} cannot retry from ${mission.status}`,
+        });
+      }
+      mission = await bridgeMission(mission);
+      return { mission };
+    } catch (err) {
+      return reply.code(409).send({ error: err instanceof Error ? err.message : 'retry failed' });
+    }
   });
 
   for (const [action, to] of [
     ['reject', 'rejected'],
     ['cancel', 'cancelled'],
-    ['retry', 'queued'],
   ] as const) {
     app.post(`/api/v1/advanced/missions/:id/${action}`, async (req, reply) => {
       const { id } = req.params as { id: string };
