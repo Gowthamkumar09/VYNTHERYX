@@ -49,18 +49,27 @@ export async function runNpmCommand(
     'bin',
     'npm-cli.js',
   );
-  if (fs.existsSync(bundledNpmCli)) {
-    return execFileAsync(process.execPath, [bundledNpmCli, ...args], {
-      cwd,
-      timeout,
+  const opts = { cwd, timeout, maxBuffer: 10 * 1024 * 1024 };
+  try {
+    if (fs.existsSync(bundledNpmCli)) {
+      return await execFileAsync(process.execPath, [bundledNpmCli, ...args], opts);
+    }
+    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    return await execFileAsync(npmCmd, args, {
+      ...opts,
+      shell: process.platform === 'win32',
     });
+  } catch (err) {
+    // execFile's message only carries npm's lifecycle tail; the actual
+    // failing test names live in stdout. Surface a tail of both so daily
+    // reports (and the repair retry) can see what really failed.
+    const e = err as { stdout?: string; stderr?: string; message?: string };
+    const tail = `${e.stdout ?? ''}\n${e.stderr ?? ''}`.trim().slice(-3000);
+    throw new Error(
+      `Command failed: npm ${args.join(' ')}${tail ? `\n${tail}` : ''}`,
+      { cause: err },
+    );
   }
-  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  return execFileAsync(npmCmd, args, {
-    cwd,
-    timeout,
-    shell: process.platform === 'win32',
-  });
 }
 
 interface ProposedImprovement {
@@ -523,15 +532,27 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             fs.existsSync(safeFull) &&
             !fs.statSync(safeFull).isDirectory()
           ) {
-            currentFiles[rel] = fs.readFileSync(safeFull, 'utf8').slice(0, 4000);
+            currentFiles[rel] = fs.readFileSync(safeFull, 'utf8').slice(0, 10000);
           }
         }
 
         const backups = new Map<string, string | null>();
         try {
-          const patchRes = await this.gateway.generateJson<ProposedPatch>({
+          // One repair retry: if verification fails, roll back and feed the
+          // real failure output to the model once instead of giving up.
+          // Baseline main passes; bot patches were dying unverified 0/10.
+          let patchRes!: Awaited<
+            ReturnType<ModelGateway['generateJson']>
+          > & { data: ProposedPatch };
+          let changedRelPaths: string[] = [];
+          let verifyOut = '';
+          let repairFeedback = '';
+          let skipTask = false;
+          for (let attempt = 0; attempt < 2; attempt++) {
+           try {
+          patchRes = await this.gateway.generateJson<ProposedPatch>({
             temperature: 0.15,
-            maxTokens: 4096,
+            maxTokens: 6144,
             systemInstruction: `You are ${task.assignedAgent} inside VYNTHERYX executing a genuine engineering improvement.
 Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact. TEST PATH CONTRACT: tests only count in executed locations — apps/api/test/*.test.ts or agents/<agent>/test/<any-name>.test.mjs (root npm test runs every agents/*/test/*.test.mjs, including _shared, from that agent's own directory). Name every test file *.test.mjs; never put helper/non-test modules under a test/ folder, and never put tests in test/, tests/, or __tests__/ at repo root; guardrails reject unexecuted test files.`,
             messages: [
@@ -543,6 +564,11 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
                   `Problem: ${task.problem}`,
                   `Expected: ${task.expectedBehavior}`,
                   `Current Target Files:\n${JSON.stringify(currentFiles, null, 2)}`,
+                  ...(repairFeedback
+                    ? [
+                        `REPAIR: your previous patch failed verification. Fix the cause, keep every existing export and test passing, and return complete corrected files. Failure output:\n${repairFeedback}`,
+                      ]
+                    : []),
                 ].join('\n'),
               },
             ],
@@ -579,15 +605,25 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           });
 
           if (validPatches.length === 0) {
+            if (attempt === 0) {
+              repairFeedback =
+                'Previous patch had no substantive diff. Make a real, minimal change.';
+              continue;
+            }
             this.store.updateDailyCommitItem(item.id, {
               stage: 'failed',
               error: 'No substantive file changes generated; skipped empty commit.',
             });
             pendingWork.push(`${task.title} (no substantive diff)`);
+            skipTask = true;
             continue;
           }
 
           const guardrails = checkPatchGuardrails(validPatches);
+          if (!guardrails.ok && attempt === 0) {
+            repairFeedback = `Patch guardrails rejected: ${formatGuardrailViolations(guardrails)}`;
+            continue;
+          }
           if (!guardrails.ok) {
             const reason = `Patch guardrails rejected: ${formatGuardrailViolations(guardrails)}`;
             recordEval(
@@ -608,10 +644,11 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
               error: reason,
             });
             pendingWork.push(`${task.title} (guardrail rejection)`);
+            skipTask = true;
             continue;
           }
 
-          const changedRelPaths: string[] = [];
+          changedRelPaths = [];
           for (const f of validPatches) {
             const safeFull = path.resolve(targetRepoInfo.path, f.relativePath);
             backups.set(
@@ -635,7 +672,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           );
 
           testsExecuted++;
-          let verifyOut = '';
+          verifyOut = '';
           if (targetRepoInfo.isMain) {
             const tc = await runNpmCommand(
               ['run', 'typecheck'],
@@ -657,6 +694,23 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             stage: 'tested',
             testOutput: verifyOut.slice(0, 4000),
           });
+          break;
+           } catch (attemptErr) {
+            for (const [full, orig] of backups.entries()) {
+              if (orig === null) {
+                if (fs.existsSync(full)) fs.unlinkSync(full);
+              } else {
+                fs.writeFileSync(full, orig, 'utf8');
+              }
+            }
+            backups.clear();
+            if (attempt === 1) throw attemptErr;
+            repairFeedback = (
+              attemptErr instanceof Error ? attemptErr.message : String(attemptErr)
+            ).slice(-3000);
+           }
+          }
+          if (skipTask) continue;
 
           // STEP 8 & 9: COMMIT, PUSH, VERIFY & CLOSE ISSUE
           if (token) {

@@ -106,4 +106,24 @@ describe('VYNTHERYX GitHub Ecosystem, 12 Bot Repos & Job Queue', () => {
     const res = await runNpmCommand(['--version'], process.cwd(), 15000);
     assert.match(res.stdout.trim(), /^\d+\.\d+\.\d+/);
   });
+
+  it('surfaces failing script output, not just npm lifecycle tail', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyntheryx-npmfail-'));
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'npmfail',
+          scripts: { test: 'node -e "console.log(\'REAL-FAILURE-MARKER\');process.exit(1)"' },
+        }),
+      );
+      await assert.rejects(runNpmCommand(['test'], dir, 30000), (err: Error) => {
+        assert.match(err.message, /Command failed: npm test/);
+        assert.match(err.message, /REAL-FAILURE-MARKER/);
+        return true;
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
