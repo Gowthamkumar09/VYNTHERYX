@@ -2,24 +2,41 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
+ * Sanitizes a message string by replacing any sensitive environment variable values
+ * with '[REDACTED]' and stripping out absolute or relative file paths in stack traces
+ * to only show the filename.
+ */
+export function sanitizeErrorMessage(message) {
+  if (!message || typeof message !== 'string') return message;
+
+  let sanitized = message;
+
+  // 1. Redact process.env values (ignoring short/empty or common boilerplate values)
+  for (const val of Object.values(process.env)) {
+    if (val && typeof val === 'string' && val.length >= 4) {
+      // Escape special regex characters in the secret value
+      const escaped = val.replace(/[-\/\\^$*+?.()|[^\]{}]/g, '\\$&');
+      const regex = new RegExp(escaped, 'g');
+      sanitized = sanitized.replace(regex, '[REDACTED]');
+    }
+  }
+
+  // 2. Strip file paths in stack traces or messages, leaving only the filename.
+  // Matches typical absolute paths like /foo/bar/file.js or C:\foo\bar\file.js
+  sanitized = sanitized.replace(/(?:[a-zA-Z]:\\|\/)[^\s:\\/]+\/(?:[^\s:\\/]+\/)*([^\s:\\/]+)/g, '$1');
+
+  return sanitized;
+}
+
+/**
  * Shared CLI entrypoint helper for modular VYNTHERYX monorepo agents.
  * Reads JSON payload from argv[2] (or stdin when piped) and invokes `runAgent`.
- *
- * The function now performs strict validation of the supplied JSON payload.
- * Callers can optionally provide a validation schema that whitelists allowed
- * keys and their expected primitive types. If no schema is supplied, a generic
- * safety check ensures the payload is a plain object without prototype‑polluting
- * keys.
  */
 export async function runAgentCli(runAgentFn, validationSchema = null) {
-  // ---------------------------------------------------------------------
-  // 1️⃣ Retrieve raw input (CLI argument or piped stdin)
-  // ---------------------------------------------------------------------
   let raw = process.argv[2] || '';
   
-  // Check for unknown raw CLI flags before parsing JSON
   if (raw.startsWith('-')) {
-    const err = { status: 'failed', error: 'Unknown CLI flag', details: `Flag ${raw} is not supported` };
+    const err = { status: 'failed', error: 'Unknown CLI flag', details: sanitizeErrorMessage(`Flag ${raw} is not supported`) };
     process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
     process.exitCode = 1;
     return;
@@ -29,38 +46,36 @@ export async function runAgentCli(runAgentFn, validationSchema = null) {
     raw = fs.readFileSync(0, 'utf8').trim();
   }
 
-  // ---------------------------------------------------------------------
-  // 2️⃣ Parse JSON safely
-  // ---------------------------------------------------------------------
   let input = {};
   try {
     input = raw ? JSON.parse(raw) : {};
   } catch (e) {
-    const err = { status: 'failed', error: 'Invalid JSON payload', details: e.message };
+    const err = { status: 'failed', error: 'Invalid JSON payload', details: sanitizeErrorMessage(e.message) };
     process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
     process.exitCode = 1;
     return;
   }
 
-  // ---------------------------------------------------------------------
-  // 3️⃣ Validate and sanitize the parsed payload
-  // ---------------------------------------------------------------------
   try {
     validateCliInput(input, validationSchema);
     sanitizeCliInput(input);
   } catch (e) {
-    const err = { status: 'failed', error: 'CLI argument validation failed', details: e.message };
+    const err = { status: 'failed', error: 'CLI argument validation failed', details: sanitizeErrorMessage(e.message) };
     process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
     process.exitCode = 1;
     return;
   }
 
-  // ---------------------------------------------------------------------
-  // 4️⃣ Execute the agent logic
-  // ---------------------------------------------------------------------
-  const result = await runAgentFn(input);
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  if (result && result.status === 'failed') {
+  try {
+    const result = await runAgentFn(input);
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    if (result && result.status === 'failed') {
+      process.exitCode = 1;
+    }
+  } catch (e) {
+    const message = e && (e.stack || e.message) ? String(e.stack || e.message) : String(e);
+    const err = { status: 'failed', error: 'Agent execution failed', details: sanitizeErrorMessage(message) };
+    process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
     process.exitCode = 1;
   }
 }
@@ -80,20 +95,11 @@ export function sanitizeCliInput(obj) {
   }
 }
 
-/**
- * Validate CLI input against a whitelist schema.
- *
- * @param {any} input - The parsed JSON payload.
- * @param {Object|null} schema - Optional validation schema.
- * @throws {Error} If validation fails.
- */
 function validateCliInput(input, schema) {
-  // Must be a plain object (no arrays, primitives, functions, etc.)
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     throw new Error('Payload must be a JSON object');
   }
 
-  // Disallow prototype‑polluting keys regardless of schema
   const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
   for (const key of Object.keys(input)) {
     if (forbidden.has(key)) {
@@ -101,7 +107,6 @@ function validateCliInput(input, schema) {
     }
   }
 
-  // If a schema is supplied, enforce whitelist and type checking
   if (schema) {
     if (typeof schema !== 'object' || schema === null) {
       throw new Error('Validation schema must be an object');
@@ -122,11 +127,6 @@ function validateCliInput(input, schema) {
   }
 }
 
-/**
- * Helper that checks whether a value matches an expected primitive type.
- * Supports "string", "number", "boolean", "object", "array", "null".
- * Numbers are strictly verified using Number.isFinite.
- */
 function isTypeMatch(value, expected) {
   switch (expected) {
     case 'string':
@@ -146,9 +146,6 @@ function isTypeMatch(value, expected) {
   }
 }
 
-/**
- * Recursively collects source files excluding build, dependency, git, and DB directories.
- */
 export function walkSourceFiles(rootDir, extRegex, maxFiles = 2000) {
   const results = [];
   const skip = new Set(['node_modules', '.git', 'dist', 'data', 'bots-staging', '.next', 'build', 'target', '__pycache__']);
