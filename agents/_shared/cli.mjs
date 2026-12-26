@@ -16,6 +16,15 @@ export async function runAgentCli(runAgentFn, validationSchema = null) {
   // 1️⃣ Retrieve raw input (CLI argument or piped stdin)
   // ---------------------------------------------------------------------
   let raw = process.argv[2] || '';
+  
+  // Check for unknown raw CLI flags before parsing JSON
+  if (raw.startsWith('-')) {
+    const err = { status: 'failed', error: 'Unknown CLI flag', details: `Flag ${raw} is not supported` };
+    process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
+    process.exitCode = 1;
+    return;
+  }
+
   if (!raw && !process.stdin.isTTY) {
     raw = fs.readFileSync(0, 'utf8').trim();
   }
@@ -34,10 +43,11 @@ export async function runAgentCli(runAgentFn, validationSchema = null) {
   }
 
   // ---------------------------------------------------------------------
-  // 3️⃣ Validate the parsed payload
+  // 3️⃣ Validate and sanitize the parsed payload
   // ---------------------------------------------------------------------
   try {
     validateCliInput(input, validationSchema);
+    sanitizeCliInput(input);
   } catch (e) {
     const err = { status: 'failed', error: 'CLI argument validation failed', details: e.message };
     process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
@@ -56,16 +66,25 @@ export async function runAgentCli(runAgentFn, validationSchema = null) {
 }
 
 /**
+ * Sanitize string arguments in the CLI payload for safe shell and general usage.
+ */
+export function sanitizeCliInput(obj) {
+  if (!obj || typeof obj !== 'object') return;
+  for (const key of Object.keys(obj)) {
+    const val = obj[key];
+    if (typeof val === 'string') {
+      obj[key] = val.trim();
+    } else if (val && typeof val === 'object') {
+      sanitizeCliInput(val);
+    }
+  }
+}
+
+/**
  * Validate CLI input against a whitelist schema.
  *
  * @param {any} input - The parsed JSON payload.
- * @param {Object|null} schema - Optional validation schema. The schema is an
- *   object where each key is an allowed option and the value is a string that
- *   describes the expected type: "string", "number", "boolean", "object",
- *   "array", or "null".
- *   If `schema` is `null`, a generic safety check is performed: the payload must
- *   be a plain object and must not contain prototype‑polluting keys such as
- *   "__proto__", "constructor" or "prototype".
+ * @param {Object|null} schema - Optional validation schema.
  * @throws {Error} If validation fails.
  */
 function validateCliInput(input, schema) {
@@ -88,15 +107,13 @@ function validateCliInput(input, schema) {
       throw new Error('Validation schema must be an object');
     }
     const allowedKeys = new Set(Object.keys(schema));
-    // Ensure no extra keys are present
     for (const key of Object.keys(input)) {
       if (!allowedKeys.has(key)) {
         throw new Error(`Unexpected key: ${key}`);
       }
     }
-    // Type validation per key
     for (const [key, expectedType] of Object.entries(schema)) {
-      if (!(key in input)) continue; // optional key
+      if (!(key in input)) continue;
       const value = input[key];
       if (!isTypeMatch(value, expectedType)) {
         throw new Error(`Invalid type for key "${key}": expected ${expectedType}`);
@@ -108,13 +125,14 @@ function validateCliInput(input, schema) {
 /**
  * Helper that checks whether a value matches an expected primitive type.
  * Supports "string", "number", "boolean", "object", "array", "null".
+ * Numbers are strictly verified using Number.isFinite.
  */
 function isTypeMatch(value, expected) {
   switch (expected) {
     case 'string':
       return typeof value === 'string';
     case 'number':
-      return typeof value === 'number' && !Number.isNaN(value);
+      return typeof value === 'number' && Number.isFinite(value);
     case 'boolean':
       return typeof value === 'boolean';
     case 'null':
@@ -124,7 +142,6 @@ function isTypeMatch(value, expected) {
     case 'object':
       return typeof value === 'object' && value !== null && !Array.isArray(value);
     default:
-      // Unknown type specifier – treat as mismatch
       return false;
   }
 }
