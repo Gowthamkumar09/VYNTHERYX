@@ -126,6 +126,53 @@ export function extractJsonObject<T>(raw: string): T {
   throw new Error(`Model did not return valid JSON: ${trimmed.slice(0, 200)}`);
 }
 
+
+export type ProviderErrorKind = 'rate_limit' | 'transient' | 'json' | 'auth' | 'fatal';
+
+/** Classify a provider failure to decide fallback vs fail-fast. */
+export function classifyProviderError(message: string): ProviderErrorKind {
+  if (/json_validate_failed|not valid.*json|invalid json|failed to parse/i.test(message)) return 'json';
+  if (/\b429\b|rate limit|quota|too many requests|tokens per minute|requests per/i.test(message)) return 'rate_limit';
+  if (/\b401\b|\b403\b|invalid api key|unauthorized|authentication/i.test(message)) return 'auth';
+  if (/\b408\b|\b5\d\d\b|timeout|timed out|overloaded|high demand|unavailable|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(message)) return 'transient';
+  return 'fatal';
+}
+
+/** Lightweight schema check: required keys + declared primitive types. */
+export function validateJsonAgainstSchema(
+  data: unknown,
+  schema: Record<string, unknown>,
+): string[] {
+  const errors: string[] = [];
+  const type = schema.type as string | undefined;
+  if (type === 'object' && (typeof data !== 'object' || data === null || Array.isArray(data))) {
+    return ['expected a JSON object'];
+  }
+  if (type === 'array' && !Array.isArray(data)) return ['expected a JSON array'];
+  if (type === 'object' && data && typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    for (const key of (schema.required as string[] | undefined) ?? []) {
+      if (obj[key] === undefined || obj[key] === null || obj[key] === '') {
+        errors.push(`missing required field "${key}"`);
+      }
+    }
+    const props = (schema.properties ?? {}) as Record<string, { type?: string }>;
+    for (const [key, spec] of Object.entries(props)) {
+      const v = obj[key];
+      if (v === undefined || v === null || !spec.type) continue;
+      const ok =
+        spec.type === 'array' ? Array.isArray(v)
+        : spec.type === 'object' ? typeof v === 'object' && !Array.isArray(v)
+        : spec.type === 'integer' || spec.type === 'number' ? typeof v === 'number'
+        : typeof v === spec.type;
+      if (!ok) errors.push(`field "${key}" must be ${spec.type}`);
+    }
+  }
+  return errors;
+}
+
+const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export interface ProviderUsageMetrics {
   requests: number;
   failures: number;
@@ -177,6 +224,7 @@ export class ModelGateway {
     private readonly store: VyntheryxStore,
     private readonly config: AppConfig,
     customAdapters?: Partial<Record<ProviderType, ProviderAdapter>>,
+    private readonly sleepFn: (ms: number) => Promise<void> = sleepMs,
   ) {
     this.adapters = {
       gemini: customAdapters?.gemini ?? new GeminiAdapter(),
@@ -229,7 +277,7 @@ export class ModelGateway {
         type: 'gemini',
         baseUrl: null,
         apiKey: this.config.envProviders.geminiApiKey,
-        defaultModel: 'gemini-4-hydrogen',
+        defaultModel: this.config.envProviders.geminiModel || 'gemini-4-hydrogen',
         source: 'environment',
       });
     }
@@ -240,9 +288,33 @@ export class ModelGateway {
         type: 'openai',
         baseUrl: this.config.envProviders.openaiBaseUrl,
         apiKey: this.config.envProviders.openaiApiKey,
-        defaultModel: 'gpt-4o',
+        defaultModel: this.config.envProviders.openaiModel || 'gpt-4o',
         source: 'environment',
       });
+    }
+    // OpenAI-compatible fallbacks, tried in order after OpenAI.
+    const compat: Array<[string, string, string | undefined, string, string]> = [
+      ['env_cerebras', 'Cerebras (.env)', this.config.envProviders.cerebrasApiKey,
+       this.config.envProviders.cerebrasBaseUrl || 'https://api.cerebras.ai/v1',
+       this.config.envProviders.cerebrasModel || 'llama-3.3-70b'],
+      ['env_mistral', 'Mistral (.env)', this.config.envProviders.mistralApiKey,
+       this.config.envProviders.mistralBaseUrl || 'https://api.mistral.ai/v1',
+       this.config.envProviders.mistralModel || 'mistral-small-latest'],
+      ['env_openrouter', 'OpenRouter (.env)', this.config.envProviders.openrouterApiKey,
+       this.config.envProviders.openrouterBaseUrl || 'https://openrouter.ai/api/v1',
+       this.config.envProviders.openrouterModel || 'openai/gpt-oss-120b:free'],
+      ['env_together', 'Together (.env)', this.config.envProviders.togetherApiKey,
+       this.config.envProviders.togetherBaseUrl || 'https://api.together.xyz/v1',
+       this.config.envProviders.togetherModel || 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
+      ['env_sambanova', 'SambaNova (.env)', this.config.envProviders.sambanovaApiKey,
+       this.config.envProviders.sambanovaBaseUrl || 'https://api.sambanova.ai/v1',
+       this.config.envProviders.sambanovaModel || 'Meta-Llama-3.3-70B-Instruct'],
+      ['env_huggingface', 'HuggingFace (.env)', this.config.envProviders.huggingfaceApiKey,
+       this.config.envProviders.huggingfaceBaseUrl || 'https://router.huggingface.co/v1',
+       this.config.envProviders.huggingfaceModel || 'meta-llama/Llama-3.3-70B-Instruct'],
+    ];
+    for (const [id, name, apiKey, baseUrl, defaultModel] of compat) {
+      if (apiKey) list.push({ id, name, type: 'openai', baseUrl, apiKey, defaultModel, source: 'environment' });
     }
     if (this.config.envProviders.anthropicApiKey) {
       list.push({
@@ -306,67 +378,87 @@ export class ModelGateway {
     }
   }
 
+  /** Primary provider first, then env fallbacks Groq->Gemini->OpenAI->Cerebras->Mistral->OpenRouter->Together->SambaNova->HuggingFace. Explicit providerId = no fallback. */
+  resolveProviderChain(providerId?: string | null, excludeIds: string[] = []): ResolvedProvider[] {
+    const primary = this.resolveProvider(providerId);
+    const chain = providerId ? [primary] : [primary, ...this.getEnvironmentProviders()];
+    const seen = new Set<string>();
+    return chain.filter((p) => {
+      if (seen.has(p.id) || excludeIds.includes(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    });
+  }
+
   async generate(
     options: Omit<GenerateOptions, 'model'> & {
       providerId?: string | null;
       model?: string | null;
       taskComplexity?: 'low' | 'medium' | 'high';
+      excludeProviderIds?: string[];
     },
   ): Promise<GenerateResult & { provider: ResolvedProvider }> {
-    const provider = this.resolveProvider(options.providerId);
-    const adapter = this.adapters[provider.type];
-    const model = options.model || provider.defaultModel;
-    this.telemetry.requests++;
-    const pBucket =
-      this.telemetry.byProvider[provider.name] ??
-      (this.telemetry.byProvider[provider.name] = {
-        requests: 0,
-        failures: 0,
-        tokensIn: 0,
-        tokensOut: 0,
-        estimatedCostUsd: 0,
-        lastModel: model,
-      });
-    pBucket.requests++;
-    pBucket.lastModel = model;
-
-    try {
-      const result = await adapter.generate(provider, {
-        ...options,
-        model,
-      });
-      return this.recordSuccessTelemetry(provider, pBucket, result);
-    } catch (err) {
-      this.telemetry.failures++;
-      pBucket.failures++;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isTransientOrQuota = /429|rate limit|quota|503|high demand|overloaded/i.test(
-        msg,
-      );
-      if (isTransientOrQuota) {
-        this.telemetry.rateLimits++;
-      }
-
-      if (provider.type === 'gemini' && !options.model && isTransientOrQuota) {
-        for (const fallbackModel of RECOMMENDED_GEMINI_MODELS) {
-          if (fallbackModel === model) continue;
-          try {
-            this.telemetry.requests++;
-            pBucket.requests++;
-            pBucket.lastModel = fallbackModel;
-            const retryRes = await adapter.generate(provider, {
-              ...options,
-              model: fallbackModel,
-            });
-            return this.recordSuccessTelemetry(provider, pBucket, retryRes);
-          } catch {
-            this.telemetry.failures++;
-            pBucket.failures++;
+    const chain = this.resolveProviderChain(options.providerId, options.excludeProviderIds ?? []);
+    if (chain.length === 0) throw new ProviderNotConfiguredError();
+    const failures: string[] = [];
+    for (let i = 0; i < chain.length; i++) {
+      const provider = chain[i];
+      const adapter = this.adapters[provider.type];
+      // A caller-named model only applies to the primary; fallbacks use
+      // their own default model (names differ per provider).
+      const model = (i === 0 && options.model) || provider.defaultModel;
+      const bucket = this.bucketFor(provider, model);
+      try {
+        const result = await adapter.generate(provider, { ...options, model });
+        return this.recordSuccessTelemetry(provider, bucket, result);
+      } catch (err) {
+        this.telemetry.failures++;
+        bucket.failures++;
+        const msg = err instanceof Error ? err.message : String(err);
+        const kind = classifyProviderError(msg);
+        if (kind === 'rate_limit') this.telemetry.rateLimits++;
+        failures.push(`${provider.name}: ${msg.slice(0, 160)}`);
+        // Gemini: try its other models before leaving the provider.
+        if (provider.type === 'gemini' && !options.model && kind !== 'auth' && kind !== 'fatal') {
+          let recovered: (GenerateResult & { provider: ResolvedProvider }) | null = null;
+          for (const fallbackModel of RECOMMENDED_GEMINI_MODELS) {
+            if (fallbackModel === model) continue;
+            const b2 = this.bucketFor(provider, fallbackModel);
+            try {
+              const retryRes = await adapter.generate(provider, { ...options, model: fallbackModel });
+              recovered = this.recordSuccessTelemetry(provider, b2, retryRes);
+              break;
+            } catch {
+              this.telemetry.failures++;
+              b2.failures++;
+            }
           }
+          if (recovered) return recovered;
+        }
+        if (kind === 'fatal' && chain.length === 1) throw err;
+        if (i < chain.length - 1) {
+          // Bounded backoff between providers; adapters already honour
+          // provider Retry-After internally for rate limits.
+          await this.sleepFn(Math.min(500 * 2 ** i, 4000));
         }
       }
-      throw err;
     }
+    throw new Error(
+      `All AI providers failed (${chain.map((p) => p.name).join(' -> ')}): ${failures.join(' | ')}`,
+    );
+  }
+
+  private bucketFor(provider: ResolvedProvider, model: string) {
+    this.telemetry.requests++;
+    const bucket =
+      this.telemetry.byProvider[provider.name] ??
+      (this.telemetry.byProvider[provider.name] = {
+        requests: 0, failures: 0, tokensIn: 0, tokensOut: 0,
+        estimatedCostUsd: 0, lastModel: model,
+      });
+    bucket.requests++;
+    bucket.lastModel = model;
+    return bucket;
   }
 
   private recordSuccessTelemetry(
@@ -416,33 +508,45 @@ export class ModelGateway {
       model?: string | null;
       jsonSchema: Record<string, unknown>;
     },
-  ): Promise<{
-    data: T;
-    raw: GenerateResult;
-    provider: ResolvedProvider;
-  }> {
-    const res = await this.generate(options);
-    try {
-      const data = extractJsonObject<T>(res.text);
-      return { data, raw: res, provider: res.provider };
-    } catch {
-      // One compact retry: truncated/verbose model JSON is common on free
-      // tiers with small TPM budgets. Keep strings short so it fits.
-      const retry = await this.generate({
+  ): Promise<{ data: T; raw: GenerateResult; provider: ResolvedProvider }> {
+    // Up to 3 attempts; a provider returning invalid/schema-breaking JSON
+    // is excluded next attempt so a different brain tries (fewer repeats
+    // of the same mistake), with a stricter reminder naming the errors.
+    const excluded: string[] = [];
+    let lastError: Error | null = null;
+    let lastParsed: { data: T; raw: GenerateResult; provider: ResolvedProvider } | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await this.generate({
         ...options,
-        maxTokens: Math.min(options.maxTokens ?? 2048, 4096),
-        messages: [
+        excludeProviderIds: excluded,
+        maxTokens: attempt === 0 ? options.maxTokens : Math.min(options.maxTokens ?? 2048, 4096),
+        messages: attempt === 0 ? options.messages : [
           ...options.messages,
-          {
-            role: 'user',
-            content:
-              'Your previous reply was not valid, complete JSON. Reply ONLY with compact valid JSON matching the requested schema. No markdown fences, no commentary, keep every string short so the JSON is not truncated.',
-          },
+          { role: 'user', content: `Your previous reply was not valid JSON matching the schema (${lastError?.message.slice(0, 200)}). Reply ONLY with compact valid JSON matching the requested schema. No markdown fences, no commentary, keep every string short so the JSON is not truncated.` },
         ],
       });
-      const data = extractJsonObject<T>(retry.text);
-      return { data, raw: retry, provider: retry.provider };
+      try {
+        const data = extractJsonObject<T>(res.text);
+        const errors = validateJsonAgainstSchema(data, options.jsonSchema);
+        if (errors.length > 0) {
+          // Retry on another provider, but keep the parsed result: callers
+          // default some schema-required fields, so best-effort beats failing.
+          lastParsed = { data, raw: res, provider: res.provider };
+          throw new Error(`JSON schema validation failed: ${errors.join('; ')}`);
+        }
+        return { data, raw: res, provider: res.provider };
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        excluded.push(res.provider.id);
+        // Single-provider setups still get one stricter retry on it.
+        if (excluded.length > 0 && this.resolveProviderChain(options.providerId, excluded).length === 0) {
+          if (attempt >= 1) break;
+          excluded.length = 0;
+        }
+      }
     }
+    if (lastParsed) return lastParsed;
+    throw lastError ?? new Error('Model did not return valid JSON');
   }
 
   async testProviderById(providerId: string): Promise<ProviderTestResult> {

@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  classifyProviderError,
+  ModelGateway,
+  validateJsonAgainstSchema,
+} from '../src/ai/gateway.js';
+import type { ProviderAdapter } from '../src/ai/types.js';
+import { loadConfig, type AppConfig } from '../src/config.js';
+
+const allKeys: AppConfig['envProviders'] = {
+  groqApiKey: 'k1', groqBaseUrl: 'https://api.groq.com/openai/v1', groqModel: 'm-groq',
+  geminiApiKey: 'k2', openaiApiKey: 'k3', openaiBaseUrl: 'https://api.openai.com/v1',
+  cerebrasApiKey: 'k4', mistralApiKey: 'k5', openrouterApiKey: 'k6',
+  togetherApiKey: 'k7', sambanovaApiKey: 'k8', huggingfaceApiKey: 'k9',
+  anthropicApiKey: '', ollamaBaseUrl: 'http://127.0.0.1:11434',
+};
+
+/** Adapter whose behaviour is keyed by provider id. */
+function fakeAdapter(
+  behaviour: Record<string, string | Error>,
+  calls: string[],
+): ProviderAdapter {
+  return {
+    async generate(provider) {
+      calls.push(provider.id);
+      const outcome = behaviour[provider.id] ?? '{"ok":true}';
+      if (outcome instanceof Error) throw outcome;
+      return {
+        text: outcome, thoughtSummary: '', toolCalls: [],
+        tokensIn: 1, tokensOut: 1, latencyMs: 1, model: provider.defaultModel,
+      };
+    },
+    async testConnection() {
+      return { ok: true, latencyMs: 1, message: 'ok' };
+    },
+  };
+}
+
+function gatewayWith(
+  behaviour: Record<string, string | Error>,
+  calls: string[],
+  envProviders: AppConfig['envProviders'] = allKeys,
+): ModelGateway {
+  const config = loadConfig({ dbPath: ':memory:', envProviders });
+  const fakeStore = {
+    getProviderSecret: () => null,
+    getDefaultProviderSecret: () => null,
+    listProviders: () => [],
+  };
+  const adapter = fakeAdapter(behaviour, calls);
+  return new ModelGateway(
+    fakeStore as never,
+    config,
+    { openai: adapter, gemini: adapter },
+    async () => {},
+  );
+}
+
+const msg = [{ role: 'user' as const, content: 'hi' }];
+
+describe('9-provider fallback chain', () => {
+  it('orders Groq, Gemini, OpenAI, Cerebras, Mistral, OpenRouter, Together, SambaNova, HuggingFace', () => {
+    const calls: string[] = [];
+    const gw = gatewayWith({}, calls);
+    assert.deepEqual(
+      gw.getEnvironmentProviders().map((p) => p.id),
+      ['env_groq', 'env_gemini', 'env_openai', 'env_cerebras', 'env_mistral', 'env_openrouter', 'env_together', 'env_sambanova', 'env_huggingface'],
+    );
+  });
+
+  it('falls through rate-limit, auth and transient failures to the next provider', async () => {
+    const calls: string[] = [];
+    const gw = gatewayWith({
+      env_groq: new Error('429 rate limit reached'),
+      env_gemini: new Error('401 invalid api key'),
+      env_openai: new Error('503 overloaded'),
+      env_cerebras: '{"ok":"cerebras"}',
+    }, calls);
+    const res = await gw.generate({ messages: msg });
+    assert.equal(res.provider.id, 'env_cerebras');
+    assert.deepEqual(calls, ['env_groq', 'env_gemini', 'env_openai', 'env_cerebras']);
+  });
+
+  it('explicit providerId disables fallback', async () => {
+    const calls: string[] = [];
+    const gw = gatewayWith({ env_groq: new Error('429 rate limit') }, calls);
+    await assert.rejects(
+      gw.generate({ messages: msg, providerId: 'env_groq' }),
+      /All AI providers failed/,
+    );
+    assert.deepEqual(calls, ['env_groq']);
+  });
+
+  it('generateJson excludes a provider that returned schema-breaking JSON', async () => {
+    const calls: string[] = [];
+    const gw = gatewayWith({
+      env_groq: '{"wrong":1}',
+      env_gemini: '{"name":"x","count":2}',
+    }, calls);
+    const { data, provider } = await gw.generateJson<{ name: string }>({
+      messages: msg,
+      jsonSchema: {
+        type: 'object',
+        required: ['name', 'count'],
+        properties: { name: { type: 'string' }, count: { type: 'number' } },
+      },
+    });
+    assert.equal(data.name, 'x');
+    assert.equal(provider.id, 'env_gemini');
+  });
+
+  it('classifies errors and validates schema shapes', () => {
+    assert.equal(classifyProviderError('400 json_validate_failed'), 'json');
+    assert.equal(classifyProviderError('429 quota exceeded'), 'rate_limit');
+    assert.equal(classifyProviderError('fetch failed'), 'transient');
+    assert.deepEqual(
+      validateJsonAgainstSchema({ count: 'two' }, {
+        type: 'object', required: ['name'],
+        properties: { count: { type: 'number' } },
+      }),
+      ['missing required field "name"', 'field "count" must be number'],
+    );
+  });
+});

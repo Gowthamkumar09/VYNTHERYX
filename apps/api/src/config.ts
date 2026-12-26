@@ -88,8 +88,28 @@ export interface AppConfig {
     groqBaseUrl: string;
     groqModel: string;
     geminiApiKey: string;
+    geminiModel?: string;
     openaiApiKey: string;
     openaiBaseUrl: string;
+    openaiModel?: string;
+    cerebrasApiKey?: string;
+    cerebrasBaseUrl?: string;
+    cerebrasModel?: string;
+    mistralApiKey?: string;
+    mistralBaseUrl?: string;
+    mistralModel?: string;
+    openrouterApiKey?: string;
+    openrouterBaseUrl?: string;
+    openrouterModel?: string;
+    togetherApiKey?: string;
+    togetherBaseUrl?: string;
+    togetherModel?: string;
+    sambanovaApiKey?: string;
+    sambanovaBaseUrl?: string;
+    sambanovaModel?: string;
+    huggingfaceApiKey?: string;
+    huggingfaceBaseUrl?: string;
+    huggingfaceModel?: string;
     anthropicApiKey: string;
     ollamaBaseUrl: string;
   };
@@ -191,6 +211,38 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '',
       openaiApiKey: process.env.OPENAI_API_KEY || '',
       openaiBaseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+      geminiModel: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+      openaiModel: process.env.OPENAI_MODEL || 'gpt-4o',
+      cerebrasApiKey: process.env.CEREBRAS_API_KEY || '',
+      cerebrasBaseUrl:
+        process.env.CEREBRAS_BASE_URL || 'https://api.cerebras.ai/v1',
+      cerebrasModel: process.env.CEREBRAS_MODEL || 'llama-3.3-70b',
+      mistralApiKey: process.env.MISTRAL_API_KEY || '',
+      mistralBaseUrl:
+        process.env.MISTRAL_BASE_URL || 'https://api.mistral.ai/v1',
+      mistralModel: process.env.MISTRAL_MODEL || 'mistral-small-latest',
+      openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
+      openrouterBaseUrl:
+        process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
+      openrouterModel:
+        process.env.OPENROUTER_MODEL || 'openai/gpt-oss-120b:free',
+      togetherApiKey: process.env.TOGETHER_API_KEY || '',
+      togetherBaseUrl:
+        process.env.TOGETHER_BASE_URL || 'https://api.together.xyz/v1',
+      togetherModel:
+        process.env.TOGETHER_MODEL ||
+        'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+      sambanovaApiKey: process.env.SAMBANOVA_API_KEY || '',
+      sambanovaBaseUrl:
+        process.env.SAMBANOVA_BASE_URL || 'https://api.sambanova.ai/v1',
+      sambanovaModel:
+        process.env.SAMBANOVA_MODEL || 'Meta-Llama-3.3-70B-Instruct',
+      huggingfaceApiKey:
+        process.env.HUGGINGFACE_API_KEY || process.env.HF_TOKEN || '',
+      huggingfaceBaseUrl:
+        process.env.HUGGINGFACE_BASE_URL || 'https://router.huggingface.co/v1',
+      huggingfaceModel:
+        process.env.HUGGINGFACE_MODEL || 'meta-llama/Llama-3.3-70B-Instruct',
       anthropicApiKey: process.env.ANTHROPIC_API_KEY || '',
       ollamaBaseUrl: process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434',
     },
