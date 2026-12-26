@@ -5,6 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   canStartTask,
+  canStartWithMissionReserve,
+  isMissionTask,
+  missionReserveMs,
+  orderMissionFirst,
+  shouldRepairRetry,
   dailyBudgetMs,
   dailyRunOutcome,
   formatElapsed,
@@ -117,4 +122,46 @@ test('baseline test skipped only in CI unless opted back in', () => {
     false,
   );
   assert.equal(shouldSkipBaselineTest({}), false);
+});
+
+test('mission-first ordering beats ML score (run #17 regression)', () => {
+  const mlOrdered = [
+    { title: 'Add manifest cache invalidation' },
+    { title: 'Add manifest tests' },
+    { title: '[Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect' },
+    { title: 'Self-improve queue status', missionId: undefined },
+  ];
+  const ordered = orderMissionFirst(mlOrdered);
+  assert.match(ordered[0].title, /^\[Mission\]/);
+  assert.deepEqual(
+    ordered.slice(1).map((t) => t.title),
+    ['Add manifest cache invalidation', 'Add manifest tests', 'Self-improve queue status'],
+  );
+  assert.equal(isMissionTask({ title: 'Stage task', missionId: 'm1' }), true);
+  assert.equal(isMissionTask({ title: 'Ordinary issue' }), false);
+});
+
+test('mission budget reserve blocks non-mission tasks eating the slice', () => {
+  const budget = 12 * 60_000;
+  assert.equal(missionReserveMs(0, budget), 0);
+  assert.equal(missionReserveMs(1, budget), 4 * 60_000);
+  assert.equal(missionReserveMs(9, budget), 6 * 60_000);
+  // 6min elapsed, 6min left, 4min reserve -> non-mission may start.
+  assert.equal(canStartWithMissionReserve(360_000, budget, 1, false), true);
+  // 8min elapsed, 4min left = reserve -> non-mission deferred, mission runs.
+  assert.equal(canStartWithMissionReserve(480_000, budget, 1, false), false);
+  assert.equal(canStartWithMissionReserve(480_000, budget, 1, true), true);
+  assert.equal(canStartWithMissionReserve(480_000, budget, 0, false), true);
+});
+
+test('repair retry capped so one failing task cannot eat the run', () => {
+  const budget = 12 * 60_000;
+  assert.equal(shouldRepairRetry({ taskElapsedMs: 60_000, runElapsedMs: 120_000, budgetMs: budget, taskIsMission: false }), true);
+  // Run #17 task 1 shape: ~4min already spent -> no second attempt.
+  assert.equal(shouldRepairRetry({ taskElapsedMs: 243_000, runElapsedMs: 300_000, budgetMs: budget, taskIsMission: false }), false);
+  // Mission gets the larger cap, still bounded.
+  assert.equal(shouldRepairRetry({ taskElapsedMs: 243_000, runElapsedMs: 300_000, budgetMs: budget, taskIsMission: true }), true);
+  assert.equal(shouldRepairRetry({ taskElapsedMs: 400_000, runElapsedMs: 450_000, budgetMs: budget, taskIsMission: true }), false);
+  // Near budget end nobody retries.
+  assert.equal(shouldRepairRetry({ taskElapsedMs: 10_000, runElapsedMs: 660_000, budgetMs: budget, taskIsMission: true }), false);
 });

@@ -111,6 +111,73 @@ export function canStartTask(elapsedMs: number, budgetMs: number): boolean {
   return budgetMs - elapsedMs >= MIN_TASK_BUDGET_MS;
 }
 
+/** Budget slice reserved per pending approved-mission task. */
+export const MISSION_RESERVE_PER_TASK_MS = 4 * 60_000;
+/** A non-mission repair retry is denied once the task ate this long. */
+export const NON_MISSION_TASK_CAP_MS = 210_000;
+/** Approved missions get a larger, still bounded, per-task cap. */
+export const MISSION_TASK_CAP_MS = 5 * 60_000;
+
+export interface MissionTaskLike { title: string; missionId?: string }
+
+/** Approved mission = claimed queue task or bridged `[Mission]` issue. */
+export function isMissionTask(task: MissionTaskLike): boolean {
+  return Boolean(task.missionId) || /^\[mission\]/i.test(task.title.trim());
+}
+
+/**
+ * Mission-first ordering: approved missions run before issue,
+ * self-improve and discovery tasks regardless of ML score (run #17
+ * scored mission #50 at 0.21, ordered it last, budget died first).
+ * Stable within each partition so ML order still applies inside tiers.
+ */
+export function orderMissionFirst<T extends MissionTaskLike>(tasks: T[]): T[] {
+  return [
+    ...tasks.filter(isMissionTask),
+    ...tasks.filter((t) => !isMissionTask(t)),
+  ];
+}
+
+/** Reserve held for pending missions: 4min each, at most half the run. */
+export function missionReserveMs(pendingMissions: number, budgetMs: number): number {
+  if (pendingMissions <= 0) return 0;
+  return Math.min(
+    Math.floor(budgetMs / 2),
+    pendingMissions * MISSION_RESERVE_PER_TASK_MS,
+  );
+}
+
+/**
+ * A non-mission task may only start if it cannot eat the mission
+ * reserve; mission tasks themselves only need the minimum slice.
+ */
+export function canStartWithMissionReserve(
+  elapsedMs: number,
+  budgetMs: number,
+  pendingMissions: number,
+  taskIsMission: boolean,
+): boolean {
+  if (!canStartTask(elapsedMs, budgetMs)) return false;
+  if (taskIsMission || pendingMissions <= 0) return true;
+  return budgetMs - elapsedMs - missionReserveMs(pendingMissions, budgetMs) >= MIN_TASK_BUDGET_MS;
+}
+
+/**
+ * Cap failing tasks: the repair retry only runs while the task is
+ * inside its time cap and enough run budget remains, so one slow
+ * failing task cannot consume the whole run (run #17 task 1).
+ */
+export function shouldRepairRetry(params: {
+  taskElapsedMs: number;
+  runElapsedMs: number;
+  budgetMs: number;
+  taskIsMission: boolean;
+}): boolean {
+  const cap = params.taskIsMission ? MISSION_TASK_CAP_MS : NON_MISSION_TASK_CAP_MS;
+  return params.taskElapsedMs <= cap &&
+    params.budgetMs - params.runElapsedMs >= 150_000;
+}
+
 /**
  * In GitHub Actions the workflow already ran `npm test` before the CLI, so
  * re-running the full suite as a baseline inspection only burns minutes.
@@ -662,10 +729,18 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         mlModel,
         mlHistory,
       );
-      proposedTasks = ordered.map((o) => o.task);
+      // Mission-first: ML score never demotes an operator-approved
+      // mission behind ordinary work again.
+      proposedTasks = orderMissionFirst(ordered.map((o) => o.task));
+      const missionCount = proposedTasks.filter(isMissionTask).length;
       pendingWork.push(mlStatusLine(mlHistory, mlModel));
+      if (missionCount > 0) {
+        pendingWork.push(
+          `Mission-first ordering: ${missionCount} approved mission task(s) run first; ${Math.round(missionReserveMs(missionCount, budgetMs) / 60000)}min of the ${Math.round(budgetMs / 60000)}min budget reserved for them. Queue: ${proposedTasks.map((t) => t.title.slice(0, 50)).join(' · ')}`,
+        );
+      }
       log(
-        `queue ready: ${proposedTasks.length} task(s) (${seededTasks.length} issue-driven); ML order (${ordered[0]?.mlBy ?? 'heuristic'}): ${ordered.map((o) => `${o.task.title.slice(0, 40)}=${o.mlScore.toFixed(2)}`).join(' · ')}`,
+        `queue ready: ${proposedTasks.length} task(s) (${seededTasks.length} issue-driven, ${missionCount} mission-first); ML order (${ordered[0]?.mlBy ?? 'heuristic'}): ${ordered.map((o) => `${o.task.title.slice(0, 40)}=${o.mlScore.toFixed(2)}`).join(' · ')}; final order: ${proposedTasks.map((t) => t.title.slice(0, 40)).join(' · ')}`,
       );
       let judgeCalls = 0;
       const judgeScores: number[] = [];
@@ -694,6 +769,25 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
               .join(' · ')}`,
           );
           break;
+        }
+        const pendingMissions = proposedTasks
+          .slice(taskIdx)
+          .filter(isMissionTask).length;
+        if (
+          !canStartWithMissionReserve(
+            Date.now() - startedAt,
+            budgetMs,
+            pendingMissions,
+            isMissionTask(task),
+          )
+        ) {
+          log(
+            `task ${taskIdx + 1} deferred to protect mission reserve: ${task.title}`,
+          );
+          pendingWork.push(
+            `Deferred to protect mission budget reserve: ${task.title}`,
+          );
+          continue;
         }
         log(`task ${taskIdx + 1}/${proposedTasks.length} start: ${task.title}`);
         if (task.missionId) {
@@ -955,6 +1049,19 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           let repairFeedback = '';
           let skipTask = false;
           for (let attempt = 0; attempt < 2; attempt++) {
+            if (
+              attempt === 1 &&
+              !shouldRepairRetry({
+                taskElapsedMs: Date.now() - taskStartedAt,
+                runElapsedMs: Date.now() - startedAt,
+                budgetMs,
+                taskIsMission: isMissionTask(task),
+              })
+            ) {
+              throw new Error(
+                `Repair retry capped: task already used ${formatElapsed(Date.now() - taskStartedAt)} (cap ${formatElapsed(isMissionTask(task) ? MISSION_TASK_CAP_MS : NON_MISSION_TASK_CAP_MS)}); deferring instead of eating the run budget.`,
+              );
+            }
             log(
               `task ${taskIdx + 1} attempt ${attempt + 1}/2: generating patch`,
             );

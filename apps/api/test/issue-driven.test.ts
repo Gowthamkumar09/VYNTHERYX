@@ -6,6 +6,7 @@ import {
   loadIssueSeeds,
   mergeSeededAndDiscovery,
   seedTasksFromIssues,
+  isMissionIssue,
   type IssueSeedInput,
 } from '../src/engine/issue-driven.js';
 import type { SharedMemory } from '../src/engine/shared-memory.js';
@@ -168,4 +169,20 @@ test('tier: security label beats generic enhancement', () => {
     issuePriorityTier(issue({ title: 'Fix injection flaw', category: 'security' })) <
       issuePriorityTier(issue({ title: 'Nice new dashboard', category: 'enhancement' })),
   );
+});
+
+test('approved [Mission] issue seeds first, ahead of security tiers', () => {
+  const tasks = seedTasksFromIssues(
+    [
+      { repoFullName: 'o/r', issueNumber: 45, title: 'Add manifest cache invalidation', state: 'open' },
+      { repoFullName: 'o/r', issueNumber: 50, title: '[Mission] Redesign website luxury aesthetic', state: 'open' },
+      { repoFullName: 'o/r', issueNumber: 48, title: 'CLI input validation hardening', state: 'open' },
+    ],
+    { maxTasks: 2 },
+  );
+  assert.equal(tasks[0].sourceIssueNumber, 50);
+  assert.equal(tasks[0].priority, 'critical');
+  assert.equal(isMissionIssue({ title: '[Mission] x' }), true);
+  assert.equal(isMissionIssue({ title: 'x', labels: ['mission'] }), true);
+  assert.equal(isMissionIssue({ title: 'Mission statement cleanup' }), false);
 });

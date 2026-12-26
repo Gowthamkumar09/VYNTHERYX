@@ -47,7 +47,15 @@ export interface SeededTask {
  * CLI/input validation → manifest schema/cache → database path →
  * credential handling → other security → labelled priority → rest.
  */
+export function isMissionIssue(issue: Pick<IssueSeedInput,'title'|'labels'>): boolean {
+  return /^\[mission\]/i.test(issue.title.trim()) ||
+    (issue.labels ?? []).some((l) => l.toLowerCase() === 'mission');
+}
+
 export function issuePriorityTier(issue: IssueSeedInput): number {
+  // Operator-approved Mission Control missions outrank every other tier:
+  // run #17 ML-ordered mission issue #50 last and the budget died first.
+  if (isMissionIssue(issue)) return -1;
   const text = `${issue.title} ${(issue.labels ?? []).join(' ')}`.toLowerCase();
   if (/\b(cli|command[- ]line|input|argv|argument)\b.*\bvalid|valid.*\b(cli|input|argv)\b/.test(text)) return 0;
   if (/manifest/.test(text)) return 1;
@@ -67,7 +75,7 @@ const TIER_PRIORITY: Array<SeededTask['priority']> = [
 ];
 
 function agentFor(issue: IssueSeedInput, tier: number): string {
-  if (tier <= 4) return 'Security Agent';
+  if (tier >= 0 && tier <= 4) return 'Security Agent';
   if (issue.category === 'testing') return 'Testing Agent';
   if (issue.category === 'documentation') return 'Documentation Agent';
   if (issue.category === 'performance') return 'Performance Agent';
@@ -106,8 +114,8 @@ export function seedTasksFromIssues(
     tasks.push({
       repoFullName: issue.repoFullName,
       title: issue.title,
-      category: issue.category ?? (tier <= 4 ? 'security' : 'enhancement'),
-      priority: TIER_PRIORITY[tier],
+      category: issue.category ?? (tier >= 0 && tier <= 4 ? 'security' : 'enhancement'),
+      priority: tier < 0 ? 'critical' : TIER_PRIORITY[tier],
       assignedAgent: agentFor(issue, tier),
       problem:
         `Open GitHub issue #${issue.issueNumber}: ${issue.title}` +
