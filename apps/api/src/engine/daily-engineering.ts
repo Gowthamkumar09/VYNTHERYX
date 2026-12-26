@@ -31,6 +31,23 @@ import {
   seedTasksFromIssues,
 } from './issue-driven.js';
 import {
+  appendAttempt,
+  attemptsPath,
+  isExecutedTestPath,
+  judgePatch,
+  loadAttempts,
+  loadModel,
+  mlStatusLine,
+  modelPath,
+  orderTasksByScore,
+  patchFeatures,
+  predictScore,
+  saveModel,
+  trainPatchModel,
+  type JudgeVerdict,
+  type PatchAttemptRow,
+} from './patch-ml.js';
+import {
   fallbackSelfProposals,
   gateSelfProposals,
   selfFeatureSlots,
@@ -560,9 +577,30 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
 
       issuesDiscovered = proposedTasks.length;
 
-      log(
-        `queue ready: ${proposedTasks.length} task(s) (${seededTasks.length} issue-driven)`,
+      // ML patch predictor: order inside priority tiers by predicted
+      // success (trained model only when usable; heuristic until then).
+      const mlHistory = loadAttempts(this.config.reportsDir);
+      const mlModel = loadModel(this.config.reportsDir);
+      const ordered = orderTasksByScore(
+        proposedTasks.map((t) => ({
+          task: t,
+          category: t.category,
+          priority: t.priority,
+          targetFiles: t.targetFiles.length,
+          acceptanceCriteria: t.acceptanceCriteria.length,
+          problemChars: t.problem.length,
+          hasTestTarget: t.targetFiles.some(isExecutedTestPath),
+        })),
+        mlModel,
+        mlHistory,
       );
+      proposedTasks = ordered.map((o) => o.task);
+      pendingWork.push(mlStatusLine(mlHistory, mlModel));
+      log(
+        `queue ready: ${proposedTasks.length} task(s) (${seededTasks.length} issue-driven); ML order (${ordered[0]?.mlBy ?? 'heuristic'}): ${ordered.map((o) => `${o.task.title.slice(0, 40)}=${o.mlScore.toFixed(2)}`).join(' · ')}`,
+      );
+      let judgeCalls = 0;
+      const judgeScores: number[] = [];
       // ── STEP 4–9: ISSUE CREATION, DEVELOPMENT, TESTING, COMMIT & VERIFY ───
       for (const [taskIdx, task] of proposedTasks.entries()) {
         if (!canStartTask(Date.now() - startedAt, budgetMs)) {
@@ -652,6 +690,85 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         }
 
         const backups = new Map<string, string | null>();
+        const taskStartedAt = Date.now();
+        // ML dataset row for the current attempt; filled as stages pass.
+        let attemptCtx: {
+          attempt: number;
+          providerId: string;
+          model: string;
+          features: ReturnType<typeof patchFeatures> | null;
+          guardrailOk: boolean | null;
+          guardrailViolations: number;
+          judge: JudgeVerdict | null;
+        } | null = null;
+        const logAttempt = (
+          outcome: 0 | 1,
+          failureStage: PatchAttemptRow['failureStage'],
+          testsPassed: boolean | null,
+          trainable: boolean,
+        ) => {
+          try {
+            const f = attemptCtx?.features;
+            const predicted = predictScore(
+              {
+                category: task.category,
+                priority: task.priority,
+                providerId: attemptCtx?.providerId ?? '',
+                attempt: attemptCtx?.attempt ?? 0,
+                targetFiles: task.targetFiles.length,
+                acceptanceCriteria: task.acceptanceCriteria.length,
+                problemChars: task.problem.length,
+                filesChanged: f?.filesChanged,
+                diffLines: f?.diffLines,
+                hasTestFile: f?.hasTestFile,
+                testPathValid: f?.testPathValid,
+                touchesWorkflow: f?.touchesWorkflow,
+                touchesSecretPath: f?.touchesSecretPath,
+                guardrailViolations: attemptCtx?.guardrailViolations ?? 0,
+                judgeScore: attemptCtx?.judge?.score ?? null,
+              },
+              mlModel,
+              mlHistory,
+            );
+            const row: PatchAttemptRow = {
+              ts: new Date().toISOString(),
+              dateIst: ist.dateIst,
+              issueNumber,
+              category: task.category,
+              priority: task.priority,
+              agent: task.assignedAgent,
+              providerId: attemptCtx?.providerId ?? '',
+              model: attemptCtx?.model ?? '',
+              attempt: attemptCtx?.attempt ?? 0,
+              targetFiles: task.targetFiles.length,
+              acceptanceCriteria: task.acceptanceCriteria.length,
+              problemChars: task.problem.length,
+              filesChanged: f?.filesChanged ?? 0,
+              diffLines: f?.diffLines ?? 0,
+              hasTestFile: f?.hasTestFile ?? false,
+              testPathValid: f?.testPathValid ?? false,
+              touchesWorkflow: f?.touchesWorkflow ?? false,
+              touchesSecretPath: f?.touchesSecretPath ?? false,
+              guardrailOk: attemptCtx?.guardrailOk ?? null,
+              guardrailViolations: attemptCtx?.guardrailViolations ?? 0,
+              judgeScore: attemptCtx?.judge?.score ?? null,
+              judgeVerdict: attemptCtx?.judge?.verdict ?? null,
+              judgeProvider: attemptCtx?.judge?.providerId ?? null,
+              judgeIsGlimmer: attemptCtx?.judge?.isGlimmer ?? false,
+              predictedScore: Number(predicted.score.toFixed(4)),
+              predictedBy: predicted.by,
+              testsPassed,
+              outcome,
+              failureStage,
+              trainable,
+              durationMs: Date.now() - taskStartedAt,
+            };
+            appendAttempt(this.config.reportsDir, row);
+            mlHistory.push(row);
+          } catch {
+            // Dataset logging must never abort a run.
+          }
+        };
         try {
           // One repair retry: if verification fails, roll back and feed the
           // real failure output to the model once instead of giving up.
@@ -711,6 +828,26 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             },
           });
 
+          attemptCtx = {
+            attempt,
+            providerId: patchRes.provider.id,
+            model: patchRes.provider.defaultModel,
+            features: patchFeatures(
+              patchRes.data.files ?? [],
+              new Map(
+                (patchRes.data.files ?? []).map((f) => {
+                  const full = path.resolve(targetRepoInfo.path, f.relativePath);
+                  return [
+                    f.relativePath,
+                    fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '',
+                  ] as [string, string];
+                }),
+              ),
+            ),
+            guardrailOk: null,
+            guardrailViolations: 0,
+            judge: null,
+          };
           const validPatches = (patchRes.data.files ?? []).filter((f) => {
             const safeFull = path.resolve(targetRepoInfo.path, f.relativePath);
             if (!safeFull.startsWith(path.resolve(targetRepoInfo.path) + path.sep)) {
@@ -723,6 +860,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           });
 
           if (validPatches.length === 0) {
+            logAttempt(0, 'empty_diff', null, true);
             if (attempt === 0) {
               repairFeedback =
                 'Previous patch had no substantive diff. Make a real, minimal change.';
@@ -738,6 +876,23 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           }
 
           const guardrails = checkPatchGuardrails(validPatches);
+          if (attemptCtx) {
+            attemptCtx.guardrailOk = guardrails.ok;
+            attemptCtx.guardrailViolations = guardrails.violations.length;
+            attemptCtx.features = patchFeatures(
+              validPatches,
+              new Map(
+                validPatches.map((f) => {
+                  const full = path.resolve(targetRepoInfo.path, f.relativePath);
+                  return [
+                    f.relativePath,
+                    fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '',
+                  ] as [string, string];
+                }),
+              ),
+            );
+          }
+          if (!guardrails.ok) logAttempt(0, 'guardrail', null, true);
           if (!guardrails.ok && attempt === 0) {
             repairFeedback = `Patch guardrails rejected: ${formatGuardrailViolations(guardrails)}`;
             continue;
@@ -764,6 +919,30 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             pendingWork.push(`${task.title} (guardrail rejection)`);
             skipTask = true;
             continue;
+          }
+
+          // Glimmer judge: advisory second opinion (HF Glimmer ->
+          // OpenRouter fallback). A hard reject on attempt 1 earns one
+          // repair retry; guardrails + tests still decide shipping.
+          const judge = await judgePatch(this.gateway, {
+            title: task.title,
+            problem: task.problem,
+            expectedBehavior: task.expectedBehavior,
+            files: validPatches,
+            guardrailSummary: 'passed',
+          });
+          if (judge) {
+            judgeCalls++;
+            judgeScores.push(judge.score);
+            if (attemptCtx) attemptCtx.judge = judge;
+            log(
+              `task ${taskIdx + 1} judge: ${judge.isGlimmer ? 'Glimmer' : 'fallback'} ${judge.model} score=${judge.score} verdict=${judge.verdict}`,
+            );
+            if (judge.verdict === 'reject' && judge.score < 25 && attempt === 0) {
+              logAttempt(0, 'judge_reject', null, false);
+              repairFeedback = `Independent judge rejected the patch (score ${judge.score}/100): ${judge.reasons.join('; ')}. Fix these issues and return complete corrected files.`;
+              continue;
+            }
           }
 
           changedRelPaths = [];
@@ -883,9 +1062,16 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
                 verificationSummary: verifyOut,
               });
             }
+            logAttempt(
+              commitRes.verifiedOnGithub ? 1 : 0,
+              commitRes.verifiedOnGithub ? 'none' : 'commit',
+              true,
+              true,
+            );
           } else {
             // Rollback if no GitHub token? Keep verified local commit or note unpushed
             pendingWork.push(`${task.title} (tested locally; GITHUB_TOKEN missing for push)`);
+            logAttempt(0, 'no_token', true, false);
           }
           recordEval(
             scoreAgentEval({
@@ -909,6 +1095,14 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             }
           }
           const msg = err instanceof Error ? err.message : String(err);
+          // Patch generated but verification/commit failed = trainable
+          // negative; provider failure before any patch = not trainable.
+          logAttempt(
+            0,
+            attemptCtx?.features ? 'verify' : 'provider',
+            attemptCtx?.features ? false : null,
+            Boolean(attemptCtx?.features),
+          );
           log(`task ${taskIdx + 1} failed: ${msg.slice(0, 200)}`);
           failedOperations.push(`${task.title}: ${msg}`);
           this.store.updateDailyCommitItem(item.id, {
@@ -926,6 +1120,21 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         pendingWork.push(
           `${unmet} of ${maxCommits} daily target commits remain unmet (only verified, legitimate improvements are committed).`,
         );
+      }
+
+      // Retrain once real data crosses the gate; save beside the dataset.
+      let mlReportLine = mlStatusLine(mlHistory, mlModel);
+      try {
+        const trained = trainPatchModel(mlHistory);
+        if (trained) {
+          saveModel(this.config.reportsDir, trained);
+          mlReportLine = mlStatusLine(mlHistory, trained);
+        }
+      } catch {
+        // Training must never abort the report.
+      }
+      if (judgeCalls > 0) {
+        mlReportLine += ` Glimmer judge: ${judgeCalls} call(s), avg score ${Math.round(judgeScores.reduce((a, b) => a + b, 0) / judgeScores.length)}/100 (advisory; tests decide).`;
       }
 
       const summaryMd = [
@@ -949,6 +1158,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           ? `## Pending / Unmet Target\n${pendingWork.map((p) => `- ${p}`).join('\n')}`
           : '',
         `## Agent Evaluations\n${summariseEvals(agentEvals)}`,
+        `## ML Patch Predictor\n${mlReportLine}`,
         failedOperations.length > 0
           ? `## Failed Operations\n${failedOperations.map((f) => `- ${f}`).join('\n')}`
           : '',
@@ -977,7 +1187,12 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             'Daily report not committed: GITHUB_TOKEN missing in this environment.',
           );
         } else {
-          const relReportFiles = reportFiles
+          const relReportFiles = [
+            ...reportFiles,
+            attemptsPath(this.config.reportsDir),
+            modelPath(this.config.reportsDir),
+          ]
+            .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))
             .filter((rel) => rel && !rel.startsWith('..'));
           try {
@@ -1086,7 +1301,12 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           this.config.githubToken,
         );
         if (shouldCommitDailyReport() && token) {
-          const relReportFiles = reportFiles
+          const relReportFiles = [
+            ...reportFiles,
+            attemptsPath(this.config.reportsDir),
+            modelPath(this.config.reportsDir),
+          ]
+            .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))
             .filter((rel) => rel && !rel.startsWith('..'));
           const commitRes = await this.ecosystem.commitPushAndVerify({

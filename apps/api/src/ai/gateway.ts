@@ -379,6 +379,16 @@ export class ModelGateway {
     throw new ProviderNotConfiguredError();
   }
 
+  /** True when an env provider with this id has a key configured. */
+  hasEnvironmentProvider(providerId: string): boolean {
+    return this.getEnvironmentProviders().some((p) => p.id === providerId);
+  }
+
+  /** True while a provider is circuit-broken (no-credit/auth/cooldown). */
+  isProviderCoolingDown(providerId: string): boolean {
+    return (this.providerCooldownUntil.get(providerId) ?? 0) > Date.now();
+  }
+
   hasConfiguredProvider(): boolean {
     try {
       this.resolveProvider();
