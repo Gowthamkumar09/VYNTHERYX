@@ -52,15 +52,80 @@ claims match the code, a runnable example, and a LICENSE.
 - **Test wiring:** root `npm test` runs the API suite plus every
   registered agent's tests (26 suites), so a bot-written test actually runs
   before its patch can verify.
-- **Advanced feature pack (2026-12-26):** agent debate + voting with a
-  security veto, offline codebase memory/RAG + failure recall,
-  self-healing CI diagnosis, auto test generation in executed paths, a
-  security scanner (secrets/deps/unsafe patterns), a PR reviewer agent
-  (draft comments only), Mission Control (goal → plan → tasks; public
-  status, operator-only controls), multi-repo health scoring, a smart
-  provider router inside the free-first fallback, and release-manager
-  drafts. Deterministic-first, per-feature opt-outs, honest v1 limits in
+- **Advanced feature pack (2026-12-26, `ef7cc32`):** ten new systems,
+  explained in depth below. Deterministic-first, per-feature opt-outs
+  plus a master switch, honest v1 limits in
   [`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md).
+
+### The daily flow, end to end
+
+1. **Queue:** open issues seed the day security-first; global discovery
+   fills leftover slots; 2 of 10 slots are reserved for self-improve
+   proposals. Dedupe checks existing apps, the generated-repos table and
+   every owner repository (including archived) before anything new is made.
+2. **Recall:** codebase memory retrieves relevant code chunks and similar
+   past failures, so the patch prompt starts from experience, not amnesia.
+3. **Advise:** one core agent (Research / Architect / Backend / Testing /
+   Security, max 5 calls/run) reviews the task; its verdict and risks go
+   into the patch prompt. Advisory only — it cannot ship anything.
+4. **Generate:** the smart provider router picks a model by task
+   complexity inside the free-first fallback chain; invalid JSON excludes
+   that provider on retry; no-credit providers are circuit-broken.
+5. **Judge:** guardrails reject unsafe paths/patterns, the security
+   scanner blocks critical findings, the Glimmer judge gives a second
+   opinion, and agent debate + voting decides — with a security veto that
+   can never be outvoted.
+6. **Verify:** auto-generated contract tests cover brand-new modules, then
+   the full suite runs (**149/149 API tests + 26 agent suites**). Failure
+   feeds the real output back for one repair retry; self-healing CI
+   diagnosis explains the failure class.
+7. **Ship or stay honest:** verified patches commit; generated apps get
+   their own repository only through the quality gate (real tests, README
+   claims matching code, runnable example, LICENSE). Everything else is
+   deferred and named in the daily report — never fake green.
+8. **Learn:** every attempt is logged for the ML patch predictor
+   (not trained until 200+ real attempts) and failure memory.
+
+### The 10 advanced features (2026-12-26)
+
+| # | Feature | How it works |
+|---|---|---|
+| 1 | Agent debate + voting | Weighted core-agent votes (Security 1.6, Testing 1.4, Architect 1.2, Backend 1.0, Research 0.8) + deterministic Testing/Security votes + Glimmer score. Security veto cannot be outvoted; a debate reject earns a repair retry. |
+| 2 | Codebase memory / RAG | Offline hashed embeddings over bounded repo chunks + failure memory (`reports/memory/failures.jsonl`). Similar failures and relevant code are recalled into patch prompts. No hosted embedding API, no keys. |
+| 3 | Self-healing CI | Pattern diagnosis for test/typecheck/lockfile/provider-limit/timeout/secret-scan/permission failures. Safe classes queue fix tasks; secret/permission issues never auto-queue. |
+| 4 | Auto test generation | Contract tests only in executed test paths; the daily loop adds one for brand-new API modules that arrive without a test. |
+| 5 | Security scanner | Committed-secret patterns, unsafe patterns (eval, shell/SQL interpolation, TLS off, wildcard CORS), unpinned dependencies. Findings never print secret values; critical findings block the patch into repair. |
+| 6 | PR reviewer agent | Risk score + comment draft for external PRs. `requiresApprovalToPost` is always true — it never posts by itself. |
+| 7 | Mission Control | Goal → ordered tasks API + web page. Feature status is public read-only; planning is operator-only. |
+| 8 | Multi-repo manager | Health scoring across the owner's repositories, archived separated, worst-first attention list. |
+| 9 | Smart provider router | Complexity-based model ordering inside the free-first fallback; explicit provider choice and circuit breaker still win; small tasks are token-capped. |
+| 10 | Release manager | Semver bump + grouped changelog/release-notes drafts. Publishing always needs operator approval. |
+
+### Public view vs operator control
+
+Visitors to https://vyntheryx.onrender.com see a **public read-only
+view**: agents, counters and advanced-feature status, no token prompt.
+Every write/control endpoint and sensitive read (providers, memory,
+settings, files, Mission Control planning) requires the operator token —
+verified: a write attempt without a token returns 401. Nobody else can
+change anything.
+
+### First external contribution
+
+PR #12 by [@ashishdhillon](https://github.com/ashishdhillon) — manifest
+JSON-schema validation on load for all 25 agents, with tests wired into
+the root test command — was rebased cleanly, passed CI, and **merged on
+2026-12-26**. VYNTHERYX's first external contributor.
+
+### Honest v1 limits
+
+Debate is deterministic voting over core/judge signals, not multi-round
+LLM argument (free-tier quota). Embeddings are hashed, not hosted.
+CI diagnosis is pattern-based and says `unknown` instead of guessing.
+Generated tests are contract tests. PR/multi-repo/release inputs come
+via API — no new GitHub polling. The ML predictor is collecting data
+and is **not trained yet**. Next daily run is the real proof for the
+advanced pack in the report's “Advanced Features” section.
 
 ---
 
