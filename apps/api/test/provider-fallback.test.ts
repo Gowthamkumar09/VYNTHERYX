@@ -110,6 +110,27 @@ describe('9-provider fallback chain', () => {
     assert.equal(provider.id, 'env_gemini');
   });
 
+  it('generateJson returns parsed-but-imperfect JSON when fallbacks all fail', async () => {
+    const calls: string[] = [];
+    const down = new Error('401 invalid api key');
+    const gw = gatewayWith({
+      env_groq: '{"name":"x"}',
+      env_gemini: down, env_openai: down, env_cerebras: down,
+      env_mistral: down, env_openrouter: down, env_together: down,
+      env_sambanova: down, env_huggingface: down,
+    }, calls);
+    const { data, provider } = await gw.generateJson<{ name: string }>({
+      messages: msg,
+      jsonSchema: {
+        type: 'object',
+        required: ['name', 'count'],
+        properties: { name: { type: 'string' }, count: { type: 'number' } },
+      },
+    });
+    assert.equal(data.name, 'x');
+    assert.equal(provider.id, 'env_groq');
+  });
+
   it('classifies errors and validates schema shapes', () => {
     assert.equal(classifyProviderError('400 json_validate_failed'), 'json');
     assert.equal(classifyProviderError('429 quota exceeded'), 'rate_limit');

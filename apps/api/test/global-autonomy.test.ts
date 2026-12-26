@@ -147,6 +147,13 @@ describe('VYNTHERYX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptan
         documentationDir: path.join(tmpDir, 'documentation'),
         bugReportsDir: path.join(tmpDir, 'bug-reports'),
         githubToken: '',
+        // Isolate from real env keys (CI secrets): fallback must not
+        // call live providers during tests.
+        envProviders: {
+          groqApiKey: '', groqBaseUrl: '', groqModel: '',
+          geminiApiKey: '', openaiApiKey: '', openaiBaseUrl: '',
+          anthropicApiKey: '', ollamaBaseUrl: '',
+        },
       },
     });
 

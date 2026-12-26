@@ -516,7 +516,9 @@ export class ModelGateway {
     let lastError: Error | null = null;
     let lastParsed: { data: T; raw: GenerateResult; provider: ResolvedProvider } | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const res = await this.generate({
+      let res;
+      try {
+        res = await this.generate({
         ...options,
         excludeProviderIds: excluded,
         maxTokens: attempt === 0 ? options.maxTokens : Math.min(options.maxTokens ?? 2048, 4096),
@@ -524,7 +526,13 @@ export class ModelGateway {
           ...options.messages,
           { role: 'user', content: `Your previous reply was not valid JSON matching the schema (${lastError?.message.slice(0, 200)}). Reply ONLY with compact valid JSON matching the requested schema. No markdown fences, no commentary, keep every string short so the JSON is not truncated.` },
         ],
-      });
+        });
+      } catch (err) {
+        // Fallbacks all failed: a parsed-but-imperfect reply from an
+        // earlier provider still beats failing the whole task.
+        if (lastParsed) return lastParsed;
+        throw err;
+      }
       try {
         const data = extractJsonObject<T>(res.text);
         const errors = validateJsonAgainstSchema(data, options.jsonSchema);

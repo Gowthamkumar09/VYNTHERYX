@@ -326,6 +326,13 @@ describe('VYNTHERYX Full Ecosystem (Factory, Runner, Bug Repair, Scheduler, Grow
         documentationDir: path.join(tempRoot, 'documentation'),
         bugReportsDir: path.join(tempRoot, 'bug-reports'),
         githubToken: '',
+        // Isolate from real env keys (CI secrets): fallback must not
+        // call live providers during tests.
+        envProviders: {
+          groqApiKey: '', groqBaseUrl: '', groqModel: '',
+          geminiApiKey: '', openaiApiKey: '', openaiBaseUrl: '',
+          anthropicApiKey: '', ollamaBaseUrl: '',
+        },
       },
       customAdapters: {
         gemini: new EcosystemTestAdapter(),
