@@ -22,6 +22,8 @@ import {
   type RepoHealthInput,
 } from '../engine/advanced.js';
 import type { PatchFile } from '../engine/patch-guardrails.js';
+import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fineTuneDataset, listPlugins, nextLevelStatus, observabilityReport, recordTrace, runMultiRoundDebate, sandboxPlan, triageIssue, visualQaPlan } from '../engine/next-level.js';
+import { loadAttempts } from '../engine/patch-ml.js';
 
 /**
  * Advanced feature pack API. Only GET /advanced/status is public
@@ -39,7 +41,7 @@ export function registerAdvancedRoutes(
   const repoRoot = path.resolve(rt.config.reportsDir, '..');
 
   app.get('/api/v1/advanced/status', async () => ({
-    features: advancedStatus(),
+    features: [...advancedStatus(), ...nextLevelStatus()],
     note: 'Controls are operator-only; visitors see this status only.',
   }));
 
@@ -165,5 +167,57 @@ export function registerAdvancedRoutes(
         commits: (body.commits ?? []).slice(0, 100).map(String),
       }),
     };
+  });
+
+  // Next-level pack (voice skipped): all operator-only except status.
+  app.post('/api/v1/advanced/debate/multi-round', async (req) => {
+    const b = (req.body || {}) as any;
+    const votes = Array.isArray(b.votes) ? b.votes.slice(0, 5) : [];
+    const debate = await runMultiRoundDebate({
+      agents: votes.map((v: any) => String(v.agent)),
+      maxRounds: b.maxRounds,
+      signals: { guardrailOk: b.guardrailOk, securityCritical: b.securityCritical, judgeScore: b.judgeScore ?? null },
+      voter: async (agent, round) => {
+        const base = votes.find((v: any) => String(v.agent) === agent) ?? { verdict: 'revise' };
+        return { agent, verdict: base.verdict, reasons: [`round ${round}: ${String(base.reasons?.[0] ?? 'initial assessment')}`] };
+      },
+    });
+    recordTrace({ ts: Date.now(), kind: 'multi-round-debate', ok: debate.final.decision === 'proceed' });
+    return { debate };
+  });
+  app.post('/api/v1/advanced/sandbox/plan', async (req) => {
+    const b = (req.body || {}) as any;
+    return { plan: sandboxPlan(String(b.command ?? ''), Array.isArray(b.args) ? b.args.map(String) : []) };
+  });
+  app.post('/api/v1/advanced/visual-qa', async (req) => {
+    const b = (req.body || {}) as any;
+    return { plan: visualQaPlan(String(b.url ?? '')), report: analyzeVisualQa(Array.isArray(b.checks) ? b.checks.slice(0, 10) : []) };
+  });
+  app.post('/api/v1/advanced/dependencies/plan', async (req) => {
+    const b = (req.body || {}) as any;
+    const text = typeof b.packageJson === 'string' ? b.packageJson.slice(0, 100_000) : fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8');
+    return { plan: dependencyUpgradePlan(text, b.latest ?? {}) };
+  });
+  app.post('/api/v1/advanced/triage', async (req) => {
+    const b = (req.body || {}) as any;
+    return { triage: triageIssue({ title: String(b.title ?? '').slice(0, 300), body: String(b.body ?? '').slice(0, 5000), existing: Array.isArray(b.existing) ? b.existing.slice(0, 200) : [] }) };
+  });
+  app.get('/api/v1/advanced/observability', async () => ({ report: observabilityReport() }));
+  app.post('/api/v1/advanced/observability/trace', async (req) => {
+    const b = (req.body || {}) as any;
+    return { trace: recordTrace({ ts: Date.now(), kind: String(b.kind ?? 'event'), agent: b.agent, provider: b.provider, ok: Boolean(b.ok), durationMs: b.durationMs, costUsd: b.costUsd, quotaUsed: b.quotaUsed, note: b.note }) };
+  });
+  app.get('/api/v1/advanced/fine-tune/status', async () => {
+    const ds = fineTuneDataset(loadAttempts(rt.config.reportsDir));
+    return { count: ds.count, gate: ds.gate, readyToTrain: ds.readyToTrain, status: ds.status, config: ds.config };
+  });
+  app.get('/api/v1/advanced/plugins', async () => ({ plugins: listPlugins() }));
+  app.post('/api/v1/advanced/plugins/call', async (req) => {
+    const b = (req.body || {}) as any;
+    return callPlugin(String(b.name ?? ''), b.input ?? {}, Array.isArray(b.scopes) ? b.scopes : []);
+  });
+  app.post('/api/v1/advanced/demo-social/draft', async (req) => {
+    const b = (req.body || {}) as any;
+    return { draft: draftDemoSocial({ version: b.version, commits: Array.isArray(b.commits) ? b.commits.map(String) : [], liveUrl: b.liveUrl }) };
   });
 }

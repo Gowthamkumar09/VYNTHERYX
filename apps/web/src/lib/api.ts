@@ -888,6 +888,7 @@ export const api = {
       }>;
       note: string;
     }>('/api/v1/advanced/status'),
+  observability: () => request<{ report: any }>('/api/v1/advanced/observability'),
   missionPlan: (goal: string) =>
     request<{
       plan: {

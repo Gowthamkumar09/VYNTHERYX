@@ -76,3 +76,17 @@ Master switch: `VYNTHERYX_ADVANCED=0` disables the pack.
   behavioural assertions still come from acceptance criteria.
 - PR review / multi-repo / release inputs come through the API; there
   is no new GitHub polling job and no workflow file change.
+
+## Next-level pack (9 features, voice skipped)
+
+Multi-round debate (`POST /advanced/debate/multi-round`), sandbox plan
+(`POST /advanced/sandbox/plan`; runner in `engine/next-level.ts`),
+visual QA (`POST /advanced/visual-qa`), dependency plan
+(`POST /advanced/dependencies/plan`), issue triage draft
+(`POST /advanced/triage`), observability (`GET /advanced/observability`,
+operator-only, plus web page), fine-tune status
+(`GET /advanced/fine-tune/status`, honest 200-row gate, not trained yet),
+MCP plugins (`GET /advanced/plugins`, `POST /advanced/plugins/call` with
+scopes), demo/social drafts (`POST /advanced/demo-social/draft`).
+All routes operator-only except public feature status. Voice Mission
+Control was explicitly skipped by the owner.

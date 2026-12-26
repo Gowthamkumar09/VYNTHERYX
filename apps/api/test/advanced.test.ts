@@ -236,7 +236,7 @@ describe('advanced feature pack v1 (all 10)', () => {
         url: '/api/v1/advanced/status',
       });
       assert.equal(status.statusCode, 200);
-      assert.equal(status.json().features.length, 10);
+      assert.equal(status.json().features.length, 19);
 
       const denied = await app.inject({
         method: 'POST',

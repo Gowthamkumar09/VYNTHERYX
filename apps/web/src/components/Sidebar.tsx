@@ -60,6 +60,7 @@ const NAV_GROUPS: Array<{
       { id: 'workforce', label: 'Agent Workforce (25)', icon: Bot },
       { id: 'missions', label: 'Active Missions', icon: Cpu },
       { id: 'mission_control', label: 'Mission Control', icon: Target },
+      { id: 'observability', label: 'Observability', icon: Activity },
       { id: 'library', label: 'Application Library', icon: AppWindow },
     ],
   },

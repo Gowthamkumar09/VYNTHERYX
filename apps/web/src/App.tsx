@@ -21,6 +21,7 @@ import { GlobalIntelligencePage } from './pages/GlobalIntelligencePage';
 import { GrowthPublicityPage } from './pages/GrowthPublicityPage';
 import { MemoryPage } from './pages/MemoryPage';
 import { MissionControlPage } from './pages/MissionControlPage';
+import { ObservabilityPage } from './pages/ObservabilityPage';
 import { OperationsCenterPage } from './pages/OperationsCenterPage';
 import { SettingsVaultPage } from './pages/SettingsVaultPage';
 import { ThinkSpacePage } from './pages/ThinkSpacePage';
@@ -382,6 +383,8 @@ export function App() {
             />
           ) : section === 'mission_control' ? (
             <MissionControlPage />
+          ) : section === 'observability' ? (
+            <ObservabilityPage />
           ) : section === 'ecosystem' ? (
             <GithubEcosystemPage
               workspaceId={activeWorkspaceId}

@@ -162,6 +162,37 @@ Real agents live under [`agents/`](agents/).
 
 *For a deeper dive into security practices, see the project's [SECURITY.md](SECURITY.md) file.*
 
+## Next-level features (2026-12-26, voice skipped by owner choice)
+
+Nine more systems on top of the 10 advanced features — deterministic-first,
+bounded, draft/advisory by default, nothing posts or publishes without
+operator approval, and guardrails + executed tests still decide what ships:
+
+1. **Multi-round agent debate** — up to 3 rounds / 15 calls, voters see prior
+   dissent; security veto can never be outvoted.
+2. **Sandbox execution** — allowlisted `node`/`npm` only, secrets stripped
+   from env, timeout + output cap. Honest limit: process isolation, not a
+   container/VM; network is not blocked.
+3. **Visual QA agent** — mobile/tablet/desktop viewport plan plus overflow,
+   console-error, tap-target and contrast analysis of supplied checks.
+4. **Dependency upgrade bot** — risk-ranked upgrade plan, one package at a
+   time, sandbox tests, rollback on failure; majors need operator approval.
+5. **Issue auto-triage** — labels, priority, suggested agent and duplicate
+   detection as a draft; posting requires approval.
+6. **Observability dashboard** — traces, agent success rate, provider
+   quota/cost (operator-only page + API).
+7. **Fine-tuned patch model pipeline** — instruction-dataset export from
+   real patch attempts. **Not trained yet**: training starts only at 200+
+   labelled attempts and must beat the ML predictor on holdout.
+8. **MCP plugin system** — scoped tool registry (`read`/`draft`/`operator`);
+   unknown or unscoped tools are denied.
+9. **Demo/social generator** — LinkedIn/X drafts and a demo video script,
+   approval-gated, never posts itself.
+
+Opt out with `VYNTHERYX_NEXT_LEVEL=0` or per-feature env vars in
+`.env.example`. Details: `docs/ADVANCED_FEATURES.md`.
+
+
 ## Repositories Created by VYNTHERYX
 
 Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish.

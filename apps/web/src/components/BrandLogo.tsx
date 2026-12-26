@@ -8,6 +8,7 @@ export type NavSection =
   | 'workforce'
   | 'missions'
   | 'mission_control'
+  | 'observability'
   | 'automation'
   | 'bugs'
   | 'github'
