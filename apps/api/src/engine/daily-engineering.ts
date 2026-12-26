@@ -54,6 +54,14 @@ import {
   selfFeatureSlots,
   type SelfProposal,
 } from './self-improve.js';
+import {
+  coreAgentMaxCalls,
+  coreAgentsEnabled,
+  formatCoreAgentGuidance,
+  runCoreAgentSafely,
+  selectCoreAgentSlug,
+  type CoreAgentGateway,
+} from './core-agents.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -604,6 +612,10 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
       );
       let judgeCalls = 0;
       const judgeScores: number[] = [];
+      // Core agents live-wired: one of the five reviews each task before
+      // patch generation (bounded calls, non-blocking failures).
+      let coreCalls = 0;
+      const coreVerdicts: string[] = [];
       // ── STEP 4–9: ISSUE CREATION, DEVELOPMENT, TESTING, COMMIT & VERIFY ───
       for (const [taskIdx, task] of proposedTasks.entries()) {
         if (!canStartTask(Date.now() - startedAt, budgetMs)) {
@@ -689,6 +701,45 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             !fs.statSync(safeFull).isDirectory()
           ) {
             currentFiles[rel] = fs.readFileSync(safeFull, 'utf8').slice(0, 10000);
+          }
+        }
+
+        // Core-agent pre-review: guidance only. Guardrails, the Glimmer
+        // judge and the full test suite still decide what ships, and a
+        // core-agent failure/timeout never blocks the task.
+        let coreGuidance = '';
+        if (
+          coreAgentsEnabled() &&
+          coreCalls < coreAgentMaxCalls() &&
+          this.gateway.hasConfiguredProvider() &&
+          canStartTask(Date.now() - startedAt, budgetMs)
+        ) {
+          const slug = selectCoreAgentSlug(task);
+          coreCalls++;
+          const review = await runCoreAgentSafely(
+            this.gateway as unknown as CoreAgentGateway,
+            slug,
+            [
+              `Review this queued daily task before a patch is generated.`,
+              `Task: ${task.title} (${task.category}, priority=${task.priority}, assigned=${task.assignedAgent})`,
+              `Problem: ${task.problem}`,
+              `Expected: ${task.expectedBehavior}`,
+              `Acceptance criteria: ${task.acceptanceCriteria.join('; ')}`,
+              `Target files: ${task.targetFiles.join(', ')}`,
+            ].join('\n'),
+            { memory: sharedMemory, timeoutMs: 45_000 },
+          );
+          if (review) {
+            coreGuidance = formatCoreAgentGuidance(review);
+            coreVerdicts.push(`${slug}:${review.output.verdict}`);
+            log(
+              `task ${taskIdx + 1} core agent ${slug}: verdict=${review.output.verdict}`,
+            );
+          } else {
+            coreVerdicts.push(`${slug}:unavailable`);
+            log(
+              `task ${taskIdx + 1} core agent ${slug}: unavailable (non-blocking)`,
+            );
           }
         }
 
@@ -808,6 +859,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
                   `Problem: ${task.problem}`,
                   `Expected: ${task.expectedBehavior}`,
                   `Current Target Files:\n${JSON.stringify(currentFiles, null, 2)}`,
+                  ...(coreGuidance ? [coreGuidance] : []),
                   ...(repairFeedback
                     ? [
                         `REPAIR: your previous patch failed verification. Fix the cause, keep every existing export and test passing, and return complete corrected files. Failure output:\n${repairFeedback}`,
@@ -1145,6 +1197,10 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
       if (judgeCalls > 0) {
         mlReportLine += ` Glimmer judge: ${judgeCalls} call(s), avg score ${Math.round(judgeScores.reduce((a, b) => a + b, 0) / judgeScores.length)}/100 (advisory; tests decide).`;
       }
+      const coreReportLine =
+        coreCalls > 0
+          ? `Core agents: ${coreCalls} pre-review call(s) (${coreVerdicts.join(' · ')}); guidance fed into patch prompts (advisory; guardrails + tests decide).`
+          : `Core agents: no pre-review calls this run (${coreAgentsEnabled() ? 'no provider, budget, or call cap' : 'disabled via VYNTHERYX_CORE_AGENTS=0'}).`;
 
       const summaryMd = [
         `# VYNTHERYX Daily Engineering Report — ${ist.dateIst}`,
@@ -1167,6 +1223,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           ? `## Pending / Unmet Target\n${pendingWork.map((p) => `- ${p}`).join('\n')}`
           : '',
         `## Agent Evaluations\n${summariseEvals(agentEvals)}`,
+        `## Core Agents\n${coreReportLine}`,
         `## ML Patch Predictor\n${mlReportLine}`,
         failedOperations.length > 0
           ? `## Failed Operations\n${failedOperations.map((f) => `- ${f}`).join('\n')}`

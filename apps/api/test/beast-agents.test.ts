@@ -10,8 +10,13 @@ import {
 import {
   CORE_AGENTS,
   CORE_AGENT_SLUGS,
+  coreAgentMaxCalls,
+  coreAgentsEnabled,
+  formatCoreAgentGuidance,
   runCoreAgent,
+  runCoreAgentSafely,
   runCoreAgentsSequentially,
+  selectCoreAgentSlug,
   type CoreAgentGateway,
 } from '../src/engine/core-agents.js';
 
@@ -182,6 +187,53 @@ test('core agents run sequentially (free-tier token budget)', async () => {
   );
   assert.equal(results.length, 2);
   assert.deepEqual(order, ['Research Agent', 'Testing Engineer']);
+});
+
+test('core agent live wiring: selection covers all five, opt-out and cap', () => {
+  assert.equal(selectCoreAgentSlug({ category: 'security' }), 'security-agent');
+  assert.equal(selectCoreAgentSlug({ category: 'testing' }), 'testing-agent');
+  assert.equal(selectCoreAgentSlug({ category: 'documentation' }), 'research-agent');
+  assert.equal(selectCoreAgentSlug({ category: 'enhancement' }), 'software-architect');
+  assert.equal(selectCoreAgentSlug({ category: 'bug' }), 'backend-agent');
+  // Assigned agent wins over category.
+  assert.equal(
+    selectCoreAgentSlug({ category: 'bug', assignedAgent: 'security-agent' }),
+    'security-agent',
+  );
+  assert.equal(coreAgentsEnabled({}), true);
+  assert.equal(coreAgentsEnabled({ VYNTHERYX_CORE_AGENTS: '0' }), false);
+  assert.equal(coreAgentMaxCalls({}), 5);
+  assert.equal(coreAgentMaxCalls({ VYNTHERYX_CORE_AGENT_MAX_CALLS: '99' }), 10);
+  assert.equal(coreAgentMaxCalls({ VYNTHERYX_CORE_AGENT_MAX_CALLS: '-3' }), 0);
+});
+
+test('core agent safely: guidance formatted, failure/timeout non-blocking', async () => {
+  const ok = await runCoreAgentSafely(mockGateway('revise'), 'backend-agent', 'Task');
+  assert.ok(ok);
+  const guidance = formatCoreAgentGuidance(ok);
+  assert.match(guidance, /Backend Developer, verdict=revise/);
+  assert.match(guidance, /Next steps: Ship it/);
+
+  const failing: CoreAgentGateway = {
+    async generateJson() {
+      throw new Error('provider down');
+    },
+  };
+  assert.equal(await runCoreAgentSafely(failing, 'backend-agent', 'Task'), null);
+
+  const hanging: CoreAgentGateway = {
+    async generateJson() {
+      await new Promise((r) => setTimeout(r, 200));
+      return {
+        data: { summary: 'late', verdict: 'proceed', risks: [], nextSteps: [] },
+        raw: { tokensIn: 1, tokensOut: 1 },
+      } as never;
+    },
+  };
+  assert.equal(
+    await runCoreAgentSafely(hanging, 'backend-agent', 'Task', { timeoutMs: 20 }),
+    null,
+  );
 });
 
 test('guardrails accept executed agent test paths incl _shared', () => {

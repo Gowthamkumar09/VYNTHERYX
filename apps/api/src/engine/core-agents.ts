@@ -9,11 +9,12 @@ import { formatSharedMemoryForPrompt, type SharedMemory } from './shared-memory.
  * Core agent framework: the five agents that get a real LLM brain first
  * (Research, Architect, Backend, Testing, Security), on one shared runner.
  *
- * Honest scope: this is the framework + structured-output contract +
- * deterministic tool pre-checks (guardrails for Security/Testing). Agents
- * propose; the daily engine's guardrails + test gate still decide what
- * ships. Token-budget aware for Groq free tier: capped maxTokens and
- * sequential execution (429 backoff lives in the provider adapter).
+ * Live-wired into the daily engine (2026-12-26): one core agent reviews
+ * each queued task before patch generation and its guidance is fed into
+ * the patch prompt. Agents propose; the daily engine's guardrails +
+ * Glimmer judge + test gate still decide what ships. Token-budget aware
+ * for free tiers: capped maxTokens, bounded calls per run, per-call
+ * timeout, and any core-agent failure is non-blocking.
  */
 
 export const CORE_AGENT_SLUGS = [
@@ -88,6 +89,7 @@ export interface CoreAgentGateway {
   generateJson<T>(options: {
     temperature?: number;
     maxTokens?: number;
+    timeoutMs?: number;
     systemInstruction?: string;
     messages: Array<{ role: 'user' | 'assistant'; content: string }>;
     jsonSchema: Record<string, unknown>;
@@ -95,6 +97,77 @@ export interface CoreAgentGateway {
     data: T;
     raw: { tokensIn: number; tokensOut: number };
   }>;
+}
+
+/** Live wiring switch: on by default, opt out with VYNTHERYX_CORE_AGENTS=0. */
+export function coreAgentsEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env.VYNTHERYX_CORE_AGENTS !== '0' && env.VYNTRIX_CORE_AGENTS !== '0';
+}
+
+/** Bounded core-agent calls per daily run (free-tier quota guard). */
+export function coreAgentMaxCalls(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = Number(env.VYNTHERYX_CORE_AGENT_MAX_CALLS);
+  if (!Number.isFinite(raw)) return 5;
+  return Math.max(0, Math.min(10, Math.floor(raw)));
+}
+
+/**
+ * Pick the one core agent that reviews a daily task before patch
+ * generation. Assigned-agent name wins; otherwise category decides, so
+ * all five core agents get live work over a normal queue.
+ */
+export function selectCoreAgentSlug(task: {
+  category?: string;
+  assignedAgent?: string;
+  title?: string;
+}): CoreAgentSlug {
+  const assigned = (task.assignedAgent ?? '').toLowerCase();
+  if (assigned.includes('security')) return 'security-agent';
+  if (assigned.includes('test')) return 'testing-agent';
+  if (assigned.includes('architect')) return 'software-architect';
+  if (assigned.includes('research')) return 'research-agent';
+  if (assigned.includes('backend')) return 'backend-agent';
+  switch ((task.category ?? '').toLowerCase()) {
+    case 'security':
+      return 'security-agent';
+    case 'testing':
+      return 'testing-agent';
+    case 'documentation':
+      return 'research-agent';
+    case 'enhancement':
+    case 'agent-improvement':
+    case 'automation':
+      return 'software-architect';
+    default:
+      return 'backend-agent';
+  }
+}
+
+/** Compact guidance block fed into the patch-generation prompt. */
+export function formatCoreAgentGuidance(result: CoreAgentRunResult): string {
+  const def = CORE_AGENTS[result.slug];
+  const lines = [
+    `Core agent review (${def.role}, verdict=${result.output.verdict}): ${result.output.summary}`,
+  ];
+  if (result.output.risks.length > 0) {
+    lines.push(`Risks to avoid: ${result.output.risks.join('; ')}`);
+  }
+  if (result.output.nextSteps.length > 0) {
+    lines.push(`Next steps: ${result.output.nextSteps.join('; ')}`);
+  }
+  if (result.deterministicFindings.length > 0) {
+    lines.push(
+      `Deterministic findings: ${result.deterministicFindings.join('; ')}`,
+    );
+  }
+  lines.push(
+    'Follow this guidance unless it conflicts with the test path contract, guardrails, or existing tests.',
+  );
+  return lines.join('\n');
 }
 
 export interface CoreAgentRunResult {
@@ -130,7 +203,7 @@ export async function runCoreAgent(
   gateway: CoreAgentGateway,
   slug: CoreAgentSlug,
   task: string,
-  opts: { memory?: SharedMemory; patchFiles?: PatchFile[] } = {},
+  opts: { memory?: SharedMemory; patchFiles?: PatchFile[]; timeoutMs?: number } = {},
 ): Promise<CoreAgentRunResult> {
   const def = CORE_AGENTS[slug];
   const deterministicFindings = runDeterministicTools(slug, opts.patchFiles);
@@ -144,6 +217,7 @@ export async function runCoreAgent(
   const res = await gateway.generateJson<unknown>({
     temperature: 0.2,
     maxTokens: Math.min(def.maxTokens, 2048),
+    timeoutMs: opts.timeoutMs,
     systemInstruction: `You are the VYNTHERYX ${def.role}. Mission: ${def.mission} Tools available: ${def.tools.join(', ')}. Reply with compact JSON only.`,
     messages: [
       {
@@ -178,6 +252,34 @@ export async function runCoreAgent(
     tokensIn: res.raw.tokensIn,
     tokensOut: res.raw.tokensOut,
   };
+}
+
+/**
+ * Non-blocking wrapper for the daily loop: a core-agent timeout, provider
+ * failure, or malformed reply returns null and the task proceeds without
+ * guidance instead of failing the run.
+ */
+export async function runCoreAgentSafely(
+  gateway: CoreAgentGateway,
+  slug: CoreAgentSlug,
+  task: string,
+  opts: { memory?: SharedMemory; patchFiles?: PatchFile[]; timeoutMs?: number } = {},
+): Promise<CoreAgentRunResult | null> {
+  const timeoutMs = opts.timeoutMs ?? 45_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      runCoreAgent(gateway, slug, task, { ...opts, timeoutMs }),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** Sequential by design: Groq free tier is ~8k tokens/minute. */
