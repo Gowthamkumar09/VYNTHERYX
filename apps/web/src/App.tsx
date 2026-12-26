@@ -1,8 +1,7 @@
 import type { ProviderDTO, WorkspaceDTO } from '@vyntheryx/shared';
 import { Menu } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { type NavSection, VyntheryxLogo } from './components/BrandLogo';
-import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import {
@@ -13,19 +12,49 @@ import {
   setApiToken,
   type HealthResponse,
 } from './lib/api';
-import { AppFactoryLibraryPage } from './pages/AppFactoryLibraryPage';
-import { CognitiveEnginePage } from './pages/CognitiveEnginePage';
 import { CommandCenterPage } from './pages/CommandCenterPage';
-import { GithubEcosystemPage } from './pages/GithubEcosystemPage';
-import { GlobalIntelligencePage } from './pages/GlobalIntelligencePage';
-import { GrowthPublicityPage } from './pages/GrowthPublicityPage';
-import { MemoryPage } from './pages/MemoryPage';
-import { MissionControlPage } from './pages/MissionControlPage';
-import { ObservabilityPage } from './pages/ObservabilityPage';
-import { OperationsCenterPage } from './pages/OperationsCenterPage';
-import { SettingsVaultPage } from './pages/SettingsVaultPage';
-import { ThinkSpacePage } from './pages/ThinkSpacePage';
-import { WorkforceMissionsPage } from './pages/WorkforceMissionsPage';
+
+// Speed: only the default Command Center ships in the first bundle. Every
+// other page (and the markdown renderer they pull in) loads on first visit.
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
+);
+const AppFactoryLibraryPage = lazy(() =>
+  import('./pages/AppFactoryLibraryPage').then((m) => ({ default: m.AppFactoryLibraryPage })),
+);
+const CognitiveEnginePage = lazy(() =>
+  import('./pages/CognitiveEnginePage').then((m) => ({ default: m.CognitiveEnginePage })),
+);
+const GithubEcosystemPage = lazy(() =>
+  import('./pages/GithubEcosystemPage').then((m) => ({ default: m.GithubEcosystemPage })),
+);
+const GlobalIntelligencePage = lazy(() =>
+  import('./pages/GlobalIntelligencePage').then((m) => ({ default: m.GlobalIntelligencePage })),
+);
+const GrowthPublicityPage = lazy(() =>
+  import('./pages/GrowthPublicityPage').then((m) => ({ default: m.GrowthPublicityPage })),
+);
+const MemoryPage = lazy(() =>
+  import('./pages/MemoryPage').then((m) => ({ default: m.MemoryPage })),
+);
+const MissionControlPage = lazy(() =>
+  import('./pages/MissionControlPage').then((m) => ({ default: m.MissionControlPage })),
+);
+const ObservabilityPage = lazy(() =>
+  import('./pages/ObservabilityPage').then((m) => ({ default: m.ObservabilityPage })),
+);
+const OperationsCenterPage = lazy(() =>
+  import('./pages/OperationsCenterPage').then((m) => ({ default: m.OperationsCenterPage })),
+);
+const SettingsVaultPage = lazy(() =>
+  import('./pages/SettingsVaultPage').then((m) => ({ default: m.SettingsVaultPage })),
+);
+const ThinkSpacePage = lazy(() =>
+  import('./pages/ThinkSpacePage').then((m) => ({ default: m.ThinkSpacePage })),
+);
+const WorkforceMissionsPage = lazy(() =>
+  import('./pages/WorkforceMissionsPage').then((m) => ({ default: m.WorkforceMissionsPage })),
+);
 
 export function App() {
   const [section, setSection] = useState<NavSection>('overview');
@@ -68,36 +97,17 @@ export function App() {
   const refreshBootstrap = async () => {
     setBootstrapStatus('loading');
     setBootstrapError('');
-    // Public health first: tells visitors the service/provider state even
-    // before they have a token, and wakes a sleeping free host.
-    try {
-      setHealth(await api.health());
-    } catch {
-      setHealth(null);
-    }
-    try {
-      const wsRes = await api.listWorkspaces();
-      setWorkspaces(wsRes.workspaces);
-      setActiveWorkspaceId((current) =>
-        wsRes.workspaces.some((w) => w.id === current)
-          ? current
-          : (wsRes.workspaces[0]?.id ?? ''),
-      );
-      try {
-        const prvRes = await api.listProviders();
-        setProviders(prvRes.providers);
-        setRecommendedModels(prvRes.recommendedModels);
-        setPublicView(false);
-        setTokenRejected(false);
-      } catch (error) {
-        if (!isAuthError(error)) throw error;
-        // Visitor: public read-only view, controls stay locked server-side.
-        setProviders([]);
-        setPublicView(true);
-        setTokenRejected(Boolean(getApiToken()));
-      }
-      setBootstrapStatus('ready');
-    } catch (error) {
+    // Speed: health + workspaces + providers in parallel (was 3 sequential
+    // round-trips). Public health tells visitors provider state and wakes a
+    // sleeping free host; providers 401 simply means public read-only view.
+    const [healthRes, wsRes, prvRes] = await Promise.allSettled([
+      api.health(),
+      api.listWorkspaces(),
+      api.listProviders(),
+    ]);
+    setHealth(healthRes.status === 'fulfilled' ? healthRes.value : null);
+    if (wsRes.status === 'rejected') {
+      const error: unknown = wsRes.reason;
       if (isAuthError(error)) {
         setTokenRejected(Boolean(getApiToken()));
         setBootstrapStatus('auth');
@@ -107,6 +117,32 @@ export function App() {
         );
         setBootstrapStatus('error');
       }
+      return;
+    }
+    setWorkspaces(wsRes.value.workspaces);
+    setActiveWorkspaceId((current) =>
+      wsRes.value.workspaces.some((w) => w.id === current)
+        ? current
+        : (wsRes.value.workspaces[0]?.id ?? ''),
+    );
+    if (prvRes.status === 'fulfilled') {
+      setProviders(prvRes.value.providers);
+      setRecommendedModels(prvRes.value.recommendedModels);
+      setPublicView(false);
+      setTokenRejected(false);
+      setBootstrapStatus('ready');
+    } else if (isAuthError(prvRes.reason)) {
+      // Visitor: public read-only view, controls stay locked server-side.
+      setProviders([]);
+      setPublicView(true);
+      setTokenRejected(Boolean(getApiToken()));
+      setBootstrapStatus('ready');
+    } else {
+      const error: unknown = prvRes.reason;
+      setBootstrapError(
+        error instanceof Error ? error.message : 'Could not reach the VYNTHERYX API.',
+      );
+      setBootstrapStatus('error');
     }
   };
 
@@ -220,6 +256,7 @@ export function App() {
         )}
         <main className="flex-1 min-h-0 overflow-y-auto">
           <ErrorBoundary>
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-xs font-mono text-slate-400 p-6">Loading section…</div>}>
           {bootstrapStatus === 'loading' ? (
             <div className="h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-slate-400 p-6 text-center">
               <span>Initializing VYNTHERYX Core...</span>
@@ -416,6 +453,7 @@ export function App() {
               onRefresh={refreshBootstrap}
             />
           )}
+          </Suspense>
           </ErrorBoundary>
         </main>
       </div>
@@ -434,11 +472,15 @@ export function App() {
           </form>
         </div>
       )}
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onNavigate={setSection}
-      />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            onNavigate={setSection}
+          />
+        </Suspense>
+      )}
 
       {showNewWorkspace && (
         <div

@@ -81,6 +81,25 @@ export interface VyntheryxRuntime {
   close: () => void;
 }
 
+/**
+ * Cache policy for the built web app. Vite asset filenames are content
+ * hashed, so they can be cached forever; index.html must revalidate so a
+ * new deploy is picked up immediately. API responses are never cached here.
+ */
+export function cacheControlForStaticPath(pathname: string): string {
+  const normalized = pathname.replace(/\\/g, '/');
+  if (normalized.includes('/assets/')) {
+    return 'public, max-age=31536000, immutable';
+  }
+  if (normalized.endsWith('index.html') || normalized.endsWith('/')) {
+    return 'no-cache';
+  }
+  if (normalized.endsWith('favicon.svg')) {
+    return 'public, max-age=86400';
+  }
+  return 'public, max-age=3600';
+}
+
 export interface BuildAppOptions {
   configOverrides?: Partial<AppConfig>;
   customAdapters?: Partial<Record<ProviderType, ProviderAdapter>>;
@@ -337,11 +356,17 @@ export async function buildApp(
     await app.register(fastifyStatic, {
       root: runtime.config.webDistDir,
       prefix: '/',
+      // Custom per-path policy below; disable the plugin default header.
+      cacheControl: false,
+      setHeaders: (reply, pathname) => {
+        reply.setHeader('Cache-Control', cacheControlForStaticPath(pathname));
+      },
     });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) {
         return reply.code(404).send({ error: 'API route not found' });
       }
+      reply.header('Cache-Control', 'no-cache');
       return reply.sendFile('index.html');
     });
   }
