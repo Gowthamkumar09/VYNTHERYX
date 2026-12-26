@@ -30,6 +30,12 @@ import {
   mergeSeededAndDiscovery,
   seedTasksFromIssues,
 } from './issue-driven.js';
+import {
+  fallbackSelfProposals,
+  gateSelfProposals,
+  selfFeatureSlots,
+  type SelfProposal,
+} from './self-improve.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -335,8 +341,9 @@ export class DailyEngineeringEngine {
         fallbackIssues: overview.issues,
       });
       if (seedLoad.note) pendingWork.push(seedLoad.note);
+      const selfSlots = selfFeatureSlots(maxCommits);
       const seededTasks = seedTasksFromIssues(seedLoad.issues, {
-        maxTasks: maxCommits,
+        maxTasks: Math.max(0, maxCommits - selfSlots),
         allowedRepos: new Set(repoMap.keys()),
       });
       if (seededTasks.length > 0) {
@@ -346,7 +353,7 @@ export class DailyEngineeringEngine {
             .join(' · ')}`,
         );
       }
-      const remainingSlots = Math.max(0, maxCommits - seededTasks.length);
+      const remainingSlots = Math.max(0, maxCommits - seededTasks.length); // includes reserved self-feature slots
       const seededText = seededTasks
         .map((t) => `- [#${t.sourceIssueNumber}] ${t.title}`)
         .join('\n');
@@ -361,7 +368,7 @@ export class DailyEngineeringEngine {
           temperature: 0.25,
           maxTokens: 2048,
           systemInstruction: `You are VYNTHERYX Chief Engineering Intelligence analyzing real repository telemetry.
-Propose up to ${remainingSlots} genuine, concrete, testable improvements across the inspected repositories (focusing on unit tests, security hardening, edge-case bug fixes, performance optimizations, or missing validation—NEVER trivial formatting or meaningless README whitespace edits).
+Propose up to ${remainingSlots + 2} genuine NEW FEATURES or capability improvements VYNTHERYX adds to ITSELF in the main repository only (self-improvement: new operator visibility, agent capability, automation, reliability of its own pipeline—NEVER trivial formatting, README whitespace, workflow files, or secret handling). Each proposal needs a concrete problem, expected behaviour, at least two testable acceptance criteria, and 1-4 existing target files (a new executed test file may be included).
 Open-issue work is already queued separately; do NOT propose anything duplicating the queued issues listed by the user.
 Each targetFiles entry MUST be an existing file or a new test file under test/ inside the chosen repoFullName.`,
           messages: [
@@ -435,24 +442,67 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             required: ['improvements'],
           },
         });
-        const merged = mergeSeededAndDiscovery(
-          seededTasks,
-          analysis.data.improvements ?? [],
-          maxCommits,
-          sharedMemory,
+        const mainRepo = overview.mainRepo.fullName;
+        const existingTitles = [
+          ...seededTasks.map((t) => t.title),
+          ...sharedMemory.recentTaskTitles,
+          ...sharedMemory.openIssueTitles,
+        ];
+        const fileExists = (rel: string) =>
+          fs.existsSync(path.join(this.config.rootDir, rel));
+        const gated = gateSelfProposals(
+          (analysis.data.improvements ?? []) as SelfProposal[],
+          { mainRepoFullName: mainRepo, existingTitles, fileExists, maxKept: remainingSlots },
         );
-        for (const skipped of merged.skipped) {
+        for (const skipped of gated.skipped) {
           pendingWork.push(
-            `Skipped duplicate proposal "${skipped.task.title}" (${skipped.reason}).`,
+            `Self-improve gate skipped "${skipped.task.title}" (${skipped.reason}).`,
           );
         }
-        proposedTasks = merged.tasks;
+        let selfKept = gated.kept;
+        if (selfKept.length < remainingSlots) {
+          const fill = gateSelfProposals(fallbackSelfProposals(mainRepo), {
+            mainRepoFullName: mainRepo,
+            existingTitles: [...existingTitles, ...selfKept.map((t) => t.title)],
+            fileExists,
+            maxKept: remainingSlots - selfKept.length,
+          });
+          selfKept = [...selfKept, ...fill.kept];
+        }
+        if (selfKept.length > 0) {
+          pendingWork.push(
+            `Self-improvement queue (${selfSlots} reserved slot(s)): ${selfKept
+              .map((t) => `${t.title} [score ${t.selfScore}]`)
+              .join(' · ')}`,
+          );
+        }
+        proposedTasks = [...seededTasks, ...selfKept].slice(0, maxCommits);
        } catch (analysisErr) {
         // Rate limits / invalid model JSON must not abort the whole run:
         // record it, still write + commit the daily report below.
         failedOperations.push(
           `AI analysis failed: ${analysisErr instanceof Error ? analysisErr.message : String(analysisErr)}`,
         );
+        const fill = gateSelfProposals(
+          fallbackSelfProposals(overview.mainRepo.fullName),
+          {
+            mainRepoFullName: overview.mainRepo.fullName,
+            existingTitles: [
+              ...seededTasks.map((t) => t.title),
+              ...sharedMemory.recentTaskTitles,
+              ...sharedMemory.openIssueTitles,
+            ],
+            fileExists: (rel: string) =>
+              fs.existsSync(path.join(this.config.rootDir, rel)),
+            maxKept: remainingSlots,
+          },
+        );
+        if (fill.kept.length > 0) {
+          pendingWork.push(
+            `Self-improvement fallback queue: ${fill.kept.map((t) => t.title).join(' · ')}`,
+          );
+          proposedTasks = [...seededTasks, ...fill.kept].slice(0, maxCommits);
+        }
        }
       } else if (remainingSlots > 0) {
         failedOperations.push(
