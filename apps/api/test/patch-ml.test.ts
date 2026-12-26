@@ -10,8 +10,13 @@ import {
   judgeCandidates,
   judgePatch,
   loadAttempts,
+  featureVector,
+  ML_EMBEDDING_DIM,
+  ML_FEATURE_NAMES,
   orderTasksByScore,
   patchFeatures,
+  predictScore,
+  textEmbedding,
   trainPatchModel,
   type PatchAttemptRow,
 } from '../src/engine/patch-ml.js';
@@ -92,6 +97,8 @@ test('no training below 200 real rows; learnable pattern beats baseline', () => 
       hasTestFile: win,
       testPathValid: win,
       judgeScore: win ? 90 : 20,
+      agent: win ? 'Backend Agent' : 'Frontend Agent',
+      textEmbedding: textEmbedding(win ? 'manifest cache validation fix' : 'cli validation rewrite'),
       guardrailViolations: win ? 0 : 2,
       diffLines: win ? 30 : 500,
     }));
@@ -171,4 +178,56 @@ test('judge falls through HF failure to OpenRouter, clamps score', async () => {
     { VYNTHERYX_GLIMMER_JUDGE: '0', OPENROUTER_API_KEY: 'y' } as NodeJS.ProcessEnv,
   );
   assert.equal(off, null);
+});
+
+test('text embedding: deterministic, normalised, topic-sensitive, no raw text', () => {
+  const a = textEmbedding('manifest cache invalidation fix');
+  const b = textEmbedding('manifest cache invalidation fix');
+  const c = textEmbedding('frontend button colour alignment');
+  assert.equal(a.length, ML_EMBEDDING_DIM);
+  assert.deepEqual(a, b);
+  const norm = Math.sqrt(a.reduce((sum, x) => sum + x * x, 0));
+  assert.ok(Math.abs(norm - 1) < 0.01);
+  assert.notDeepEqual(a, c);
+  assert.equal(featureVector({
+    category: 'bug', priority: 'high', targetFiles: 1,
+    acceptanceCriteria: 1, problemChars: 100, text: 'manifest cache',
+  }).length, ML_FEATURE_NAMES.length);
+});
+
+test('ensemble learns non-linear pattern; GBDT + importance recorded', () => {
+  // XOR-style: win when judge high XOR test path valid — logistic alone
+  // struggles, trees capture the interaction. Synthetic trainer proof only.
+  const rows: PatchAttemptRow[] = [];
+  for (let i = 0; i < 320; i++) {
+    const judgeHigh = i % 2 === 0;
+    const testValid = Math.floor(i / 2) % 2 === 0;
+    const win = judgeHigh !== testValid;
+    rows.push(row({
+      ts: new Date(Date.UTC(2026, 0, 1) + i * 3600_000).toISOString(),
+      outcome: win ? 1 : 0,
+      judgeScore: judgeHigh ? 90 : 20,
+      hasTestFile: true,
+      testPathValid: testValid,
+      guardrailViolations: 0,
+      diffLines: 40,
+      textEmbedding: textEmbedding('same task text'),
+    }));
+  }
+  const model = trainPatchModel(rows);
+  assert.ok(model);
+  assert.equal(model.kind, 'ensemble');
+  assert.ok(model.trees && model.trees.length > 0);
+  assert.ok(model.subMetrics);
+  assert.ok(model.metrics.auc > 0.8, `auc ${model.metrics.auc}`);
+  assert.equal(model.usable, true);
+  assert.ok((model.featureImportance?.length ?? 0) > 0);
+  const pred = predictScore({
+    category: 'bug', priority: 'high', targetFiles: 2, acceptanceCriteria: 2,
+    problemChars: 300, filesChanged: 2, diffLines: 40, hasTestFile: true,
+    testPathValid: false, judgeScore: 90, agent: 'Backend Agent',
+    text: 'same task text',
+  }, model, rows);
+  assert.equal(pred.by, 'model');
+  assert.ok(pred.score > 0.5);
 });

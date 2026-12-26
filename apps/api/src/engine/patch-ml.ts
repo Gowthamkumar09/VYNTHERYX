@@ -9,8 +9,10 @@ import path from 'node:path';
  *     (reports/ml/patch-attempts.jsonl, committed with the daily report so
  *     the dataset survives ephemeral Actions runners). Rows carry only
  *     numbers/categories — never code, prompts, or secrets.
- *  2. A dependency-free logistic-regression model trains ONLY once
- *     >=200 trainable labelled attempts exist, with a time-based split,
+ *  2. A dependency-free ensemble (logistic regression + gradient-boosted
+ *     decision trees over numeric, interaction, agent and hashed text
+ *     embedding features) trains ONLY once >=200 trainable labelled
+ *     attempts exist, with chronological train/validation/test splits,
  *     and is used only if it beats the majority-class baseline.
  *  3. Until then ordering uses a clearly-labelled heuristic prior.
  *  The model/judge only ORDER and ADVISE; patch guardrails + the full
@@ -26,6 +28,8 @@ import path from 'node:path';
 export const ML_MIN_TRAIN_ROWS = 200;
 export const ML_MIN_CLASS_ROWS = 20;
 export const GLIMMER_HF_MODEL = 'meta-models/Muse-Glimmer-1.5-30B';
+export const ML_FEATURE_VERSION = 2;
+export const ML_EMBEDDING_DIM = 24;
 
 export type PatchFailureStage =
   | 'none'
@@ -64,6 +68,9 @@ export interface PatchAttemptRow {
   judgeProvider: string | null;
   judgeIsGlimmer: boolean;
   /** Score predicted before the outcome was known (model or heuristic). */
+  /** Hashed n-gram embedding of title/problem/targets; no raw text stored. */
+  textEmbedding?: number[];
+  titleChars?: number;
   predictedScore: number;
   predictedBy: 'model' | 'heuristic';
   testsPassed: boolean | null;
@@ -82,6 +89,37 @@ export interface PatchTaskFeatures {
   acceptanceCriteria: number;
   problemChars: number;
   hasTestTarget: boolean;
+  agent?: string;
+  /** Title + problem + target paths; embedded by hashing, never stored raw. */
+  text?: string;
+}
+
+/**
+ * Deterministic hashed text embedding (signed feature hashing over word
+ * unigrams/bigrams + char trigrams, L2-normalised). Dependency-free and
+ * offline: no embedding API, no keys, no raw text in the dataset. It lets
+ * the model learn that e.g. "manifest cache" tasks behave differently
+ * from "CLI validation" tasks once enough labelled rows exist.
+ */
+export function textEmbedding(text: string): number[] {
+  const v = new Array<number>(ML_EMBEDDING_DIM).fill(0);
+  const norm = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  const words = norm.trim().split(/\s+/).filter(Boolean);
+  const grams: string[] = [...words];
+  for (let i = 0; i + 1 < words.length; i++) grams.push(`${words[i]}_${words[i + 1]}`);
+  const compact = norm.replace(/\s+/g, ' ');
+  for (let i = 0; i + 3 <= compact.length; i++) grams.push(compact.slice(i, i + 3));
+  for (const g of grams) {
+    let h = 2166136261;
+    for (let i = 0; i < g.length; i++) {
+      h ^= g.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const idx = Math.abs(h) % ML_EMBEDDING_DIM;
+    v[idx] += (h & 0x100) === 0 ? 1 : -1;
+  }
+  const len = Math.sqrt(v.reduce((sum, x) => sum + x * x, 0)) || 1;
+  return v.map((x) => Number((x / len).toFixed(6)));
 }
 
 const TEST_PATH_RE =
@@ -186,6 +224,9 @@ export function featureVector(r: {
   touchesSecretPath?: boolean;
   guardrailViolations?: number;
   judgeScore?: number | null;
+  agent?: string;
+  text?: string;
+  textEmbedding?: number[];
 }): number[] {
   const v: number[] = [
     1, // bias
@@ -208,17 +249,88 @@ export function featureVector(r: {
   for (const c of CATEGORIES) v.push(r.category === c ? 1 : 0);
   const fam = providerFamily(r.providerId ?? '');
   for (const f of PROVIDER_FAMILIES) v.push(fam === f ? 1 : 0);
+  // ── v2 features appended after v1 so old logistic weights still apply
+  // to the vector prefix. Agent family, interactions, text embedding.
+  const agent = (r.agent ?? '').toLowerCase();
+  for (const a of AGENT_FAMILIES.slice(0, -1)) {
+    v.push(agent.includes(a) ? 1 : 0);
+  }
+  v.push(AGENT_FAMILIES.some((a) => a !== 'other' && agent.includes(a)) ? 0 : 1);
+  const judge = r.judgeScore == null ? 0.5 : r.judgeScore / 100;
+  const diff = r.diffLines === undefined ? 0 : Math.log1p(r.diffLines) / 7;
+  const files = r.filesChanged === undefined ? 0 : Math.log1p(r.filesChanged) / 2;
+  v.push(
+    judge * (r.testPathValid ? 1 : 0),
+    judge * (1 - Math.min(diff, 1)),
+    diff * files,
+    (priorityOrdinal(r.priority) / 3) * (Math.log1p(r.problemChars) / 8),
+    (r.attempt ?? 0) * (r.judgeScore == null ? 1 : 0),
+    (Math.min(r.guardrailViolations ?? 0, 5) / 5) * (r.touchesWorkflow ? 1 : 0),
+    (r.hasTestFile && !r.testPathValid ? 1 : 0) * judge,
+    Math.log1p(r.acceptanceCriteria) / 2 * (r.hasTestFile ? 1 : 0),
+  );
+  const emb = r.textEmbedding?.length === ML_EMBEDDING_DIM
+    ? r.textEmbedding
+    : r.text
+      ? textEmbedding(r.text)
+      : null;
+  for (let i = 0; i < ML_EMBEDDING_DIM; i++) v.push(emb ? emb[i] * 0.5 : 0);
+  v.push(emb ? 0 : 1); // embedding-missing flag (pre-v2 rows)
   return v;
 }
 
+const AGENT_FAMILIES = [
+  'backend', 'frontend', 'security', 'testing', 'database', 'devops',
+  'ai-ml', 'other',
+];
+
+/** Names aligned with featureVector(), for GBDT feature importance. */
+export const ML_FEATURE_NAMES: string[] = [
+  'bias', 'priority', 'targetFiles', 'acceptanceCriteria', 'problemChars',
+  'attempt', 'filesChanged', 'diffLines', 'hasTestFile', 'testPathValid',
+  'touchesWorkflow', 'touchesSecretPath', 'guardrailViolations',
+  'judgeScore', 'judgeMissing', 'prePatch',
+  ...CATEGORIES.map((c) => `category:${c}`),
+  ...PROVIDER_FAMILIES.map((f) => `provider:${f}`),
+  ...AGENT_FAMILIES.map((a) => `agent:${a}`),
+  'judge×testValid', 'judge×smallDiff', 'diff×files',
+  'priority×problemChars', 'attempt×judgeMissing',
+  'guardrail×workflow', 'badTestPath×judge', 'criteria×hasTest',
+  ...Array.from({ length: ML_EMBEDDING_DIM }, (_, i) => `embedding[${i}]`),
+  'embeddingMissing',
+];
+
 const sigmoid = (z: number): number => 1 / (1 + Math.exp(-z));
 
+export interface GbdtNode {
+  /** Leaf value when feature is undefined. */
+  value?: number;
+  feature?: number;
+  threshold?: number;
+  left?: GbdtNode;
+  right?: GbdtNode;
+}
+
 export interface PatchModel {
-  kind: 'logistic-regression';
+  kind: 'logistic-regression' | 'ensemble';
   trainedAt: string;
   rowsUsed: number;
   positives: number;
+  /** Logistic-regression weights (v1 prefix-compatible). */
   weights: number[];
+  featureVersion?: number;
+  /** Gradient-boosted trees; absent on pre-v2 models. */
+  trees?: GbdtNode[];
+  gbdtInit?: number;
+  gbdtLearningRate?: number;
+  /** Weight on GBDT in the blend (0 = logistic only, 1 = GBDT only). */
+  blendWeight?: number;
+  subMetrics?: {
+    logistic: { accuracy: number; auc: number };
+    gbdt: { accuracy: number; auc: number };
+    validationRows: number;
+  };
+  featureImportance?: Array<{ feature: string; importance: number }>;
   metrics: {
     testRows: number;
     accuracy: number;
@@ -234,7 +346,7 @@ export interface PatchModel {
 export function loadModel(reportsDir: string): PatchModel | null {
   try {
     const m = JSON.parse(fs.readFileSync(modelPath(reportsDir), 'utf8')) as PatchModel;
-    return m.kind === 'logistic-regression' && Array.isArray(m.weights) ? m : null;
+    return (m.kind === 'logistic-regression' || m.kind === 'ensemble') && Array.isArray(m.weights) ? m : null;
   } catch {
     return null;
   }
@@ -249,8 +361,123 @@ function auc(scores: number[], labels: number[]): number {
   return wins / (pos.length * neg.length);
 }
 
+
+// ── Gradient-boosted decision trees (dependency-free) ──────────────────────
+// Logistic loss, depth-3 regression trees on residuals, Newton leaf values,
+// deterministic row subsampling. Captures non-linear interactions the
+// logistic model cannot (e.g. judge score only matters with a valid test
+// path). Trained on the same chronological split; never on synthetic rows.
+const GBDT_TREES = 90;
+const GBDT_LR = 0.07;
+const GBDT_MAX_DEPTH = 3;
+const GBDT_MIN_LEAF = 8;
+
+function gbdtLeaf(rows: number[], resid: number[], p: number[]): GbdtNode {
+  let num = 0;
+  let den = 1; // L2 lambda
+  for (const i of rows) {
+    num += resid[i];
+    den += p[i] * (1 - p[i]);
+  }
+  return { value: num / den };
+}
+
+function gbdtSplit(
+  X: number[][], rows: number[], resid: number[], p: number[],
+  depth: number, importance: number[],
+): GbdtNode {
+  if (depth >= GBDT_MAX_DEPTH || rows.length < GBDT_MIN_LEAF * 2) {
+    return gbdtLeaf(rows, resid, p);
+  }
+  const mean = rows.reduce((sum, i) => sum + resid[i], 0) / rows.length;
+  const baseSse = rows.reduce((sum, i) => sum + (resid[i] - mean) ** 2, 0);
+  let best: { f: number; t: number; gain: number; left: number[]; right: number[] } | null = null;
+  const dim = X[0].length;
+  for (let f = 1; f < dim; f++) {
+    const values = [...new Set(rows.map((i) => X[i][f]))].sort((a, b) => a - b);
+    if (values.length < 2) continue;
+    const thresholds: number[] = [];
+    const step = Math.max(1, Math.floor(values.length / 12));
+    for (let k = step - 1; k + 1 < values.length; k += step) {
+      thresholds.push((values[k] + values[k + 1]) / 2);
+    }
+    for (const t of thresholds) {
+      const left: number[] = [];
+      const right: number[] = [];
+      for (const i of rows) (X[i][f] <= t ? left : right).push(i);
+      if (left.length < GBDT_MIN_LEAF || right.length < GBDT_MIN_LEAF) continue;
+      const lm = left.reduce((sum, i) => sum + resid[i], 0) / left.length;
+      const rm = right.reduce((sum, i) => sum + resid[i], 0) / right.length;
+      const sse =
+        left.reduce((sum, i) => sum + (resid[i] - lm) ** 2, 0) +
+        right.reduce((sum, i) => sum + (resid[i] - rm) ** 2, 0);
+      const gain = baseSse - sse;
+      if (!best || gain > best.gain) best = { f, t, gain, left, right };
+    }
+  }
+  if (!best || best.gain <= 1e-9) return gbdtLeaf(rows, resid, p);
+  importance[best.f] += best.gain;
+  return {
+    feature: best.f,
+    threshold: best.t,
+    left: gbdtSplit(X, best.left, resid, p, depth + 1, importance),
+    right: gbdtSplit(X, best.right, resid, p, depth + 1, importance),
+  };
+}
+
+function gbdtTreeValue(node: GbdtNode, x: number[]): number {
+  let n = node;
+  while (n.feature !== undefined) {
+    n = (x[n.feature] ?? 0) <= (n.threshold ?? 0) ? n.left! : n.right!;
+  }
+  return n.value ?? 0;
+}
+
+export function gbdtScore(model: PatchModel, x: number[]): number | null {
+  if (!model.trees?.length) return null;
+  const raw =
+    (model.gbdtInit ?? 0) +
+    (model.gbdtLearningRate ?? GBDT_LR) *
+      model.trees.reduce((sum, t) => sum + gbdtTreeValue(t, x), 0);
+  return sigmoid(raw);
+}
+
+function trainGbdt(X: number[][], y: number[]): {
+  trees: GbdtNode[]; init: number; importance: number[];
+} {
+  const pos = y.filter((v) => v === 1).length;
+  const init = Math.log((pos + 0.5) / (y.length - pos + 0.5));
+  const raw = new Array<number>(y.length).fill(init);
+  const trees: GbdtNode[] = [];
+  const importance = new Array<number>(X[0].length).fill(0);
+  let seed = 123456789;
+  const rand = () => {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
+  };
+  for (let iter = 0; iter < GBDT_TREES; iter++) {
+    const p = raw.map(sigmoid);
+    const resid = y.map((v, i) => v - p[i]);
+    const rows = X.map((_, i) => i).filter(() => rand() < 0.8);
+    const tree = gbdtSplit(X, rows.length >= GBDT_MIN_LEAF * 2 ? rows : X.map((_, i) => i), resid, p, 0, importance);
+    trees.push(tree);
+    for (let i = 0; i < X.length; i++) raw[i] += GBDT_LR * gbdtTreeValue(tree, X[i]);
+  }
+  return { trees, init, importance };
+}
+
+function scoreMetrics(scores: number[], labels: number[]): { accuracy: number; auc: number } {
+  const correct = scores.filter((sc, i) => (sc >= 0.5 ? 1 : 0) === labels[i]).length;
+  return {
+    accuracy: Number((correct / Math.max(1, labels.length)).toFixed(4)),
+    auc: Number(auc(scores, labels).toFixed(4)),
+  };
+}
+
 /**
- * Train logistic regression (full-batch GD, L2) on a time split.
+ * Train the ensemble (logistic regression + GBDT) on chronological
+ * train/validation/test splits; blend weight is chosen on validation,
+ * reported metrics are on the untouched test split.
  * Returns null until enough real labelled data exists — never trains
  * on synthetic rows.
  */
@@ -270,9 +497,11 @@ export function trainPatchModel(
   ) {
     return null;
   }
-  const split = Math.floor(trainable.length * 0.8);
+  const split = Math.floor(trainable.length * 0.64);
+  const valSplit = Math.floor(trainable.length * 0.8);
   const train = trainable.slice(0, split);
-  const test = trainable.slice(split);
+  const validation = trainable.slice(split, valSplit);
+  const test = trainable.slice(valSplit);
   const X = train.map((r) => featureVector(r));
   const y = train.map((r) => r.outcome);
   const dim = X[0].length;
@@ -289,9 +518,27 @@ export function trainPatchModel(
       w[j] -= lr * (grad[j] / X.length + (j === 0 ? 0 : l2 * w[j]));
     }
   }
-  const testScores = test.map((r) =>
-    sigmoid(featureVector(r).reduce((s, x, j) => s + x * w[j], 0)),
-  );
+  const logisticScore = (r: PatchAttemptRow): number =>
+    sigmoid(featureVector(r).reduce((s, x, j) => s + x * w[j], 0));
+  const gbdt = trainGbdt(X, y);
+  const gbdtOnly: PatchModel = {
+    kind: 'ensemble', trainedAt: '', rowsUsed: 0, positives: 0, weights: w,
+    trees: gbdt.trees, gbdtInit: gbdt.init, gbdtLearningRate: GBDT_LR,
+    metrics: { testRows: 0, accuracy: 0, baselineAccuracy: 0, precision: 0, recall: 0, auc: 0.5 },
+    usable: false,
+  };
+  const blend = (r: PatchAttemptRow, bw: number): number =>
+    (1 - bw) * logisticScore(r) + bw * (gbdtScore(gbdtOnly, featureVector(r)) ?? logisticScore(r));
+  // Choose blend weight on validation only; test stays untouched.
+  const valLabels = validation.map((r) => r.outcome);
+  let blendWeight = 0.5;
+  let bestVal = -1;
+  for (const bw of [0, 0.25, 0.5, 0.75, 1]) {
+    const m = scoreMetrics(validation.map((r) => blend(r, bw)), valLabels);
+    const key = m.auc * 2 + m.accuracy;
+    if (key > bestVal) { bestVal = key; blendWeight = bw; }
+  }
+  const testScores = test.map((r) => blend(r, blendWeight));
   const testLabels = test.map((r) => r.outcome);
   const pred = testScores.map((s) => (s >= 0.5 ? 1 : 0));
   const tp = pred.filter((p, i) => p === 1 && testLabels[i] === 1).length;
@@ -303,12 +550,34 @@ export function trainPatchModel(
   const baselineAccuracy =
     Math.max(testPos, test.length - testPos) / Math.max(1, test.length);
   const modelAuc = auc(testScores, testLabels);
+  const totalImportance = gbdt.importance.reduce((a, b) => a + b, 0) || 1;
   return {
-    kind: 'logistic-regression',
+    kind: 'ensemble',
     trainedAt: now.toISOString(),
     rowsUsed: trainable.length,
     positives,
     weights: w,
+    featureVersion: ML_FEATURE_VERSION,
+    trees: gbdt.trees,
+    gbdtInit: gbdt.init,
+    gbdtLearningRate: GBDT_LR,
+    blendWeight,
+    subMetrics: {
+      logistic: scoreMetrics(test.map(logisticScore), testLabels),
+      gbdt: scoreMetrics(
+        test.map((r) => gbdtScore(gbdtOnly, featureVector(r)) ?? 0.5),
+        testLabels,
+      ),
+      validationRows: validation.length,
+    },
+    featureImportance: gbdt.importance
+      .map((v, i) => ({
+        feature: ML_FEATURE_NAMES[i] ?? `feature[${i}]`,
+        importance: Number((v / totalImportance).toFixed(4)),
+      }))
+      .filter((f) => f.importance > 0)
+      .sort((a, b) => b.importance - a.importance)
+      .slice(0, 12),
     metrics: {
       testRows: test.length,
       accuracy: Number(accuracy.toFixed(4)),
@@ -354,12 +623,16 @@ export function predictScore(
   model: PatchModel | null,
   history: PatchAttemptRow[],
 ): { score: number; by: 'model' | 'heuristic' } {
-  if (model?.usable && model.weights.length === featureVector(r).length) {
+  if (model?.usable && model.weights.length > 0) {
     const v = featureVector(r);
-    return {
-      score: sigmoid(v.reduce((s, x, j) => s + x * model.weights[j], 0)),
-      by: 'model',
-    };
+    // v2 features were appended after v1, so pre-v2 logistic weights
+    // still apply to the vector prefix.
+    const logistic = sigmoid(
+      model.weights.reduce((s, wj, j) => s + (v[j] ?? 0) * wj, 0),
+    );
+    const gbdt = gbdtScore(model, v);
+    const bw = gbdt === null ? 0 : (model.blendWeight ?? 0.5);
+    return { score: (1 - bw) * logistic + bw * (gbdt ?? logistic), by: 'model' };
   }
   return { score: heuristicScore(r, history), by: 'heuristic' };
 }
@@ -384,6 +657,8 @@ export function orderTasksByScore<T extends PatchTaskFeatures & { priority: stri
           problemChars: t.problemChars,
           hasTestFile: t.hasTestTarget,
           testPathValid: t.hasTestTarget,
+          agent: t.agent,
+          text: t.text,
         },
         model,
         history,
@@ -406,7 +681,8 @@ export function mlStatusLine(
   const trainable = history.filter((h) => h.trainable);
   const pos = trainable.filter((h) => h.outcome === 1).length;
   if (model?.usable) {
-    return `ML patch predictor: logistic model usable (${model.rowsUsed} rows, time-split accuracy ${model.metrics.accuracy} vs baseline ${model.metrics.baselineAccuracy}, AUC ${model.metrics.auc}); ordering by model score inside priority tiers.`;
+    const top = model.featureImportance?.slice(0, 3).map((f) => f.feature).join(', ');
+    return `ML patch predictor: ensemble usable (logistic + gradient-boosted trees + hashed text embeddings, GBDT blend ${model.blendWeight ?? 0}, ${model.rowsUsed} rows, test accuracy ${model.metrics.accuracy} vs baseline ${model.metrics.baselineAccuracy}, AUC ${model.metrics.auc}${top ? `, top features: ${top}` : ''}); ordering by model score inside priority tiers.`;
   }
   if (model) {
     return `ML patch predictor: model trained on ${model.rowsUsed} rows but NOT usable (accuracy ${model.metrics.accuracy} vs baseline ${model.metrics.baselineAccuracy}, AUC ${model.metrics.auc}); heuristic ordering until it beats baseline.`;
