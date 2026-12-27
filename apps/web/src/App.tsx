@@ -1,211 +1,532 @@
-import React, { useState, useEffect } from 'react';
+import type { ProviderDTO, WorkspaceDTO } from '@vyntheryx/shared';
+import { Menu } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { type NavSection, VyntheryxLogo } from './components/BrandLogo';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Sidebar } from './components/Sidebar';
+import {
+  api,
+  clearApiToken,
+  getApiToken,
+  isAuthError,
+  setApiToken,
+  type HealthResponse,
+} from './lib/api';
+import { CommandCenterPage } from './pages/CommandCenterPage';
 
-interface Mission {
-  id: string;
-  title: string;
-  status: string;
-  priority: string;
-  assignedAgent?: string;
-  updatedAt: string;
-}
+// Speed: only the default Command Center ships in the first bundle. Every
+// other page (and the markdown renderer they pull in) loads on first visit.
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
+);
+const AppFactoryLibraryPage = lazy(() =>
+  import('./pages/AppFactoryLibraryPage').then((m) => ({ default: m.AppFactoryLibraryPage })),
+);
+const CognitiveEnginePage = lazy(() =>
+  import('./pages/CognitiveEnginePage').then((m) => ({ default: m.CognitiveEnginePage })),
+);
+const GithubEcosystemPage = lazy(() =>
+  import('./pages/GithubEcosystemPage').then((m) => ({ default: m.GithubEcosystemPage })),
+);
+const GlobalIntelligencePage = lazy(() =>
+  import('./pages/GlobalIntelligencePage').then((m) => ({ default: m.GlobalIntelligencePage })),
+);
+const GrowthPublicityPage = lazy(() =>
+  import('./pages/GrowthPublicityPage').then((m) => ({ default: m.GrowthPublicityPage })),
+);
+const MemoryPage = lazy(() =>
+  import('./pages/MemoryPage').then((m) => ({ default: m.MemoryPage })),
+);
+const MissionControlPage = lazy(() =>
+  import('./pages/MissionControlPage').then((m) => ({ default: m.MissionControlPage })),
+);
+const ObservabilityPage = lazy(() =>
+  import('./pages/ObservabilityPage').then((m) => ({ default: m.ObservabilityPage })),
+);
+const OperationsCenterPage = lazy(() =>
+  import('./pages/OperationsCenterPage').then((m) => ({ default: m.OperationsCenterPage })),
+);
+const SettingsVaultPage = lazy(() =>
+  import('./pages/SettingsVaultPage').then((m) => ({ default: m.SettingsVaultPage })),
+);
+const ThinkSpacePage = lazy(() =>
+  import('./pages/ThinkSpacePage').then((m) => ({ default: m.ThinkSpacePage })),
+);
+const WorkforceMissionsPage = lazy(() =>
+  import('./pages/WorkforceMissionsPage').then((m) => ({ default: m.WorkforceMissionsPage })),
+);
 
 export function App() {
-  const [missions, setMissions] = useState<Mission[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [token, setToken] = useState('');
-  const [actionStatus, setActionStatus] = useState<string | null>(null);
+  const [section, setSection] = useState<NavSection>('overview');
+  const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
+  const [providers, setProviders] = useState<ProviderDTO[]>([]);
+  const [recommendedModels, setRecommendedModels] = useState<
+    Record<string, string[]>
+  >({});
+
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [showNewWorkspace, setShowNewWorkspace] = useState(false);
+  const [newWsName, setNewWsName] = useState('');
+  const [newWsDesc, setNewWsDesc] = useState('');
+
+  const [swarmPrefill, setSwarmPrefill] = useState<{
+    goal: string;
+    thinkspaceId: string;
+  } | null>(null);
+  const [appFactoryPrefill, setAppFactoryPrefill] = useState<{
+    prompt: string;
+    labId?: string;
+  } | null>(null);
+
+  // Bootstrap lifecycle: never sit on "Initializing…" forever. A 401 from
+  // the authenticated API (no/wrong vyntheryx_api_token in this browser)
+  // lands on the token prompt; other failures land on a retry panel.
+  const [bootstrapStatus, setBootstrapStatus] = useState<
+    'loading' | 'ready' | 'auth' | 'error'
+  >('loading');
+  const [bootstrapError, setBootstrapError] = useState('');
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [tokenInput, setTokenInput] = useState('');
+  const [tokenRejected, setTokenRejected] = useState(false);
+  const [submittingToken, setSubmittingToken] = useState(false);
+  const [publicView, setPublicView] = useState(false);
+  const [showUnlock, setShowUnlock] = useState(false);
+
+  const refreshBootstrap = async () => {
+    setBootstrapStatus('loading');
+    setBootstrapError('');
+    // Speed: health + workspaces + providers in parallel (was 3 sequential
+    // round-trips). Public health tells visitors provider state and wakes a
+    // sleeping free host; providers 401 simply means public read-only view.
+    const [healthRes, wsRes, prvRes] = await Promise.allSettled([
+      api.health(),
+      api.listWorkspaces(),
+      api.listProviders(),
+    ]);
+    setHealth(healthRes.status === 'fulfilled' ? healthRes.value : null);
+    if (wsRes.status === 'rejected') {
+      const error: unknown = wsRes.reason;
+      if (isAuthError(error)) {
+        setTokenRejected(Boolean(getApiToken()));
+        setBootstrapStatus('auth');
+      } else {
+        setBootstrapError(
+          error instanceof Error ? error.message : 'Could not reach the VYNTHERYX API.',
+        );
+        setBootstrapStatus('error');
+      }
+      return;
+    }
+    setWorkspaces(wsRes.value.workspaces);
+    setActiveWorkspaceId((current) =>
+      wsRes.value.workspaces.some((w) => w.id === current)
+        ? current
+        : (wsRes.value.workspaces[0]?.id ?? ''),
+    );
+    if (prvRes.status === 'fulfilled') {
+      setProviders(prvRes.value.providers);
+      setRecommendedModels(prvRes.value.recommendedModels);
+      setPublicView(false);
+      setTokenRejected(false);
+      setBootstrapStatus('ready');
+    } else if (isAuthError(prvRes.reason)) {
+      // Visitor: public read-only view, controls stay locked server-side.
+      setProviders([]);
+      setPublicView(true);
+      setTokenRejected(Boolean(getApiToken()));
+      setBootstrapStatus('ready');
+    } else {
+      const error: unknown = prvRes.reason;
+      setBootstrapError(
+        error instanceof Error ? error.message : 'Could not reach the VYNTHERYX API.',
+      );
+      setBootstrapStatus('error');
+    }
+  };
 
   useEffect(() => {
-    fetch('/api/missions')
-      .then((res) => res.json())
-      .then((data) => {
-        setMissions(Array.isArray(data) ? data : data.missions || []);
-        setLoading(false);
-      })
-      .catch(() => {
-        // Fallback mock data for robust standalone demo preview
-        setMissions([
-          {
-            id: 'e300a3c4-a9bc-4764-ad30-f90f41d43dce',
-            title: '[Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect',
-            status: 'IN_PROGRESS',
-            priority: 'critical',
-            assignedAgent: 'FrontendAgent',
-            updatedAt: new Date().toISOString(),
-          },
-        ]);
-        setLoading(false);
-      });
+    void refreshBootstrap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleOperatorAction = async (missionId: string) => {
-    setActionStatus('Authenticating operator token...');
-    try {
-      const res = await fetch(`/api/missions/${missionId}/execute`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({ action: 'trigger' }),
-      });
-      if (res.status === 401) {
-        setActionStatus('Access Denied: Invalid or missing operator token (Verified 401).');
-      } else if (res.ok) {
-        setActionStatus('Mission execution triggered successfully under operator token.');
-      } else {
-        const err = await res.json();
-        setActionStatus(`Error: ${err.message || res.statusText}`);
+  const handleSubmitToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tokenInput.trim()) return;
+    setSubmittingToken(true);
+    setApiToken(tokenInput);
+    setTokenInput('');
+    await refreshBootstrap();
+    setShowUnlock(false);
+    setSubmittingToken(false);
+  };
+
+  const handleClearToken = async () => {
+    clearApiToken();
+    setTokenRejected(false);
+    await refreshBootstrap();
+  };
+
+  // Provider truth comes from public health when the authenticated
+  // provider list is unavailable (e.g. visitor without a token).
+  const hasProvider = providers.length > 0 || Boolean(health?.hasConfiguredProvider);
+  const providerStatus: 'ready' | 'unset' | 'unknown' = hasProvider
+    ? 'ready'
+    : health
+      ? 'unset'
+      : 'unknown';
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setPaletteOpen(false);
       }
-    } catch (e: any) {
-      setActionStatus(`Network or Auth Error: ${e.message}`);
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  const handleCreateWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWsName.trim()) return;
+    try {
+      const { workspace } = await api.createWorkspace({
+        name: newWsName.trim(),
+        description: newWsDesc.trim(),
+      });
+      setWorkspaces((prev) => [...prev, workspace]);
+      setActiveWorkspaceId(workspace.id);
+      setNewWsName('');
+      setNewWsDesc('');
+      setShowNewWorkspace(false);
+      setBootstrapStatus('ready');
+    } catch (error) {
+      setShowNewWorkspace(false);
+      if (isAuthError(error)) {
+        setTokenRejected(Boolean(getApiToken()));
+        setPublicView(true);
+        setShowUnlock(true);
+      } else {
+        setBootstrapError(
+          error instanceof Error ? error.message : 'Could not create the workspace.',
+        );
+        setBootstrapStatus('error');
+      }
     }
   };
 
   return (
-    <div className="min-h-screen bg-black text-zinc-100 font-sans antialiased selection:bg-amber-500 selection:text-black">
-      {/* Luxury Background Glows */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute -top-40 -left-40 w-96 h-96 bg-amber-600/10 rounded-full blur-3xl"></div>
-        <div className="absolute top-1/2 -right-40 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl"></div>
-      </div>
+    <div className="h-screen w-screen overflow-hidden flex bg-[#07090F] text-slate-100">
+      <Sidebar
+        activeSection={section}
+        onSelectSection={setSection}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        onSelectWorkspace={setActiveWorkspaceId}
+        onCreateWorkspace={() => setShowNewWorkspace(true)}
+        hasProvider={hasProvider}
+        providerStatus={providerStatus}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+      />
 
-      {/* Navigation */}
-      <nav className="relative z-10 border-b border-zinc-900 bg-black/60 backdrop-blur-xl sticky top-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-700 flex items-center justify-center font-black text-black text-xl shadow-lg shadow-amber-500/20">
-              V
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <header className="lg:hidden h-14 px-4 border-b border-slate-800/80 bg-[#0A0E17] flex items-center justify-between shrink-0">
+          <button
+            onClick={() => setMobileNavOpen(true)}
+            className="p-2 -ml-2 rounded-lg text-slate-300 hover:text-white"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <VyntheryxLogo size={26} />
+          <div className="w-8" />
+        </header>
+
+        {publicView && bootstrapStatus === 'ready' && (
+          <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 flex items-center justify-between gap-3 shrink-0">
+            <span>Public read-only view — you can explore, controls are locked.</span>
+            <button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-amber-400/50 cursor-pointer shrink-0">Operator unlock</button>
+          </div>
+        )}
+        <main className="flex-1 min-h-0 overflow-y-auto">
+          <ErrorBoundary>
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-xs font-mono text-slate-400 p-6">Loading section…</div>}>
+          {bootstrapStatus === 'loading' ? (
+            <div className="h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-slate-400 p-6 text-center">
+              <span>Initializing VYNTHERYX Core...</span>
+              <span className="text-[11px] text-slate-500">
+                First load on a free host can take up to a minute while the
+                server wakes up.
+              </span>
             </div>
-            <span className="text-xl font-bold tracking-widest bg-gradient-to-r from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent">
-              VYNTHERYX
-            </span>
-          </div>
-          <div className="flex items-center gap-4">
-            <span className="hidden sm:inline-block px-3 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              Mission Control v1.0
-            </span>
-          </div>
-        </div>
-      </nav>
-
-      {/* Main Container */}
-      <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        {/* Hero Section */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold uppercase tracking-widest bg-zinc-900 border border-zinc-800 text-amber-400 mb-6">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-            Autonomous Luxury Engineering
-          </div>
-          <h1 className="text-4xl sm:text-6xl font-black tracking-tight mb-6 leading-tight">
-            Absolute Precision.{' '}
-            <span className="bg-gradient-to-r from-amber-300 via-amber-500 to-amber-700 bg-clip-text text-transparent">
-              Mobile Perfect.
-            </span>
-          </h1>
-          <p className="text-lg sm:text-xl text-zinc-400 font-light leading-relaxed">
-            VYNTHERYX orchestrates elite autonomous agent swarms with rigorous security guards, verifiable execution, and uncompromising luxury aesthetics.
-          </p>
-        </div>
-
-        {/* Mission State & Control Board */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-16">
-          {/* Mission List */}
-          <div className="lg:col-span-2 bg-zinc-950/80 border border-zinc-900 rounded-2xl p-6 sm:p-8 backdrop-blur-md shadow-2xl">
-            <div className="flex items-center justify-between mb-6 pb-4 border-b border-zinc-900">
-              <h2 className="text-xl font-bold tracking-wide text-zinc-200">Active Missions</h2>
-              <span className="text-xs text-zinc-500">Public Read-Only Mode</span>
-            </div>
-
-            {loading ? (
-              <div className="flex justify-center items-center py-20 text-zinc-500">
-                <div className="w-6 h-6 border-2 border-amber-500 border-t-transparent rounded-full animate-spin mr-3"></div>
-                Loading missions...
-              KU</div>
-            ) : missions.length === 0 ? (
-              <p className="text-zinc-500 text-center py-12">No active missions found.</p>
-            ) : (
-              <div className="space-y-4">
-                {missions.map((m) => (
-                  <div
-                    key={m.id}
-                    className="group bg-zinc-900/50 hover:bg-zinc-900 border border-zinc-800/80 hover:border-amber-500/50 rounded-xl p-5 transition-all duration-300"
+          ) : bootstrapStatus === 'auth' ? (
+            <div className="h-full flex items-center justify-center p-6">
+              <form
+                onSubmit={handleSubmitToken}
+                className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3"
+              >
+                <h2 className="font-display text-base font-semibold text-white">
+                  Operator access required
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {health?.hasConfiguredProvider
+                    ? 'VYNTHERYX is online and its AI provider is configured. '
+                    : 'VYNTHERYX is online. '}
+                  The control centre is locked behind the operator token
+                  (<span className="font-mono">VYNTHERYX_API_TOKEN</span>) set
+                  on the server. Visitors without the token can see this demo
+                  shell, but workspace data stays private.
+                </p>
+                {tokenRejected && (
+                  <p className="text-xs text-red-300">
+                    The token saved in this browser was rejected. Paste the
+                    current server token, or clear the saved one.
+                  </p>
+                )}
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder="Paste VYNTHERYX_API_TOKEN"
+                  className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Saved only in this browser (localStorage), never sent
+                  anywhere except this VYNTHERYX server. You only do this once
+                  per browser.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={submittingToken || !tokenInput.trim()}
+                    className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                      <span className="text-xs font-mono text-amber-500/80 bg-amber-500/10 px-2.5 py-1 rounded w-fit">
-                        {m.priority.toUpperCase()}
-                      </span>
-                      <span className="text-xs text-zinc-500 font-mono">
-                        Updated: {new Date(m.updatedAt).toLocaleTimeString()}
-                      </span>
-                    </div>
-                    <h3 className="text-base font-semibold text-zinc-100 mb-2 group-hover:text-amber-300 transition-colors">
-                      {m.title}
-                    </h3>
-                    <div className="flex items-center justify-between pt-3 border-t border-zinc-800/50 text-xs text-zinc-400">
-                      <span>Status: <strong className="text-zinc-200">{m.status}</strong></span>
-                      {m.assignedAgent && (
-                        <span className="bg-zinc-800 px-2.5 py-0.5 rounded-full text-zinc-300 font-mono">
-                          {m.assignedAgent}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Operator Control Panel */}
-          <div className="bg-gradient-to-b from-zinc-950 to-zinc-900 border border-zinc-900 rounded-2xl p-6 sm:p-8 backdrop-blur-md shadow-2xl flex flex-col justify-between">
-            <div>
-              <h2 className="text-xl font-bold tracking-wide text-zinc-200 mb-2">Operator Terminal</h2>
-              <p className="text-xs text-zinc-400 mb-6">
-                Write actions and mission triggers require an authorized operator bearer token (Verified 401 protection).
-              </p>
-
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-400 mb-2">
-                    Operator Token
-                  </label>
-                  <input
-                    type="password"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder="vyn_op_****************"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-sm text-zinc-200 focus:outline-none focus:border-amber-500 transition-colors"
-                  />
+                    {submittingToken ? 'Checking…' : 'Unlock VYNTHERYX'}
+                  </button>
+                  {tokenRejected && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearToken()}
+                      className="px-4 py-2 rounded-xl border border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      Clear saved token
+                    </button>
+                  )}
                 </div>
-
+              </form>
+            </div>
+          ) : bootstrapStatus === 'error' ? (
+            <div className="h-full flex items-center justify-center p-6">
+              <div className="w-full max-w-md rounded-2xl border border-red-500/30 bg-[#0C1018] p-5 space-y-3">
+                <h2 className="font-display text-base font-semibold text-white">
+                  Could not load VYNTHERYX
+                </h2>
+                <p className="text-xs font-mono text-red-300 break-words">
+                  {bootstrapError}
+                </p>
                 <button
-                  onClick={() => handleOperatorAction('e300a3c4-a9bc-4764-ad30-f90f41d43dce')}
-                  className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-semibold py-3 px-4 rounded-xl text-sm transition-all duration-200 shadow-lg shadow-amber-500/20 active:scale-[0.99]"
+                  type="button"
+                  onClick={() => void refreshBootstrap()}
+                  className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
                 >
-                  Execute Mission Control Trigger
+                  Retry
                 </button>
               </div>
             </div>
-
-            {actionStatus && (
-              <div className="mt-6 p-4 rounded-xl bg-zinc-900/90 border border-zinc-800 text-xs font-mono text-amber-400 leading-relaxed">
-                {actionStatus}
+          ) : !activeWorkspaceId ? (
+            <div className="h-full flex items-center justify-center p-6">
+              <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3">
+                <h2 className="font-display text-base font-semibold text-white">
+                  No workspace yet
+                </h2>
+                <p className="text-xs text-slate-400">
+                  You are connected, but this server has no workspace. Create
+                  the first one to open the control centre.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowNewWorkspace(true)}
+                  className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
+                >
+                  Create workspace
+                </button>
               </div>
-            )}
-
-            <div className="mt-8 pt-6 border-t border-zinc-900 text-center">
-              <p className="text-xs text-zinc-500">
-                VYNTHERYX Security Guardrails Active
-              </p>
             </div>
-          </div>
-        </div>
-      </main>
+          ) : section === 'overview' ? (
+            <CommandCenterPage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              onNavigate={setSection}
+            />
+          ) : section === 'global_intel' ? (
+            <GlobalIntelligencePage
+              workspaceId={activeWorkspaceId}
+              onNavigate={setSection}
+            />
+          ) : section === 'cognitive' ? (
+            <CognitiveEnginePage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              onNavigate={setSection}
+            />
+          ) : section === 'thinkspace' ? (
+            <ThinkSpacePage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              onNavigate={setSection}
+              onLaunchSwarmFromCanvas={(goal, thinkspaceId) => {
+                setSwarmPrefill({ goal, thinkspaceId });
+                setSection('missions');
+              }}
+              onConvertIdeaToProject={(prompt, labId) => {
+                setAppFactoryPrefill({ prompt, labId });
+                setSection('create_app');
+              }}
+            />
+          ) : section === 'create_app' ||
+            section === 'library' ||
+            section === 'deployment' ? (
+            <AppFactoryLibraryPage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              mode={
+                section === 'create_app'
+                  ? 'create'
+                  : section === 'deployment'
+                    ? 'deployment'
+                    : 'library'
+              }
+              prefillPrompt={appFactoryPrefill?.prompt}
+              prefillLabId={appFactoryPrefill?.labId}
+              onClearPrefill={() => setAppFactoryPrefill(null)}
+              onNavigate={setSection}
+            />
+          ) : section === 'workforce' || section === 'missions' ? (
+            <WorkforceMissionsPage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              view={section}
+              prefillGoal={swarmPrefill?.goal}
+              prefillThinkSpaceId={swarmPrefill?.thinkspaceId}
+              onClearPrefill={() => setSwarmPrefill(null)}
+              onNavigate={setSection}
+            />
+          ) : section === 'mission_control' ? (
+            <MissionControlPage />
+          ) : section === 'observability' ? (
+            <ObservabilityPage />
+          ) : section === 'ecosystem' ? (
+            <GithubEcosystemPage
+              workspaceId={activeWorkspaceId}
+              onNavigate={setSection}
+            />
+          ) : section === 'automation' ||
+            section === 'bugs' ||
+            section === 'github' ||
+            section === 'history' ? (
+            <OperationsCenterPage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              view={section}
+              onNavigate={setSection}
+            />
+          ) : section === 'growth' ? (
+            <GrowthPublicityPage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              onNavigate={setSection}
+            />
+          ) : section === 'memory' ? (
+            <MemoryPage workspaceId={activeWorkspaceId} />
+          ) : (
+            <SettingsVaultPage
+              workspaceId={activeWorkspaceId}
+              providers={providers}
+              recommendedModels={recommendedModels}
+              onRefresh={refreshBootstrap}
+            />
+          )}
+          </Suspense>
+          </ErrorBoundary>
+        </main>
+      </div>
 
-      {/* Footer */}
-      <footer className="relative z-10 border-t border-zinc-900 bg-black/80 py-8 text-center text-xs text-zinc-600">
-        <p>© VYNTHERYX Autonomous Systems. All rights reserved.</p>
-      </footer>
+      {showUnlock && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setShowUnlock(false)}>
+          <form onSubmit={handleSubmitToken} onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3">
+            <h3 className="font-display text-base font-semibold text-white">Operator unlock</h3>
+            <p className="text-xs text-slate-400">Visitors stay read-only. Paste the operator token only on your own device to control VYNTHERYX.</p>
+            {tokenRejected && <p className="text-xs text-red-300">Saved token was rejected.</p>}
+            <input type="password" autoComplete="current-password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="Paste VYNTHERYX_API_TOKEN" className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowUnlock(false)} className="px-3 py-2 text-xs text-slate-400 cursor-pointer">Cancel</button>
+              <button type="submit" disabled={submittingToken || !tokenInput.trim()} className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50">{submittingToken ? 'Checking…' : 'Unlock'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            onNavigate={setSection}
+          />
+        </Suspense>
+      )}
+
+      {showNewWorkspace && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          onClick={() => setShowNewWorkspace(false)}
+        >
+          <form
+            onSubmit={handleCreateWorkspace}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3"
+          >
+            <h3 className="font-display text-base font-semibold text-white">
+              Create VYNTHERYX Workspace
+            </h3>
+            <input
+              required
+              value={newWsName}
+              onChange={(e) => setNewWsName(e.target.value)}
+              placeholder="Workspace name"
+              className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white"
+            />
+            <textarea
+              rows={3}
+              value={newWsDesc}
+              onChange={(e) => setNewWsDesc(e.target.value)}
+              placeholder="Workspace purpose..."
+              className="w-full rounded-xl bg-[#07090F] border border-slate-800 p-3 text-xs text-white"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowNewWorkspace(false)}
+                className="px-3 py-2 text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
+              >
+                Create Workspace
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
