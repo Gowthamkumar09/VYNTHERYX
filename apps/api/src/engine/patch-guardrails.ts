@@ -25,6 +25,15 @@ export interface GuardrailResult {
   violations: GuardrailViolation[];
 }
 
+/** Task context so a patch can be checked against what it claims to do. */
+export interface PatchGuardrailContext {
+  title?: string;
+  problem?: string;
+  expectedBehavior?: string;
+  acceptanceCriteria?: string[];
+  category?: string;
+}
+
 /** Test locations actually executed by this repo's test commands. */
 const EXECUTED_TEST_PATTERNS: RegExp[] = [
   /^apps\/api\/test\/[^/]+\.test\.ts$/, // npm test (node --test test/**/*.test.ts)
@@ -59,7 +68,76 @@ const SECRET_LOG_HINT =
 const PARTIAL_MASK_HINT =
   /value\[0\]|charAt\(0\)|slice\(0,\s*[1-9]\)[^)]*\+[^)]*slice\(-/;
 
-export function checkPatchGuardrails(files: PatchFile[]): GuardrailResult {
+const WEBSITE_TASK_HINT =
+  /\b(website|web\s?site|web\s?page|landing\s?page|front[- ]?end|dashboard\s+(ui|design|redesign)|ui\s+(redesign|design|aesthetic)|redesign\b[^.]*\b(page|site|website|ui|dashboard)|luxury\s+aesthetic|mobile\s+perfect)\b/i;
+
+/** True when the task claims website/design work (e.g. mission #50). */
+export function isWebsiteDesignTask(
+  context?: PatchGuardrailContext,
+): boolean {
+  if (!context) return false;
+  const text = [
+    context.title ?? '',
+    context.problem ?? '',
+    context.expectedBehavior ?? '',
+    ...(context.acceptanceCriteria ?? []),
+  ].join('\n');
+  return WEBSITE_TASK_HINT.test(text);
+}
+
+function isWebFile(rel: string): boolean {
+  return rel.startsWith('apps/web/') && !isTestFile(rel);
+}
+
+function isDocsOrReport(rel: string): boolean {
+  return (
+    rel.endsWith('.md') ||
+    rel.startsWith('docs/') ||
+    rel.startsWith('reports/')
+  );
+}
+
+/**
+ * A test that only asserts values it defined itself proves nothing about
+ * the real code (overnight commit 824c845 closed mission #50 with a mock
+ * 401 object and a 'luxury-dark' string). Real tests import the subject
+ * under test, or reach real files/processes/HTTP through node builtins.
+ */
+function isSelfAssertingTest(content: string): boolean {
+  if (!/\b(assert|expect|should)\b|self\.assert/.test(content)) {
+    return false;
+  }
+  const sources: string[] = [];
+  for (const m of content.matchAll(
+    /(?:from\s+|require\(\s*|import\(\s*)['"]([^'"]+)['"]/g,
+  )) {
+    sources.push(m[1]);
+  }
+  for (const m of content.matchAll(
+    /^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/gm,
+  )) {
+    sources.push(m[1] ?? m[2]);
+  }
+  const subjectAccess = new Set([
+    'node:fs', 'fs', 'node:fs/promises', 'node:path', 'path',
+    'node:child_process', 'child_process', 'node:http', 'http',
+    'node:https', 'https', 'os', 'pathlib', 'subprocess', 'requests',
+  ]);
+  const harnessOnly = new Set([
+    'node:test', 'node:assert', 'node:assert/strict', 'assert',
+    'unittest', 'pytest', 'json', 'tempfile',
+  ]);
+  return !sources.some(
+    (src) =>
+      subjectAccess.has(src) ||
+      (!harnessOnly.has(src) && !src.startsWith('node:')),
+  );
+}
+
+export function checkPatchGuardrails(
+  files: PatchFile[],
+  context?: PatchGuardrailContext,
+): GuardrailResult {
   const violations: GuardrailViolation[] = [];
   for (const file of files) {
     const rel = file.relativePath.replace(/\\/g, '/');
@@ -126,6 +204,93 @@ export function checkPatchGuardrails(files: PatchFile[]): GuardrailResult {
           'Autonomous patches must not modify .github/workflows/*; propose the exact lines for a human to apply.',
       });
     }
+
+    // 6. Mock-only / self-asserting tests: asserting a locally defined
+    //    mock object or literal never touches the real code path.
+    if (isExecutedTest(rel) && isSelfAssertingTest(content)) {
+      violations.push({
+        rule: 'self-asserting-test',
+        path: rel,
+        message:
+          'Test only asserts mock/literal values defined inside the test itself; it imports no real code and proves nothing. Import the subject under test (or read real files / call the real API) and assert its actual behaviour.',
+      });
+    }
+  }
+
+  // 7. Relevant-diff gate (anti fake-done): a feature/bug/security patch
+  //    made only of tests/docs/reports does not implement anything.
+  //    Testing/documentation/research tasks may legitimately be test- or
+  //    docs-only, so they are exempt here (rule 6 still applies).
+  const category = (context?.category ?? '').toLowerCase();
+  const exemptCategory = ['testing', 'documentation', 'research'].includes(
+    category,
+  );
+  if (context && !exemptCategory && files.length > 0) {
+    const rels = files.map((f) => f.relativePath.replace(/\\/g, '/'));
+    const hasImplementation = rels.some(
+      (rel) => !isTestFile(rel) && !isDocsOrReport(rel),
+    );
+    if (!hasImplementation) {
+      violations.push({
+        rule: 'no-relevant-diff',
+        path: '(patch)',
+        message:
+          'Patch contains only tests/docs/reports for a non-testing task; no implementation file changed, so it cannot ship or close the issue as done. Change the real code path the task describes.',
+      });
+    }
+    // 8. Website/design work must change real web files. A test or doc
+    //    claiming a redesign (mission #50) is not a redesign.
+    if (isWebsiteDesignTask(context) && !rels.some(isWebFile)) {
+      violations.push({
+        rule: 'website-mission-no-web-diff',
+        path: '(patch)',
+        message:
+          'Website/design task patch changes no apps/web/ file, so the website is unchanged. Edit the real web UI (apps/web/src/...) and verify the web build; a mock test or doc cannot close a website mission.',
+      });
+    }
+  }
+  return { ok: violations.length === 0, violations };
+}
+
+/**
+ * Stricter gate before an issue may be closed as done. Shipping a
+ * research/docs slice is fine, but it must not close the whole issue:
+ * closure needs a verified relevant diff in the closing commit, and a
+ * website/design issue additionally needs a real apps/web/ change.
+ */
+export function checkIssueClosureGuardrails(
+  files: PatchFile[],
+  context?: PatchGuardrailContext,
+): GuardrailResult {
+  const base = checkPatchGuardrails(files, context);
+  const violations = [...base.violations];
+  const rels = files.map((f) => f.relativePath.replace(/\\/g, '/'));
+  const category = (context?.category ?? '').toLowerCase();
+  if (
+    isWebsiteDesignTask(context) &&
+    !rels.some(isWebFile) &&
+    !violations.some((v) => v.rule === 'website-mission-no-web-diff')
+  ) {
+    violations.push({
+      rule: 'website-mission-no-web-diff',
+      path: '(patch)',
+      message:
+        'Website/design issue cannot close without an apps/web/ change in the closing commit; the website is unchanged. Keep the issue open until a real web diff ships.',
+    });
+  }
+  if (
+    category !== 'testing' &&
+    category !== 'documentation' &&
+    rels.length > 0 &&
+    rels.every((rel) => isTestFile(rel) || isDocsOrReport(rel)) &&
+    !violations.some((v) => v.rule === 'no-relevant-diff')
+  ) {
+    violations.push({
+      rule: 'no-relevant-diff',
+      path: '(patch)',
+      message:
+        'Issue cannot close on a tests/docs-only commit for a non-testing task; keep it open until the real code path changes.',
+    });
   }
   return { ok: violations.length === 0, violations };
 }

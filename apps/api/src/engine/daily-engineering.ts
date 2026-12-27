@@ -13,6 +13,7 @@ import type { VyntheryxStore } from '../db/repositories.js';
 import type { GithubEcosystemEngine } from './github-ecosystem.js';
 import { getIstParts } from './scheduler.js';
 import {
+  checkIssueClosureGuardrails,
   checkPatchGuardrails,
   formatGuardrailViolations,
 } from './patch-guardrails.js';
@@ -1070,7 +1071,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             temperature: 0.15,
             maxTokens: 6144,
             systemInstruction: `You are ${task.assignedAgent} inside VYNTHERYX executing a genuine engineering improvement.
-Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact. TEST PATH CONTRACT: tests only count in executed locations — apps/api/test/*.test.ts or agents/<agent>/test/<any-name>.test.mjs (root npm test runs every agents/*/test/*.test.mjs, including _shared, from that agent's own directory). Name every test file *.test.mjs; never put helper/non-test modules under a test/ folder, and never put tests in test/, tests/, or __tests__/ at repo root; guardrails reject unexecuted test files.`,
+Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact. TEST PATH CONTRACT: tests only count in executed locations — apps/api/test/*.test.ts or agents/<agent>/test/<any-name>.test.mjs (root npm test runs every agents/*/test/*.test.mjs, including _shared, from that agent's own directory). Name every test file *.test.mjs; never put helper/non-test modules under a test/ folder, and never put tests in test/, tests/, or __tests__/ at repo root; guardrails reject unexecuted test files. ANTI FAKE-DONE: never write a test that only asserts mock/literal values defined inside the test; import the real code. A website/design task must change real apps/web/ files or it will be rejected and the issue stays open.`,
             messages: [
               {
                 role: 'user',
@@ -1186,7 +1187,13 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             }
           }
 
-          const guardrails = checkPatchGuardrails(validPatches);
+          const guardrails = checkPatchGuardrails(validPatches, {
+            title: task.title,
+            problem: task.problem,
+            expectedBehavior: task.expectedBehavior,
+            acceptanceCriteria: task.acceptanceCriteria,
+            category: task.category,
+          });
           if (attemptCtx) {
             attemptCtx.guardrailOk = guardrails.ok;
             attemptCtx.guardrailViolations = guardrails.violations.length;
@@ -1430,7 +1437,32 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
               commitUrl: commitRes.commitUrl,
             });
 
-            if (issueNumber && commitRes.verifiedOnGithub) {
+            // Anti fake-done closure gate: a verified commit closes the
+            // issue only with a relevant diff (website missions need a
+            // real apps/web/ change). Otherwise the slice ships but the
+            // issue stays open for the next run.
+            const closureFiles = changedRelPaths.map((rel) => {
+              const full = path.resolve(targetRepoInfo.path, rel);
+              return {
+                relativePath: rel,
+                content: fs.existsSync(full)
+                  ? fs.readFileSync(full, 'utf8')
+                  : '',
+              };
+            });
+            const closure = checkIssueClosureGuardrails(closureFiles, {
+              title: task.title,
+              problem: task.problem,
+              expectedBehavior: task.expectedBehavior,
+              acceptanceCriteria: task.acceptanceCriteria,
+              category: task.category,
+            });
+            if (issueNumber && commitRes.verifiedOnGithub && !closure.ok) {
+              const reason = `Issue #${issueNumber} kept open (anti fake-done): ${formatGuardrailViolations(closure)}`;
+              log(`task ${taskIdx + 1} ${reason}`);
+              pendingWork.push(reason);
+            }
+            if (issueNumber && commitRes.verifiedOnGithub && closure.ok) {
               await this.ecosystem.closeVerifiedIssue({
                 workspaceId,
                 repoFullName: task.repoFullName,
