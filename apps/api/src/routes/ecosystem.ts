@@ -1,5 +1,6 @@
 import { CreateGithubIssueSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
+import { persistedStats } from '../engine/persisted-stats.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerEcosystemRoutes(
@@ -9,7 +10,8 @@ export function registerEcosystemRoutes(
   app.get('/api/v1/ecosystem/overview', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    if (!wsId) return { overview: null, reports: [] };
+    if (!wsId)
+      return { overview: null, reports: [], persisted: persistedStats(rt.config.rootDir) };
     const overview = await rt.ecosystem.syncAndGetOverview(wsId);
     const reports = rt.store.listDailyEngineeringReports(wsId);
     const schedule = rt.scheduler.getScheduleOverview(wsId);
@@ -18,6 +20,11 @@ export function registerEcosystemRoutes(
       reports,
       schedule,
       hasAiProvider: rt.gateway.hasConfiguredProvider(),
+      persisted: persistedStats(rt.config.rootDir),
+      persistedReportsNote:
+        reports.length === 0
+          ? 'No live DB reports (free-host disk resets). Persisted daily reports are committed under reports/daily/ in the repo.'
+          : null,
     };
   });
 

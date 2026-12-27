@@ -26,6 +26,29 @@ const entries = fs
 let failures = 0;
 let suites = 0;
 let files = 0;
+const QUARANTINED = new Set([
+  'ai_ml', 'ai_ml_engineer', 'aiml-engineer', 'backend',
+  'cpp', 'database_engineer', 'exampleAgent', 'frontend',
+]);
+const registeredCount = entries.filter(
+  (n) => n !== '_shared' && fs.existsSync(path.join(agentsDir, n, 'manifest.json')),
+).length;
+if (registeredCount !== 25) {
+  console.log(`FAIL registry: expected 25 registered agents, found ${registeredCount}`);
+  failures += 1;
+}
+for (const name of entries) {
+  if (name === '_shared') continue;
+  const hasManifest = fs.existsSync(path.join(agentsDir, name, 'manifest.json'));
+  if (!hasManifest && !QUARANTINED.has(name)) {
+    console.log(`FAIL registry: agents/${name} has no manifest.json and is not quarantined (new stray folder)`);
+    failures += 1;
+  }
+  if (hasManifest && QUARANTINED.has(name)) {
+    console.log(`FAIL registry: agents/${name} is quarantined but now has a manifest; register it properly or remove it`);
+    failures += 1;
+  }
+}
 
 for (const name of entries) {
   const dir = path.join(agentsDir, name);

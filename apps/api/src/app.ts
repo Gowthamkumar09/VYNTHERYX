@@ -100,6 +100,35 @@ export function cacheControlForStaticPath(pathname: string): string {
   return 'public, max-age=3600';
 }
 
+export const OPERATOR_COOKIE = 'vyntheryx_operator';
+/** Strict CSP: self + Google Fonts only; no inline scripts, no framing. */
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+
+export function parseCookie(header: string | undefined, name: string): string {
+  for (const part of (header ?? '').split(';')) {
+    const [k, ...rest] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(rest.join('=') ?? '');
+  }
+  return '';
+}
+
+export function tokenMatches(presented: string, expectedToken: string): boolean {
+  const expected = Buffer.from(expectedToken);
+  const actual = Buffer.from(presented);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
 export interface BuildAppOptions {
   configOverrides?: Partial<AppConfig>;
   customAdapters?: Partial<Record<ProviderType, ProviderAdapter>>;
@@ -246,22 +275,33 @@ export async function buildApp(
       /^\/api\/v1\/workspaces\/[^/]+\/metrics$/.test(pathname));
 
   app.addHook('onRequest', async (req, reply) => {
+    reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
     const pathname = req.url.split('?')[0];
     if (!pathname.startsWith('/api/v1/')) return;
+    // Session endpoints validate/clear the token themselves.
+    if (pathname === '/api/v1/auth/session') return;
     if (isPublicReadOnly(req.method, pathname)) return;
     if (req.method === 'OPTIONS') return;
 
     const { apiToken } = runtime.config;
     if (apiToken) {
       const header = req.headers.authorization || '';
-      const presented = header.startsWith('Bearer ')
+      const bearer = header.startsWith('Bearer ')
         ? header.slice('Bearer '.length)
         : '';
-      const expected = Buffer.from(apiToken);
-      const actual = Buffer.from(presented);
+      const cookie = parseCookie(req.headers.cookie, OPERATOR_COOKIE);
+      // Cookie auth on writes also needs the custom header (CSRF guard;
+      // SameSite=Strict is the first line, this is the second).
+      const cookieOk =
+        cookie !== '' &&
+        (req.method === 'GET' ||
+          req.headers['x-vyntheryx-operator'] === '1');
       const ok =
-        actual.length === expected.length &&
-        crypto.timingSafeEqual(actual, expected);
+        tokenMatches(bearer, apiToken) ||
+        (cookieOk && tokenMatches(cookie, apiToken));
       if (!ok) {
         return reply.code(401).send({
           code: 'UNAUTHORIZED',
@@ -332,6 +372,41 @@ export async function buildApp(
         [runtime.config.githubToken, runtime.config.apiToken],
       ),
     });
+  });
+
+  // Operator session: exchange the token once for an httpOnly cookie so
+  // page JS (and any XSS) can never read it from localStorage again.
+  app.post('/api/v1/auth/session', async (req, reply) => {
+    const { apiToken, isProduction } = runtime.config;
+    const presented = String(
+      (req.body as { token?: unknown } | null)?.token ?? '',
+    ).trim();
+    if (apiToken && !tokenMatches(presented, apiToken)) {
+      return reply.code(401).send({
+        code: 'UNAUTHORIZED',
+        error: 'Missing or invalid API token',
+      });
+    }
+    if (!apiToken && isProduction) {
+      return reply.code(401).send({
+        code: 'UNAUTHORIZED',
+        error:
+          'VYNTHERYX_API_TOKEN is not configured; production API access is disabled until it is set',
+      });
+    }
+    const cookieValue = apiToken || 'dev-loopback';
+    reply.header(
+      'Set-Cookie',
+      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${isProduction ? '; Secure' : ''}`,
+    );
+    return { operator: true };
+  });
+  app.delete('/api/v1/auth/session', async (_req, reply) => {
+    reply.header(
+      'Set-Cookie',
+      `${OPERATOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
+    );
+    return { operator: false };
   });
 
   registerHealthRoutes(app, runtime);

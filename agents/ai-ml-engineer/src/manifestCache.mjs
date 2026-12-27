@@ -1,8 +1,7 @@
 import { readFile, unlink, access } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
-import manifestSchema from './manifestSchema.json' assert { type: 'json' };
+import { validateManifest } from '../../_shared/validate-manifest.mjs';
 
 /**
  * Bounded LRU cache with TTL. Mirrors the cache implementation used for models.
@@ -42,9 +41,8 @@ function createBoundedCache({ maxEntries = 32, ttlMs = 300_000 } = {}) {
 // Cache for manifest files keyed by their absolute path
 const manifestCache = createBoundedCache({ maxEntries: 32, ttlMs: 300_000 });
 
-// Prepare AJV validator (compiled once)
-const ajv = new Ajv({ allErrors: true, strict: false });
-const validateManifest = ajv.compile(manifestSchema);
+// Single shared schema validator (agents/_shared/manifest.schema.json);
+// the old duplicate manifestSchema.json in this folder is deprecated.
 
 /**
  * Load and parse a JSON manifest file, caching the result.
@@ -82,11 +80,10 @@ export async function loadManifest(manifestPath, { allowedDir } = {}) {
     } catch (e) {
       throw new Error(`Failed to parse JSON manifest at ${filePath}: ${e.message}`);
     }
-    if (!validateManifest(parsed)) {
-      const errors = (validateManifest.errors || [])
-        .map(err => `${err.instancePath || '/'} ${err.message}`)
-        .join('; ');
-      throw new Error(`Manifest validation failed at ${filePath}: ${errors}`);
+    try {
+      validateManifest(parsed);
+    } catch (e) {
+      throw new Error(`Manifest validation failed at ${filePath}: ${e.message}`);
     }
     return parsed;
   };
@@ -96,12 +93,10 @@ export async function loadManifest(manifestPath, { allowedDir } = {}) {
     manifestCache.set(resolved, parsed);
     return parsed;
   } catch (originalError) {
-    // If parsing fails, assume the file is a corrupted cache.
-    // Attempt to delete the corrupted file and fall back to the original manifest.
-    try {
-      await unlink(resolved);
-    } catch (_) {
-      // Ignore unlink errors – the file may not exist or be non‑removable.
+    // Only a *.cache.json file may be deleted as corrupted cache.
+    // NEVER delete the original manifest.json on a validation error.
+    if (/\.cache\.json$/i.test(resolved)) {
+      try { await unlink(resolved); } catch (_) { /* ignore */ }
     }
 
     // Derive a fallback manifest path (e.g., replace .cache.json with .json)

@@ -147,6 +147,15 @@ export function createMission(
   const plan = planMission(goal);
   if (!plan.goal) throw new Error('Mission goal is required');
   const missions = loadMissions(reportsDir);
+  // Dedupe: an identical active goal returns the existing mission
+  // instead of queueing a vague duplicate (#51-54 style pile-up).
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const existing = missions.find(
+    (m) =>
+      ['planned', 'approved', 'queued', 'running'].includes(m.status) &&
+      norm(m.goal) === norm(plan.goal),
+  );
+  if (existing) return existing;
   const now = new Date().toISOString();
   const record: MissionRecord = {
     id: crypto.randomUUID(),

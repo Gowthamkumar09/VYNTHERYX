@@ -7,7 +7,7 @@ import { Sidebar } from './components/Sidebar';
 import {
   api,
   clearApiToken,
-  getApiToken,
+  hasOperatorSession,
   isAuthError,
   setApiToken,
   type HealthResponse,
@@ -81,7 +81,7 @@ export function App() {
   } | null>(null);
 
   // Bootstrap lifecycle: never sit on "Initializing…" forever. A 401 from
-  // the authenticated API (no/wrong vyntheryx_api_token in this browser)
+  // the authenticated API (no operator session cookie)
   // lands on the token prompt; other failures land on a retry panel.
   const [bootstrapStatus, setBootstrapStatus] = useState<
     'loading' | 'ready' | 'auth' | 'error'
@@ -109,7 +109,7 @@ export function App() {
     if (wsRes.status === 'rejected') {
       const error: unknown = wsRes.reason;
       if (isAuthError(error)) {
-        setTokenRejected(Boolean(getApiToken()));
+        setTokenRejected(hasOperatorSession());
         setBootstrapStatus('auth');
       } else {
         setBootstrapError(
@@ -135,7 +135,7 @@ export function App() {
       // Visitor: public read-only view, controls stay locked server-side.
       setProviders([]);
       setPublicView(true);
-      setTokenRejected(Boolean(getApiToken()));
+      setTokenRejected(hasOperatorSession());
       setBootstrapStatus('ready');
     } else {
       const error: unknown = prvRes.reason;
@@ -155,15 +155,16 @@ export function App() {
     e.preventDefault();
     if (!tokenInput.trim()) return;
     setSubmittingToken(true);
-    setApiToken(tokenInput);
+    const ok = await setApiToken(tokenInput);
     setTokenInput('');
+    setTokenRejected(!ok);
     await refreshBootstrap();
     setShowUnlock(false);
     setSubmittingToken(false);
   };
 
   const handleClearToken = async () => {
-    clearApiToken();
+    await clearApiToken();
     setTokenRejected(false);
     await refreshBootstrap();
   };
@@ -207,7 +208,7 @@ export function App() {
     } catch (error) {
       setShowNewWorkspace(false);
       if (isAuthError(error)) {
-        setTokenRejected(Boolean(getApiToken()));
+        setTokenRejected(hasOperatorSession());
         setPublicView(true);
         setShowUnlock(true);
       } else {
@@ -285,8 +286,7 @@ export function App() {
                 </p>
                 {tokenRejected && (
                   <p className="text-xs text-red-300">
-                    The token saved in this browser was rejected. Paste the
-                    current server token, or clear the saved one.
+                    That token was rejected. Paste the current server token.
                   </p>
                 )}
                 <input
@@ -298,9 +298,8 @@ export function App() {
                   className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-3 py-2 text-xs text-white"
                 />
                 <p className="text-[11px] text-slate-500">
-                  Saved only in this browser (localStorage), never sent
-                  anywhere except this VYNTHERYX server. You only do this once
-                  per browser.
+                  Exchanged for an httpOnly session cookie on this server —
+                  never stored where page scripts can read it.
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
@@ -316,7 +315,7 @@ export function App() {
                       onClick={() => void handleClearToken()}
                       className="px-4 py-2 rounded-xl border border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer"
                     >
-                      Clear saved token
+                      Clear session
                     </button>
                   )}
                 </div>

@@ -34,12 +34,33 @@ export interface PatchGuardrailContext {
   expectedBehavior?: string;
   acceptanceCriteria?: string[];
   category?: string;
+  /** Previous file contents by relative path, for deletion-ratio guard. */
+  previousFiles?: Record<string, string>;
+  /** Human screenshot approval marker for website missions. */
+  humanScreenshotApproved?: boolean;
+}
+
+/** Marker a human adds to a website issue after checking screenshots. */
+export const SCREENSHOT_APPROVAL_RE =
+  /screenshot[- ]approved\s*[:=]\s*(yes|true|@\S+)|\[x\][^\n]*screenshot/i;
+
+export function hasHumanScreenshotApproval(
+  context?: PatchGuardrailContext,
+): boolean {
+  if (context?.humanScreenshotApproved) return true;
+  const text = [
+    context?.problem ?? '',
+    context?.expectedBehavior ?? '',
+    ...(context?.acceptanceCriteria ?? []),
+  ].join('\n');
+  return SCREENSHOT_APPROVAL_RE.test(text);
 }
 
 /** Test locations actually executed by this repo's test commands. */
 const EXECUTED_TEST_PATTERNS: RegExp[] = [
   /^apps\/api\/test\/[^/]+\.test\.ts$/, // npm test (node --test test/**/*.test.ts)
   /^agents\/[^/]+\/test\/[^/]+\.test\.mjs$/, // root npm test: scripts/run-agent-tests.mjs (incl. _shared)
+  /^apps\/web\/test\/[^/]+\.test\.mjs$/, // root npm test: node --test apps/web/test/*.test.mjs
   /^applications\/[^/]+\/tests\/test_[^/]+\.py$/, // python -m unittest discover
   /^packages\/[^/]+\/test\/[^/]+\.test\.ts$/,
   // Generated applications: verified by app-factory compile/test runners.
@@ -219,6 +240,29 @@ export function checkPatchGuardrails(
     }
   }
 
+  // 6a. Destructive-diff guard: a patch that deletes most of an existing
+  //     file (bot da61a3d gutted App.tsx) is blocked, not shipped.
+  //     Threshold: previous >= 40 lines and new content keeps < 40%.
+  if (context?.previousFiles) {
+    for (const file of files) {
+      const rel = file.relativePath.replace(/\\/g, '/');
+      const prev = context.previousFiles[rel];
+      if (typeof prev !== 'string') continue;
+      const prevLines = prev.split('\n').length;
+      const newLines = (file.content ?? '').split('\n').length;
+      if (prevLines >= 40 && newLines < prevLines * 0.4) {
+        violations.push({
+          rule: 'destructive-diff',
+          path: rel,
+          message:
+            `Patch deletes ${Math.round((1 - newLines / prevLines) * 100)}% of ${rel} ` +
+            `(${prevLines} -> ${newLines} lines). Destructive rewrites need human review; ` +
+            'make the smallest verified slice instead of replacing the file.',
+        });
+      }
+    }
+  }
+
   // 6b. Visual QA gate: any web patch must keep the real shell/pages,
   //     real /api/v1 endpoints, non-empty errors and mobile/contrast/
   //     heading safeguards. Bot da61a3d gutted the shell behind fake
@@ -284,6 +328,19 @@ export function checkIssueClosureGuardrails(
       path: '(patch)',
       message:
         'Website/design issue cannot close without an apps/web/ change in the closing commit; the website is unchanged. Keep the issue open until a real web diff ships.',
+    });
+  }
+  // Website missions never close on bot say-so: a human must check
+  // screenshots and add the approval marker to the issue first.
+  // Acceptance criteria stay unchecked until then.
+  if (isWebsiteDesignTask(context) && !hasHumanScreenshotApproval(context)) {
+    violations.push({
+      rule: 'website-mission-no-screenshot-approval',
+      path: '(patch)',
+      message:
+        'Website/design issue cannot close without human screenshot approval. ' +
+        'Ship the slice, keep the issue open with acceptance unchecked, and close ' +
+        'only after a human adds "screenshot-approved: yes" to the issue.',
     });
   }
   if (

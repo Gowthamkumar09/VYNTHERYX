@@ -28,11 +28,26 @@ import {
 describe('advanced feature pack v1 (all 10)', () => {
   it('1 debate: weighted vote, security veto cannot be outvoted', () => {
     const ok = runDebate([
-      { agent: 'software-architect', verdict: 'proceed' },
-      { agent: 'testing-agent', verdict: 'proceed' },
-      { agent: 'security-agent', verdict: 'proceed' },
+      { agent: 'software-architect', verdict: 'proceed', source: 'llm' },
+      { agent: 'testing-agent', verdict: 'proceed', source: 'deterministic' },
+      { agent: 'security-agent', verdict: 'proceed', source: 'deterministic' },
     ]);
     assert.equal(ok.decision, 'proceed');
+    // No LLM signal: deterministic votes alone can never manufacture proceed/100.
+    const decorative = runDebate([
+      { agent: 'testing-agent', verdict: 'proceed', source: 'deterministic' },
+      { agent: 'security-agent', verdict: 'proceed', source: 'deterministic' },
+    ], { judgeScore: null });
+    assert.equal(decorative.decision, 'revise');
+    assert.ok(decorative.score < 100);
+    assert.match(decorative.veto ?? '', /no LLM signal/);
+    // Judge 30/100 forces revise even if every vote says proceed.
+    const lowJudge = runDebate([
+      { agent: 'software-architect', verdict: 'proceed', source: 'llm' },
+      { agent: 'testing-agent', verdict: 'proceed', source: 'deterministic' },
+    ], { judgeScore: 30 });
+    assert.equal(lowJudge.decision, 'revise');
+    assert.ok(lowJudge.score <= 24);
     const vetoed = runDebate(
       [
         { agent: 'software-architect', verdict: 'proceed' },

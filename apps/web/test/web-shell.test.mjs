@@ -1,0 +1,33 @@
+// Web shell tests executed by root `npm test` (node --test apps/web/test/).
+// Source-level checks: the operator token must never return to
+// JS-readable storage, and the public view must stay honest.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+
+test('operator token is not stored in localStorage/sessionStorage', () => {
+  const api = read('src/lib/api.ts');
+  assert.ok(!/localStorage\??\.setItem/.test(api), 'no localStorage token write');
+  assert.ok(!/sessionStorage\??\.setItem\([^)]*token/i.test(api));
+  assert.match(api, /\/api\/v1\/auth\/session/);
+  assert.match(api, /credentials: 'same-origin'/);
+});
+
+test('app shell keeps public view + honest persisted empty state', () => {
+  const app = read('src/App.tsx');
+  assert.match(app, /Public read-only view/);
+  assert.match(app, /httpOnly session cookie/);
+  const cc = read('src/pages/CommandCenterPage.tsx');
+  assert.match(cc, /Live counters reset when the free host restarts/);
+  assert.match(cc, /hasConfiguredProvider/);
+});
+
+test('index.html has no inline script (strict CSP compatible)', () => {
+  const html = read('index.html');
+  assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), 'inline script would break CSP');
+});

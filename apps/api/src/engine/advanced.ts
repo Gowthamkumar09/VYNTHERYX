@@ -64,6 +64,8 @@ export interface DebateVote {
   verdict: DebateVerdict;
   weight?: number;
   reasons?: string[];
+  /** 'llm' = real model verdict; 'deterministic' = rule-based check. */
+  source?: 'llm' | 'deterministic';
 }
 export interface DebateResult {
   decision: DebateVerdict;
@@ -94,6 +96,8 @@ export function runDebate(
     guardrailOk?: boolean;
     securityCritical?: boolean;
     judgeScore?: number | null;
+    /** Judge score below this forces revise (default 50). */
+    judgeThreshold?: number;
   } = {},
 ): DebateResult {
   const tally: Record<DebateVerdict, number> = { proceed: 0, revise: 0, reject: 0 };
@@ -121,10 +125,30 @@ export function runDebate(
   else if (votes.some((v) => v.agent === 'security-agent' && v.verdict === 'reject')) {
     veto = 'security agent rejected';
   }
+  // Honesty gates: deterministic votes alone are not an agent debate,
+  // and a low judge score can never be averaged into "proceed".
+  // No LLM signal (no llm vote, no judge) => revise, score capped.
+  // Judge below threshold (e.g. 30/100) => revise, never score 100.
+  const hasLlmSignal =
+    votes.some((v) => v.source === 'llm') ||
+    typeof signals.judgeScore === 'number';
+  const judgeThreshold = signals.judgeThreshold ?? 50;
+  const judgeTooLow =
+    typeof signals.judgeScore === 'number' &&
+    signals.judgeScore < judgeThreshold;
+  if (!hasLlmSignal || judgeTooLow) {
+    score = Math.min(score, 24);
+    if (!veto) {
+      veto = judgeTooLow
+        ? `judge score ${signals.judgeScore}/100 below threshold ${judgeThreshold}`
+        : 'no LLM signal (deterministic votes only; agents unavailable)';
+    }
+  }
   let decision: DebateVerdict =
     votes.length === 0 ? 'revise' : score >= 25 ? 'proceed' : score <= -25 ? 'reject' : 'revise';
   if (veto && decision === 'proceed') decision = 'revise';
   if (veto && tally.reject > tally.proceed) decision = 'reject';
+  if ((!hasLlmSignal || judgeTooLow) && decision === 'proceed') decision = 'revise';
   return {
     decision,
     score,
@@ -721,6 +745,26 @@ const MISSION_STAGES: Array<{
     tasks: [
       { title: 'Audit auth and secret handling', agent: 'Security Agent', category: 'security', priority: 'critical', acceptanceCriteria: ['Findings listed with file/line and severity.', 'No secret values in any report.'] },
       { title: 'Fix highest-severity finding with executed test', agent: 'Backend Agent', category: 'security', priority: 'high', acceptanceCriteria: ['Regression test in an executed path fails before, passes after.'] },
+    ],
+  },
+  {
+    match: /duplicate|dedupe|dead code/i,
+    tasks: [
+      { title: 'Inventory duplicate code with file/line evidence', agent: 'Software Architect', category: 'maintenance', priority: 'high', acceptanceCriteria: ['Each duplicate pair listed with file/line and which copy is canonical.', 'No deletion without a test proving the canonical copy is the one executed.'] },
+      { title: 'Remove one duplicate safely behind tests', agent: 'Backend Agent', category: 'maintenance', priority: 'high', acceptanceCriteria: ['Exactly one duplicate removed per slice; imports repointed to canonical copy.', 'Full executed suite passes; deletion-ratio guard not triggered.'] },
+    ],
+  },
+  {
+    match: /error message|error handling|ux copy/i,
+    tasks: [
+      { title: 'Inventory user-facing error messages with file/line', agent: 'Frontend Agent', category: 'feature', priority: 'medium', acceptanceCriteria: ['Every error surface listed; blank/generic errors named explicitly.', 'Each message states what happened and the next action; no secret values shown.'] },
+      { title: 'Fix worst error messages with executed test', agent: 'Frontend Agent', category: 'feature', priority: 'medium', acceptanceCriteria: ['No blank error rendering; test in executed path covers the fixed message.', 'Web build + visual QA audit pass.'] },
+    ],
+  },
+  {
+    match: /logging|correlation|trace|observability/i,
+    tasks: [
+      { title: 'Add structured logging with correlation IDs to shared modules', agent: 'Backend Agent', category: 'feature', priority: 'high', acceptanceCriteria: ['JSON logs carry one correlationId per run, propagated loader -> CLI -> validation.', '--trace-id flag honoured; UUID auto-generated when omitted.', 'New executed test proves two modules share the same correlationId.'] },
     ],
   },
   {

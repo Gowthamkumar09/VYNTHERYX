@@ -687,7 +687,9 @@ export function mlStatusLine(
   if (model) {
     return `ML patch predictor: model trained on ${model.rowsUsed} rows but NOT usable (accuracy ${model.metrics.accuracy} vs baseline ${model.metrics.baselineAccuracy}, AUC ${model.metrics.auc}); heuristic ordering until it beats baseline.`;
   }
-  return `ML patch predictor: collecting dataset (${trainable.length}/${ML_MIN_TRAIN_ROWS} trainable attempts, ${pos} verified); heuristic ordering, no model trained yet.`;
+  const remaining = Math.max(0, ML_MIN_TRAIN_ROWS - trainable.length);
+  const etaWeeks = Math.ceil(remaining / 5 / 7);
+  return `ML patch predictor: collecting dataset (${trainable.length}/${ML_MIN_TRAIN_ROWS} trainable attempts, ${pos} verified); heuristic ordering, no model trained yet (~${etaWeeks} more week(s) at ~5 trainable attempts/day).`;
 }
 
 // ── Glimmer judge ───────────────────────────────────────────────────────────

@@ -6,12 +6,36 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 const AGENTS_ROOT = path.dirname(fileURLToPath(import.meta.url));
+import { validateManifest } from './_shared/validate-manifest.mjs';
+
+/**
+ * Stray folders with no manifest.json: not registered agents, never
+ * discovered/executed/tested. Snapshot pushes cannot delete them, so
+ * they are quarantined in code and enforced by scripts/run-agent-tests.mjs
+ * (any NEW stray folder fails CI). Owner deletion still recommended.
+ */
+export const QUARANTINED_FOLDERS = [
+  'ai_ml', 'ai_ml_engineer', 'aiml-engineer', 'backend',
+  'cpp', 'database_engineer', 'exampleAgent', 'frontend',
+];
+export const EXPECTED_REGISTERED_AGENTS = 25;
+
+/** Resolve `rel` inside `dir`, throwing on traversal outside it. */
+export function confineToAgentDir(dir, rel, label = 'entrypoint') {
+  const root = path.resolve(dir);
+  const full = path.resolve(root, rel);
+  if (full !== root && !full.startsWith(root + path.sep)) {
+    throw new Error(`Agent ${label} escapes its directory: ${rel}`);
+  }
+  return full;
+}
 
 /**
  * Discovers all modular agents registered inside the VYNTHERYX/agents directory.
  */
-export function discoverAgents(agentsDir = AGENTS_ROOT) {
-  if (!fs.existsSync(agentsDir)) return [];
+export function discoverAgentsWithErrors(agentsDir = AGENTS_ROOT) {
+  const errors = [];
+  if (!fs.existsSync(agentsDir)) return { agents: [], errors };
   const discovered = [];
   for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name.startsWith('.')) {
@@ -19,20 +43,42 @@ export function discoverAgents(agentsDir = AGENTS_ROOT) {
     }
     const dir = path.join(agentsDir, entry.name);
     const manifestPath = path.join(dir, 'manifest.json');
-    if (!fs.existsSync(manifestPath)) continue;
+    if (!fs.existsSync(manifestPath)) {
+      if (!QUARANTINED_FOLDERS.includes(entry.name)) {
+        errors.push(`agents/${entry.name}: no manifest.json and not in quarantine list`);
+      }
+      continue;
+    }
     try {
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      const manifest = validateManifest(
+        JSON.parse(fs.readFileSync(manifestPath, 'utf8')),
+      );
+      if (manifest.slug !== entry.name) {
+        throw new Error(`manifest slug '${manifest.slug}' != folder '${entry.name}'`);
+      }
+      confineToAgentDir(dir, manifest.entrypoint);
       discovered.push({
         ...manifest,
-        slug: manifest.slug || entry.name,
         directory: dir,
         relativeDirectory: `agents/${entry.name}`,
       });
-    } catch {
-      // Ignore malformed manifest files safely
+    } catch (err) {
+      // Never swallow: malformed manifests are logged and reported.
+      const msg = `agents/${entry.name}: invalid manifest: ${err.message}`;
+      console.error(`[registry] ${msg}`);
+      errors.push(msg);
     }
   }
-  return discovered.sort((a, b) => String(a.slug).localeCompare(String(b.slug)));
+  discovered.sort((a, b) => String(a.slug).localeCompare(String(b.slug)));
+  return { agents: discovered, errors };
+}
+
+export function discoverAgents(agentsDir = AGENTS_ROOT, { strict = false } = {}) {
+  const { agents, errors } = discoverAgentsWithErrors(agentsDir);
+  if (strict && errors.length > 0) {
+    throw new Error(`Agent registry errors:\n${errors.join('\n')}`);
+  }
+  return agents;
 }
 
 /**
@@ -40,16 +86,17 @@ export function discoverAgents(agentsDir = AGENTS_ROOT) {
  */
 export async function executeRegisteredAgent(slugOrName, input = {}, agentsDir = AGENTS_ROOT) {
   const agents = discoverAgents(agentsDir);
+  const needle = String(slugOrName ?? '').toLowerCase();
   const target = agents.find(
     (a) =>
       a.slug === slugOrName ||
-      a.name.toLowerCase() === String(slugOrName).toLowerCase() ||
-      a.role.toLowerCase() === String(slugOrName).toLowerCase(),
+      String(a.name ?? '').toLowerCase() === needle ||
+      String(a.role ?? '').toLowerCase() === needle,
   );
   if (!target) {
     throw new Error(`Registered VYNTHERYX agent not found: ${slugOrName}`);
   }
-  const entryPath = path.join(target.directory, target.entrypoint || 'src/agent.mjs');
+  const entryPath = confineToAgentDir(target.directory, target.entrypoint || 'src/agent.mjs');
   const mod = await import(pathToFileURL(entryPath).href);
   if (typeof mod.runAgent !== 'function') {
     throw new Error(`Agent "${target.slug}" does not export runAgent()`);
@@ -71,8 +118,8 @@ export async function verifyAllRegisteredAgents(agentsDir = AGENTS_ROOT) {
   const agents = discoverAgents(agentsDir);
   const results = [];
   for (const agent of agents) {
-    const entryPath = path.join(agent.directory, agent.entrypoint || 'src/agent.mjs');
-    const testPath = path.join(agent.directory, agent.testFile || 'test/agent.test.mjs');
+    const entryPath = confineToAgentDir(agent.directory, agent.entrypoint || 'src/agent.mjs');
+    const testPath = confineToAgentDir(agent.directory, agent.testFile || 'test/agent.test.mjs', 'testFile');
     let ok = true;
     let output = '';
     try {

@@ -53,51 +53,84 @@ export class ApiError extends Error {
   }
 }
 
-/** localStorage key holding the operator's VYNTHERYX_API_TOKEN. */
-export const API_TOKEN_STORAGE_KEY = 'vyntheryx_api_token';
-
 /** True when the API rejected the request for missing/invalid auth. */
 export function isAuthError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403);
 }
 
-function tokenStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+/**
+ * Operator auth: the token is exchanged once for an httpOnly cookie
+ * (POST /api/v1/auth/session) and never stored in JS-readable storage.
+ * Only a boolean session marker lives in sessionStorage. Any legacy
+ * localStorage token from older builds is purged on sight.
+ */
+const SESSION_MARKER_KEY = 'vyntheryx_operator_session';
+const LEGACY_TOKEN_KEY = 'vyntheryx_api_token';
+let operatorSession = false;
+
+function purgeLegacyToken(): void {
   try {
-    return globalThis.localStorage ?? null;
+    globalThis.localStorage?.removeItem(LEGACY_TOKEN_KEY);
   } catch {
-    return null;
+    /* ignore */
   }
 }
 
+export function hasOperatorSession(): boolean {
+  if (operatorSession) return true;
+  try {
+    return globalThis.sessionStorage?.getItem(SESSION_MARKER_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Back-compat: token is no longer readable from JS. Always ''. */
 export function getApiToken(): string {
+  purgeLegacyToken();
+  return '';
+}
+
+export async function setApiToken(token: string): Promise<boolean> {
+  purgeLegacyToken();
+  const trimmed = token.trim();
+  if (!trimmed) return false;
   try {
-    return tokenStorage()?.getItem(API_TOKEN_STORAGE_KEY) ?? '';
+    const res = await fetch('/api/v1/auth/session', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: trimmed }),
+    });
+    operatorSession = res.ok;
+    try {
+      if (res.ok) globalThis.sessionStorage?.setItem(SESSION_MARKER_KEY, '1');
+      else globalThis.sessionStorage?.removeItem(SESSION_MARKER_KEY);
+    } catch { /* ignore */ }
+    return res.ok;
   } catch {
-    return '';
+    operatorSession = false;
+    return false;
   }
 }
 
-export function setApiToken(token: string): void {
+export async function clearApiToken(): Promise<void> {
+  purgeLegacyToken();
+  operatorSession = false;
   try {
-    const trimmed = token.trim();
-    if (trimmed) tokenStorage()?.setItem(API_TOKEN_STORAGE_KEY, trimmed);
-    else tokenStorage()?.removeItem(API_TOKEN_STORAGE_KEY);
-  } catch {
-    // Storage unavailable (private mode etc.) — requests will surface 401.
-  }
-}
-
-export function clearApiToken(): void {
+    globalThis.sessionStorage?.removeItem(SESSION_MARKER_KEY);
+  } catch { /* ignore */ }
   try {
-    tokenStorage()?.removeItem(API_TOKEN_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+    await fetch('/api/v1/auth/session', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+  } catch { /* ignore */ }
 }
 
 function authHeaders(): Record<string, string> {
-  const token = getApiToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  // Cookie carries auth; custom header is the CSRF guard for writes.
+  return { 'X-VYNTHERYX-Operator': '1' };
 }
 
 export interface ApiRequestInit extends RequestInit {
@@ -115,6 +148,7 @@ export async function request<T>(path: string, init?: ApiRequestInit): Promise<T
   try {
     res = await fetch(path, {
       ...rest,
+      credentials: 'same-origin',
       signal: controller.signal,
       headers: {
         ...(rest.body ? { 'Content-Type': 'application/json' } : {}),
@@ -198,6 +232,14 @@ export interface WorkspaceMetricsResponse {
   };
   events: ExecutionEventDTO[];
   reports: EngineeringReportDTO[];
+  persisted?: {
+    dailyReportDays: number;
+    latestDailyReportDate: string | null;
+    applicationsOnDisk: number;
+    generatedReposPublished: number;
+    mlAttemptsLogged: number;
+    note: string;
+  };
   schedule: {
     timezone: string;
     currentIstTime: string;

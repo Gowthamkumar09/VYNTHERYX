@@ -55,7 +55,13 @@ export function CommandCenterPage({
 
   const m = metricsData?.metrics;
   const sched = metricsData?.schedule;
-  const hasProvider = providers.length > 0;
+  const hasProvider =
+    providers.length > 0 || Boolean(health?.hasConfiguredProvider);
+  const persisted = metricsData?.persisted;
+  const liveCountersEmpty =
+    !loading && !locked && m != null &&
+    (m.totalApplications ?? 0) === 0 && (m.completedRuns ?? 0) === 0 &&
+    (m.discoveredProblems ?? 0) === 0;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
@@ -87,8 +93,22 @@ export function CommandCenterPage({
         </div>
       </div>
 
-      {!hasProvider && (
+      {!hasProvider && health != null && (
         <ProviderSetupBanner onOpenProviders={() => onNavigate('settings')} />
+      )}
+
+      {liveCountersEmpty && persisted && (
+        <div className="rounded-2xl border border-slate-700/80 bg-[#0C1018] px-4 py-3 text-xs text-slate-300">
+          Live counters reset when the free host restarts — zeros above mean
+          “reset”, not “nothing happened”. Persisted history committed in the
+          repo: {persisted.dailyReportDays} daily report day(s)
+          {persisted.latestDailyReportDate
+            ? ` (latest ${persisted.latestDailyReportDate})`
+            : ''}
+          , {persisted.applicationsOnDisk} applications on disk,{' '}
+          {persisted.generatedReposPublished} generated repos published,{' '}
+          {persisted.mlAttemptsLogged} ML patch attempts logged.
+        </div>
       )}
 
       {/* Primary Engineering Telemetry Cards */}
@@ -96,8 +116,11 @@ export function CommandCenterPage({
         {[
           {
             label: 'Total Applications',
-            value: m?.totalApplications ?? 0,
-            sub: `${m?.successfulBuilds ?? 0} successful builds`,
+            value: (m?.totalApplications ?? 0) || (persisted?.applicationsOnDisk ?? 0),
+            sub:
+              (m?.totalApplications ?? 0) > 0
+                ? `${m?.successfulBuilds ?? 0} successful builds`
+                : 'persisted on disk (live DB reset)',
             icon: AppWindow,
             accent: 'text-cyan-400',
           },

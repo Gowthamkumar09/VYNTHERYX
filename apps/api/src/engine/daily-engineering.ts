@@ -18,6 +18,7 @@ import {
   formatGuardrailViolations,
   isWebsiteDesignTask,
 } from './patch-guardrails.js';
+import { acquireRunLock, appendDailyReport } from './run-lock.js';
 import {
   auditWebSource,
   formatVisualQaViolations,
@@ -392,6 +393,14 @@ export class DailyEngineeringEngine {
       `start trigger=${triggerType} target=${maxCommits} budget=${Math.round(budgetMs / 60000)}min`,
     );
     const ist = getIstParts();
+    // Code-level dedupe: duplicate workflow crons must not double-run.
+    const runLock = acquireRunLock(this.config.reportsDir);
+    if (!runLock) {
+      throw new Error(
+        'Daily engineering run already in progress (run lock held); ' +
+          'skipping duplicate trigger instead of double-shipping.',
+      );
+    }
     const report = this.store.createDailyEngineeringReport({
       workspaceId,
       runDateIst: ist.dateIst,
@@ -768,7 +777,6 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
       // mission behind ordinary work again.
       proposedTasks = orderMissionFirst(ordered.map((o) => o.task));
       const missionCount = proposedTasks.filter(isMissionTask).length;
-      pendingWork.push(mlStatusLine(mlHistory, mlModel));
       if (missionCount > 0) {
         pendingWork.push(
           `Mission-first ordering: ${missionCount} approved mission task(s) run first; ${Math.round(missionReserveMs(missionCount, budgetMs) / 60000)}min of the ${Math.round(budgetMs / 60000)}min budget reserved for them. Queue: ${proposedTasks.map((t) => t.title.slice(0, 50)).join(' · ')}`,
@@ -933,6 +941,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
               agent: slug,
               verdict: review.output.verdict,
               reasons: review.output.risks,
+              source: 'llm',
             };
             coreVerdicts.push(`${slug}:${review.output.verdict}`);
             log(
@@ -1227,6 +1236,15 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             expectedBehavior: task.expectedBehavior,
             acceptanceCriteria: task.acceptanceCriteria,
             category: task.category,
+            previousFiles: Object.fromEntries(
+              validPatches.map((f) => {
+                const full = path.resolve(targetRepoInfo.path, f.relativePath);
+                return [
+                  f.relativePath,
+                  fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '',
+                ];
+              }),
+            ),
           });
           if (attemptCtx) {
             attemptCtx.guardrailOk = guardrails.ok;
@@ -1290,7 +1308,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             log(
               `task ${taskIdx + 1} judge: ${judge.isGlimmer ? 'Glimmer' : 'fallback'} ${judge.model} score=${judge.score} verdict=${judge.verdict}`,
             );
-            if (judge.verdict === 'reject' && judge.score < 25 && attempt === 0) {
+            if (judge.score < 50 && attempt === 0) {
               logAttempt(0, 'judge_reject', null, false);
               repairFeedback = `Independent judge rejected the patch (score ${judge.score}/100): ${judge.reasons.join('; ')}. Fix these issues and return complete corrected files.`;
               continue;
@@ -1311,6 +1329,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             if (coreVote) votes.push(coreVote);
             votes.push({
               agent: 'testing-agent',
+              source: 'deterministic',
               verdict: validPatches.some((f) => /test/.test(f.relativePath))
                 ? 'proceed'
                 : 'revise',
@@ -1320,6 +1339,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             });
             votes.push({
               agent: 'security-agent',
+              source: 'deterministic',
               verdict:
                 scan.critical > 0
                   ? 'reject'
@@ -1645,13 +1665,15 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         );
       }
 
-      // Retrain once real data crosses the gate; save beside the dataset.
-      let mlReportLine = mlStatusLine(mlHistory, mlModel);
+      // Single snapshot: reload attempts/model AFTER this run's attempts
+      // were logged, so every ML count in the report agrees.
+      const finalMlHistory = loadAttempts(this.config.reportsDir);
+      let mlReportLine = mlStatusLine(finalMlHistory, loadModel(this.config.reportsDir));
       try {
-        const trained = trainPatchModel(mlHistory);
+        const trained = trainPatchModel(finalMlHistory);
         if (trained) {
           saveModel(this.config.reportsDir, trained);
-          mlReportLine = mlStatusLine(mlHistory, trained);
+          mlReportLine = mlStatusLine(finalMlHistory, trained);
         }
       } catch {
         // Training must never abort the report.
@@ -1702,7 +1724,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         path.join(dailyDir, `${ist.dateIst}.md`),
         path.join(this.config.reportsDir, `daily-engineering-${ist.dateIst}.md`),
       ];
-      for (const f of reportFiles) fs.writeFileSync(f, summaryMd, 'utf8');
+      appendDailyReport(reportFiles, ist.dateIst, triggerType, summaryMd);
 
       // Ship the report itself. Previously it was only written to the
       // (ephemeral) runner disk, so a green Actions run left no trace on
@@ -1805,6 +1827,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
       });
 
       completedReport.reportCommitted = reportCommitted;
+      runLock.release();
       return completedReport;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1827,7 +1850,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           path.join(dailyDir, `${ist.dateIst}.md`),
           path.join(this.config.reportsDir, `daily-engineering-${ist.dateIst}.md`),
         ];
-        for (const f of reportFiles) fs.writeFileSync(f, summaryMarkdown, 'utf8');
+        appendDailyReport(reportFiles, ist.dateIst, triggerType, summaryMarkdown);
         const token = this.store.getGithubToken(
           workspaceId,
           this.config.githubToken,
@@ -1869,6 +1892,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         completedAt: new Date().toISOString(),
       })!;
       failedReport.reportCommitted = reportCommitted;
+      runLock.release();
       return failedReport;
     }
   }

@@ -63,7 +63,7 @@ test('anti fake-done: website issue cannot close without web diff', () => {
   );
 });
 
-test('anti fake-done: real web diff + real test passes and can close', () => {
+test('anti fake-done: real web diff ships, closes only after human screenshot approval', () => {
   const realPatch = [
     {
       relativePath: 'apps/web/src/index.css',
@@ -84,8 +84,20 @@ test('anti fake-done: real web diff + real test passes and can close', () => {
     },
   ];
   assert.equal(checkPatchGuardrails(realPatch, websiteMission).ok, true);
+  // Ships, but the issue stays open (acceptance unchecked) until a
+  // human checks screenshots and adds the approval marker.
+  const closure = checkIssueClosureGuardrails(realPatch, websiteMission);
+  assert.equal(closure.ok, false);
+  assert.ok(
+    closure.violations.some(
+      (v) => v.rule === 'website-mission-no-screenshot-approval',
+    ),
+  );
   assert.equal(
-    checkIssueClosureGuardrails(realPatch, websiteMission).ok,
+    checkIssueClosureGuardrails(realPatch, {
+      ...websiteMission,
+      humanScreenshotApproved: true,
+    }).ok,
     true,
   );
 });

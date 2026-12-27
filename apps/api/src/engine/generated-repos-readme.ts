@@ -60,7 +60,10 @@ function descriptionCell(entry: GeneratedRepoEntry): string {
 }
 
 export function renderGeneratedReposTable(entries: GeneratedRepoEntry[]): string {
-  const rows = [...entries]
+  // One row per slug, always: duplicate rows can never render.
+  const bySlug = new Map<string, GeneratedRepoEntry>();
+  for (const e of entries) if (!bySlug.has(e.slug)) bySlug.set(e.slug, e);
+  const rows = [...bySlug.values()]
     .sort((a, b) => a.createdDate.localeCompare(b.createdDate) || a.slug.localeCompare(b.slug))
     .map(
       (e) =>

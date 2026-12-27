@@ -1,34 +1,3 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Agent Manifest",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["name", "version", "description", "entrypoint"],
-  "properties": {
-    "name": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Human‑readable name of the agent"
-    },
-    "version": {
-      "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+$",
-      "description": "Semantic version of the agent"
-    },
-    "description": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Brief description of the agent's purpose"
-    },
-    "entrypoint": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Path to the module that exports the agent's run function"
-    },
-    "config": {
-      "type": "object",
-      "description": "Optional static configuration for the agent",
-      "additionalProperties": true
-    }
-  }
+  "$comment": "DEPRECATED duplicate. The single manifest schema is agents/_shared/manifest.schema.json, enforced by agents/_shared/validate-manifest.mjs. Owner may delete this file."
 }

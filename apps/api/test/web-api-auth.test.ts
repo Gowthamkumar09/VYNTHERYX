@@ -6,6 +6,7 @@ import {
   api,
   clearApiToken,
   getApiToken,
+  hasOperatorSession,
   isAuthError,
   request,
   setApiToken,
@@ -49,24 +50,26 @@ describe('web api auth handling (deployed UI bootstrap)', () => {
     });
   });
 
-  it('saves the token and sends it as a bearer header on retry', async () => {
+  it('exchanges token for httpOnly cookie; never stores it in JS storage', async () => {
     const store = installStorage();
-    setApiToken('  operator-token  ');
-    assert.equal(getApiToken(), 'operator-token');
-    assert.equal(store.get('vyntheryx_api_token'), 'operator-token');
-
-    let seenAuth = '';
-    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
-      seenAuth = String(
-        (init?.headers as Record<string, string>)?.Authorization ?? '',
-      );
-      return jsonResponse(200, { workspaces: [] });
+    store.set('vyntheryx_api_token', 'legacy-token');
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return jsonResponse(200, { operator: true, workspaces: [] });
     }) as typeof fetch;
-    await api.listWorkspaces();
-    assert.equal(seenAuth, 'Bearer operator-token');
-
-    clearApiToken();
+    assert.equal(await setApiToken('  operator-token  '), true);
     assert.equal(getApiToken(), '');
+    assert.equal(store.get('vyntheryx_api_token'), undefined, 'legacy token purged');
+    assert.equal(calls[0].url, '/api/v1/auth/session');
+    assert.equal(calls[0].init?.credentials, 'same-origin');
+    assert.ok(hasOperatorSession());
+    await api.listWorkspaces();
+    const headers = calls[1].init?.headers as Record<string, string>;
+    assert.equal(headers.Authorization, undefined, 'no bearer token from JS');
+    assert.equal(headers['X-VYNTHERYX-Operator'], '1');
+    await clearApiToken();
+    assert.equal(hasOperatorSession(), false);
   });
 
   it('reads provider state from public health without a token', async () => {

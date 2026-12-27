@@ -27,7 +27,10 @@ Master switch: `VYNTHERYX_ADVANCED=0` disables the pack.
    0.8) plus Testing/Security deterministic votes and the Glimmer
    score. Security holds a veto: a security reject, critical finding,
    or guardrail failure can never be outvoted into "proceed". A debate
-   reject on attempt 1 earns the existing repair retry.
+   reject on attempt 1 earns the existing repair retry. Honesty gates:
+   with no LLM signal (agents unavailable, no judge) or judge < 50/100
+   the decision is forced to "revise" — deterministic votes alone
+   never manufacture a proceed or a score of 100.
 2. **Codebase memory / RAG** — offline hashed embeddings (same 24-dim
    embedder as the ML predictor, no keys, no text leaves the machine)
    over bounded repo chunks, plus a failure memory
@@ -79,8 +82,11 @@ Master switch: `VYNTHERYX_ADVANCED=0` disables the pack.
 
 ## Next-level pack (9 features, voice skipped)
 
-Multi-round debate (`POST /advanced/debate/multi-round`), sandbox plan
-(`POST /advanced/sandbox/plan`; runner in `engine/next-level.ts`),
+Multi-round debate (`POST /advanced/debate/multi-round`; replayed
+votes are deterministic unless the caller declares an LLM source),
+sandbox plan (`POST /advanced/sandbox/plan`; runner in
+`engine/next-level.ts` — process isolation only, secrets stripped,
+**no network isolation**, not a container/VM),
 visual QA (`POST /advanced/visual-qa`; evidence-based pass — empty or
 desktop-only checks fail, mobile + desktop screenshot evidence required —
 plus the executed source audit in `engine/visual-qa.ts` that runs in the

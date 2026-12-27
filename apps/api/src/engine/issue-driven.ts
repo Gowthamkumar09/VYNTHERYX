@@ -82,6 +82,22 @@ function agentFor(issue: IssueSeedInput, tier: number): string {
   return 'Backend Agent';
 }
 
+/**
+ * Acceptance criteria come from the issue body itself (checkbox lines,
+ * checked state preserved so human markers like screenshot approval
+ * survive seeding). Generic fallback only when the issue has none.
+ */
+export function parseAcceptanceCriteria(body: string, issueNumber: number): string[] {
+  const boxes = [...body.matchAll(/^\s*- \[([ xX])\]\s+(.+)$/gm)].map(
+    (m) => `[${m[1].toLowerCase()}] ${m[2].trim()}`.slice(0, 300),
+  );
+  if (boxes.length > 0) return boxes.slice(0, 12);
+  return [
+    `The behaviour described in issue #${issueNumber} is fixed in the real code path, not dead code.`,
+    'Existing test suite still passes and new/updated tests cover the fix.',
+  ];
+}
+
 /** Pull plausible repo-relative file paths out of an issue body. */
 export function extractTargetFiles(body: string): string[] {
   const found = body.match(
@@ -121,10 +137,7 @@ export function seedTasksFromIssues(
         `Open GitHub issue #${issue.issueNumber}: ${issue.title}` +
         (body ? `\n\n${body.slice(0, 1500)}` : ''),
       expectedBehavior: `Issue #${issue.issueNumber} is genuinely fixed in code with tests proving it; do not claim the fix without wiring it into the real execution path.`,
-      acceptanceCriteria: [
-        `The behaviour described in issue #${issue.issueNumber} is fixed in the real code path, not dead code.`,
-        'Existing test suite still passes and new/updated tests cover the fix.',
-      ],
+      acceptanceCriteria: parseAcceptanceCriteria(body, issue.issueNumber),
       targetFiles: extractTargetFiles(body),
       sourceIssueNumber: issue.issueNumber,
       sourceIssueUrl: issue.htmlUrl ?? null,

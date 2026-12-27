@@ -16,3 +16,4 @@ bots-staging/
 __pycache__/
 applications/*/build/
 applications/*/out/
+reports/.daily-run.lock

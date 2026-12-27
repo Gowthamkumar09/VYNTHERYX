@@ -14,6 +14,16 @@ export function validateManifest(manifest) {
     throw new Error('Invalid manifest: expected a JSON object');
   }
 
+  // additionalProperties: false — unknown keys are schema violations
+  // (issue #48). Legacy keys must be declared in the schema explicitly.
+  if (MANIFEST_SCHEMA.additionalProperties === false) {
+    for (const key of Object.keys(manifest)) {
+      if (!(key in MANIFEST_SCHEMA.properties)) {
+        throw new Error(`Invalid manifest: additional property '${key}' is not allowed`);
+      }
+    }
+  }
+
   for (const prop of MANIFEST_SCHEMA.required) {
     if (!(prop in manifest) || manifest[prop] === undefined || manifest[prop] === null) {
       throw new Error(`Invalid manifest: missing required property '${prop}'`);
@@ -30,6 +40,9 @@ export function validateManifest(manifest) {
       if (spec.minLength && val.trim().length < spec.minLength) {
         throw new Error(`Invalid manifest: property '${key}' must not be empty`);
       }
+      if (spec.pattern && !new RegExp(spec.pattern).test(val)) {
+        throw new Error(`Invalid manifest: property '${key}' must match ${spec.pattern}`);
+      }
     } else if (spec.type === 'number') {
       if (typeof val !== 'number' || !Number.isFinite(val)) {
         throw new Error(`Invalid manifest: property '${key}' must be a finite number`);
@@ -44,6 +57,17 @@ export function validateManifest(manifest) {
       if (!Array.isArray(val) || (spec.items?.type === 'string' && !val.every((x) => typeof x === 'string'))) {
         throw new Error(`Invalid manifest: property '${key}' must be an array of strings`);
       }
+    }
+  }
+
+  // Entrypoint/testFile must stay inside the agent directory: no absolute
+  // paths, no `..` traversal out of agents/<slug>/.
+  for (const key of ['entrypoint', 'testFile', 'cli']) {
+    const val = manifest[key];
+    if (typeof val !== 'string' || !val) continue;
+    const norm = val.replace(/\\/g, '/');
+    if (norm.startsWith('/') || /^[a-zA-Z]:/.test(norm) || norm.split('/').includes('..')) {
+      throw new Error(`Invalid manifest: property '${key}' must be a relative path inside the agent directory`);
     }
   }
 

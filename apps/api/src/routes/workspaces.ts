@@ -3,6 +3,7 @@ import {
   UpdateWorkspaceSettingsSchema,
 } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
+import { persistedStats } from '../engine/persisted-stats.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerWorkspaceRoutes(
@@ -26,6 +27,7 @@ export function registerWorkspaceRoutes(
     return {
       workspace: ws,
       metrics: rt.store.getWorkspaceMetrics(id),
+      persisted: persistedStats(rt.config.rootDir),
       events: rt.store.listExecutionEvents(id, 40),
       reports: rt.store.listEngineeringReports(id).slice(0, 10),
       schedule: rt.scheduler.getScheduleOverview(id),

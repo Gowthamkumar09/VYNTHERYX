@@ -1,28 +1,24 @@
-// Existing loader (or newly created) that reads an agent's manifest.json and validates it.
-// This file is used by each agent's entry point (agent.mjs) to obtain a safe manifest.
+// Loads and validates an agent's manifest.json.
+// Callers MUST pass their own agent directory or manifest path:
+//   loadValidatedManifest(new URL('.', import.meta.url))  // agent dir
+//   loadValidatedManifest('/abs/path/to/agents/<slug>')   // agent dir
+//   loadValidatedManifest('/abs/path/to/manifest.json')   // file
+// The old no-arg version resolved manifest.json inside agents/_shared/
+// (where none exists) and always threw ENOENT.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadManifest } from './validate-manifest.mjs';
 
-import { readFileSync } from "fs";
-import { resolve, dirname } from "path";
-import { fileURLToPath } from "url";
-import { validateManifest } from "./validateManifest.mjs";
-
-/**
- * Loads and validates the manifest.json located in the same directory as the caller.
- * @returns {object} The parsed and validated manifest object.
- */
-export function loadValidatedManifest() {
-  // Determine the directory of the caller (the agent's folder).
-  const __filename = fileURLToPath(import.meta.url);
-  const __dirname = dirname(__filename);
-  const manifestPath = resolve(__dirname, "manifest.json");
-  const raw = readFileSync(manifestPath, "utf-8");
-  let manifest;
-  try {
-    manifest = JSON.parse(raw);
-  } catch (e) {
-    throw new Error(`Invalid manifest: JSON parsing failed – ${e.message}`);
+export function loadValidatedManifest(manifestPathOrDir) {
+  if (!manifestPathOrDir) {
+    throw new Error(
+      'loadValidatedManifest requires the agent directory or manifest.json path ' +
+        '(e.g. loadValidatedManifest(new URL(".", import.meta.url)))',
+    );
   }
-  // Perform validation.
-  validateManifest(manifest);
-  return manifest;
+  let p = manifestPathOrDir instanceof URL ? fileURLToPath(manifestPathOrDir) : String(manifestPathOrDir);
+  p = path.resolve(p);
+  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'manifest.json');
+  return loadManifest(p);
 }

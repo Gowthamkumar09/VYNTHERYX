@@ -306,8 +306,11 @@ function auditShellFile(file: VisualQaFile, violations: VisualQaViolation[]): vo
       '/api/v1/advanced/status',
       '/api/v1/advanced/mission/plan',
       '/api/v1/advanced/missions',
-      'Authorization',
-      'Bearer',
+      // Operator auth is an httpOnly cookie session now (token never in
+      // JS storage); the client must exchange it and send credentials.
+      '/api/v1/auth/session',
+      "credentials: 'same-origin'",
+      'X-VYNTHERYX-Operator',
       'API request failed',
     ];
     const missing = required.filter((m) => !content.includes(m));
@@ -316,7 +319,7 @@ function auditShellFile(file: VisualQaFile, violations: VisualQaViolation[]): vo
         violations,
         'visual-operator-controls-fake',
         rel,
-        `API client lost real endpoints/auth/error fallback (${missing.join(', ')}). Operator controls must send the bearer token to /api/v1 and always surface a non-empty error.`,
+        `API client lost real endpoints/auth/error fallback (${missing.join(', ')}). Operator controls must use the httpOnly cookie session (auth/session + same-origin credentials) and call /api/v1; bearer-token-in-JS is banned. Old check: send the bearer token to /api/v1 and always surface a non-empty error.`,
       );
     }
   }

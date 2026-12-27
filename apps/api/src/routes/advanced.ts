@@ -310,7 +310,7 @@ export function registerAdvancedRoutes(
       signals: { guardrailOk: b.guardrailOk, securityCritical: b.securityCritical, judgeScore: b.judgeScore ?? null },
       voter: async (agent, round) => {
         const base = votes.find((v: any) => String(v.agent) === agent) ?? { verdict: 'revise' };
-        return { agent, verdict: base.verdict, reasons: [`round ${round}: ${String(base.reasons?.[0] ?? 'initial assessment')}`] };
+        return { agent, verdict: base.verdict, source: base.source === 'llm' ? 'llm' : 'deterministic', reasons: [`round ${round}: ${String(base.reasons?.[0] ?? 'initial assessment')}`] };
       },
     });
     recordTrace({ ts: Date.now(), kind: 'multi-round-debate', ok: debate.final.decision === 'proceed' });

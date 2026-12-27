@@ -30,7 +30,7 @@ claims match the code, a runnable example, and a LICENSE.
   `reports/ml/patch-attempts.jsonl` — numbers/categories only, no code or
   prompts. The model is a gradient-boosting + logistic-regression ensemble
   with hashed text embeddings, dependency-free. It trains only after
-  **200+ real attempts** (~3 weeks at 10/day) and is used only if it beats
+  **200+ real attempts** (~6 weeks at the observed ~5 trainable attempts/day; 10/day was optimistic) and is used only if it beats
   the baseline; until then queue ordering uses a labelled heuristic.
   Details: [`docs/ML_PATCH_PREDICTOR.md`](docs/ML_PATCH_PREDICTOR.md).
 - **Glimmer judge:** Muse Glimmer 1.5 30B reviews each guardrail-passing
@@ -76,7 +76,7 @@ claims match the code, a runnable example, and a LICENSE.
    opinion, and agent debate + voting decides — with a security veto that
    can never be outvoted.
 6. **Verify:** auto-generated contract tests cover brand-new modules, then
-   the full suite runs (**149/149 API tests + 26 agent suites**). Failure
+   the full suite runs (API tests + 26 agent suites + web shell tests; exact count grows, see CI). Failure
    feeds the real output back for one repair retry; self-healing CI
    diagnosis explains the failure class.
 7. **Ship or stay honest:** verified patches commit; generated apps get
@@ -119,8 +119,12 @@ the root test command — was rebased cleanly, passed CI, and **merged on
 
 ### Honest v1 limits
 
-Debate is deterministic voting over core/judge signals, not multi-round
-LLM argument (free-tier quota). Embeddings are hashed, not hosted.
+Daily-loop debate is single-round: one core-agent LLM vote (when a
+provider answers) + deterministic Testing/Security votes + judge score.
+No LLM signal or judge < 50/100 forces "revise" — deterministic votes
+alone never manufacture a proceed/100. A bounded multi-round debate
+exists via API (`/advanced/debate/multi-round`) but the daily loop
+does not spend free-tier quota on it. Embeddings are hashed, not hosted.
 CI diagnosis is pattern-based and says `unknown` instead of guessing.
 Generated tests are contract tests. PR/multi-repo/release inputs come
 via API — no new GitHub polling. The ML predictor is collecting data
@@ -171,8 +175,9 @@ operator approval, and guardrails + executed tests still decide what ships:
 1. **Multi-round agent debate** — up to 3 rounds / 15 calls, voters see prior
    dissent; security veto can never be outvoted.
 2. **Sandbox execution** — allowlisted `node`/`npm` only, secrets stripped
-   from env, timeout + output cap. Honest limit: process isolation, not a
-   container/VM; network is not blocked.
+   from env, timeout + output cap. Honest limit: process isolation only,
+   NOT a container/VM and **no network isolation** — sandboxed code can
+   still reach the network. Never run untrusted code in it.
 3. **Visual QA agent** — executed source audit in tests, patch guardrails,
    issue closure and daily website verification (shell/pages wired, real
    `/api/v1` endpoints only, no mock/hardcoded data, non-empty errors,
@@ -199,7 +204,7 @@ Opt out with `VYNTHERYX_NEXT_LEVEL=0` or per-feature env vars in
 
 ## Repositories Created by VYNTHERYX
 
-Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish.
+Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish. Note: `applications/` in this repo holds 19 application folders (including unpublished, archived and near-duplicate old versions); only the published generated repos are listed below, one row per slug.
 
 <!-- VYNTHERYX:GENERATED-REPOS:START -->
 | Repository | What it does | Created |
