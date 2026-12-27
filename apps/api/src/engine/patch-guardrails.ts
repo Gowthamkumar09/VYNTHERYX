@@ -9,6 +9,8 @@
  * not a substitute for review.
  */
 
+import { auditWebPatch } from './visual-qa.js';
+
 export interface PatchFile {
   relativePath: string;
   content: string;
@@ -216,6 +218,12 @@ export function checkPatchGuardrails(
       });
     }
   }
+
+  // 6b. Visual QA gate: any web patch must keep the real shell/pages,
+  //     real /api/v1 endpoints, non-empty errors and mobile/contrast/
+  //     heading safeguards. Bot da61a3d gutted the shell behind fake
+  //     endpoints and mock data while tests passed; that cannot ship.
+  for (const v of auditWebPatch(files).violations) violations.push(v);
 
   // 7. Relevant-diff gate (anti fake-done): a feature/bug/security patch
   //    made only of tests/docs/reports does not implement anything.

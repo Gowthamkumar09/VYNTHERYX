@@ -81,7 +81,14 @@ Master switch: `VYNTHERYX_ADVANCED=0` disables the pack.
 
 Multi-round debate (`POST /advanced/debate/multi-round`), sandbox plan
 (`POST /advanced/sandbox/plan`; runner in `engine/next-level.ts`),
-visual QA (`POST /advanced/visual-qa`), dependency plan
+visual QA (`POST /advanced/visual-qa`; evidence-based pass — empty or
+desktop-only checks fail, mobile + desktop screenshot evidence required —
+plus the executed source audit in `engine/visual-qa.ts` that runs in the
+test suite, patch guardrails, issue closure and daily website
+verification: shell/pages wired, real `/api/v1` endpoints only, no
+mock/hardcoded data, non-empty errors, heading/contrast/overflow CSS
+safeguards, mobile viewport; honest limit: static+runtime source audit,
+no headless-browser pixel diff in CI), dependency plan
 (`POST /advanced/dependencies/plan`), issue triage draft
 (`POST /advanced/triage`), observability (`GET /advanced/observability`,
 operator-only, plus web page), fine-tune status

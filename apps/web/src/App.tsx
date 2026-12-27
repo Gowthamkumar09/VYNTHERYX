@@ -220,7 +220,7 @@ export function App() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#07090F] text-slate-100">
+    <div className="h-screen w-full max-w-full overflow-hidden flex bg-[#07090F] text-slate-100">
       <Sidebar
         activeSection={section}
         onSelectSection={setSection}

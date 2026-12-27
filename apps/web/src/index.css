@@ -70,3 +70,27 @@ button[class*="rounded-full"],a[class*="rounded-full"]{border-radius:9999px!impo
 [class~="bg-cyan-500"],[class~="bg-emerald-500"],[class~="bg-violet-500"]{background-color:#c9a227!important;color:#000!important}
 [class*="border-cyan"],[class*="border-violet"],[class*="border-emerald"]{border-color:rgba(201,162,39,.35)!important}
 [class*="from-"],[class*="via-"],[class*="to-"]{--tw-gradient-from:#141005!important;--tw-gradient-to:#000!important;--tw-gradient-stops:#141005,#000!important}
+
+/* Visual QA safeguards (2026-12-27): bot da61a3d shipped a clipped,
+   near-invisible heading, mobile overflow risk and tiny targets while
+   tests passed. These rules are audited by apps/api visual QA; removing
+   them fails the suite and the daily website-mission gate. */
+html, body, #root { max-width: 100%; min-height: 100%; }
+html, body { overflow-x: clip; }
+body { margin: 0; }
+img, svg, video, canvas { max-width: 100%; }
+h1, h2, h3, .font-display {
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  padding-block: 0.06em;
+}
+button, [role="button"], input, select, textarea { min-height: 44px; }
+:focus-visible { outline: 2px solid #e8c874; outline-offset: 2px; }
+@media (max-width: 768px) {
+  h1 { font-size: clamp(1.25rem, 6vw, 1.75rem); }
+  h2 { font-size: clamp(1rem, 4.5vw, 1.25rem); }
+  main { overflow-x: clip; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

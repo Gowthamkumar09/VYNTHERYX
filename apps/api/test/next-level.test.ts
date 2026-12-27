@@ -37,7 +37,11 @@ test('visual QA plan + analysis', () => {
   assert.equal(visualQaPlan('https://example.com').viewports.length, 3);
   const bad = analyzeVisualQa([{ viewport: 'mobile', width: 390, height: 844, horizontalOverflow: true, smallestTapTargetPx: 30 }]);
   assert.equal(bad.passed, false);
-  assert.equal(analyzeVisualQa([{ viewport: 'desktop', width: 1440, height: 900 }]).passed, true);
+  // Empty/desktop-only evidence can never pass (clipped mobile heading shipped that way).
+  assert.equal(analyzeVisualQa([]).passed, false);
+  assert.equal(analyzeVisualQa([{ viewport: 'desktop', width: 1440, height: 900 }]).passed, false);
+  const complete = (viewport: string, width: number, height: number) => ({ viewport, width, height, horizontalOverflow: false, consoleErrors: 0, smallestTapTargetPx: 44, lowContrastTexts: 0, screenshotPath: `${viewport}.png` });
+  assert.equal(analyzeVisualQa([complete('mobile', 390, 844), complete('desktop', 1440, 900)]).passed, true);
 });
 
 test('dependency plan risk + rollback contract', () => {

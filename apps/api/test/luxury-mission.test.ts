@@ -67,7 +67,15 @@ test('anti fake-done: real web diff + real test passes and can close', () => {
   const realPatch = [
     {
       relativePath: 'apps/web/src/index.css',
-      content: '.luxury { color: #d4af37; overflow-x: hidden; }',
+      content: [
+        '.luxury { color: #d4af37; }',
+        'html, body { overflow-x: clip; }',
+        'img, svg { max-width: 100%; }',
+        'h1 { line-height: 1.15; }',
+        'button { min-height: 44px; }',
+        ':focus-visible { outline: 2px solid #e8c874; }',
+        '@media (max-width: 768px) { h1 { font-size: 1.5rem; } }',
+      ].join('\n'),
     },
     {
       relativePath: 'apps/api/test/web-speed.test.ts',

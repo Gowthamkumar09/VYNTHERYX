@@ -16,7 +16,13 @@ import {
   checkIssueClosureGuardrails,
   checkPatchGuardrails,
   formatGuardrailViolations,
+  isWebsiteDesignTask,
 } from './patch-guardrails.js';
+import {
+  auditWebSource,
+  formatVisualQaViolations,
+  type VisualQaFile,
+} from './visual-qa.js';
 import {
   scoreAgentEval,
   summariseEvals,
@@ -188,6 +194,34 @@ export function shouldSkipBaselineTest(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   return env.CI === 'true' && env.VYNTHERYX_DAILY_BASELINE_TEST !== '1';
+}
+
+/** Read the whole web source tree for the executed visual QA audit. */
+export function readWebSourceFiles(repoPath: string): VisualQaFile[] {
+  const files: VisualQaFile[] = [];
+  const indexHtml = path.join(repoPath, 'apps/web/index.html');
+  if (fs.existsSync(indexHtml)) {
+    files.push({
+      relativePath: 'apps/web/index.html',
+      content: fs.readFileSync(indexHtml, 'utf8'),
+    });
+  }
+  const srcDir = path.join(repoPath, 'apps/web/src');
+  const walk = (dir: string): void => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(tsx?|css)$/.test(entry.name)) {
+        files.push({
+          relativePath: path.relative(repoPath, full).replace(/\\/g, '/'),
+          content: fs.readFileSync(full, 'utf8'),
+        });
+      }
+    }
+  };
+  walk(srcDir);
+  return files;
 }
 
 /**
@@ -1340,16 +1374,52 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           );
 
           testsExecuted++;
-          log(`task ${taskIdx + 1} verifying: typecheck + tests`);
+          const webTouched =
+            changedRelPaths.some((rel) => rel.startsWith('apps/web/')) ||
+            isWebsiteDesignTask({
+              title: task.title,
+              problem: task.problem,
+              expectedBehavior: task.expectedBehavior,
+              acceptanceCriteria: task.acceptanceCriteria,
+              category: task.category,
+            });
+          log(
+            `task ${taskIdx + 1} verifying: typecheck + tests${webTouched && targetRepoInfo.isMain ? ' + visual QA + web build' : ''}`,
+          );
           verifyOut = '';
           if (targetRepoInfo.isMain) {
+            // Executed visual QA: a website patch ships only if the
+            // whole shell/pages/endpoints/CSS safeguards still audit
+            // clean (bot da61a3d gutted the shell while tests passed).
+            let visualQaLine = '';
+            if (webTouched) {
+              const visualQa = auditWebSource(
+                readWebSourceFiles(targetRepoInfo.path),
+              );
+              if (!visualQa.ok) {
+                throw new Error(
+                  `Visual QA failed: ${formatVisualQaViolations(visualQa)}`,
+                );
+              }
+              visualQaLine = `Visual QA passed: ${visualQa.checkedFiles} web files, viewports ${visualQa.viewports.map((v) => `${v.name} ${v.width}x${v.height}`).join(', ')} (static+runtime source audit; no headless browser in CI).`;
+              log(`task ${taskIdx + 1} ${visualQaLine}`);
+            }
             const tc = await runNpmCommand(
               ['run', 'typecheck'],
               targetRepoInfo.path,
               60000,
             );
             const tr = await runNpmCommand(['test'], targetRepoInfo.path, 90000);
-            verifyOut = `${tc.stdout}\n${tr.stdout}`.trim();
+            let webBuildOut = '';
+            if (webTouched) {
+              const wb = await runNpmCommand(
+                ['run', 'build', '--workspace=@vyntheryx/web'],
+                targetRepoInfo.path,
+                120000,
+              );
+              webBuildOut = wb.stdout;
+            }
+            verifyOut = `${visualQaLine}\n${tc.stdout}\n${tr.stdout}\n${webBuildOut}`.trim();
           } else {
             const tr = await execFileAsync(
               process.execPath,

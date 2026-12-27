@@ -103,24 +103,46 @@ export async function runSandboxed(params: { command: string; args?: string[]; c
 }
 
 // 3. Visual QA: viewport plan + analysis of supplied screenshot/check
-// results (overflow, contrast, tap targets, console errors). Capture is
-// done by caller/browser; this never posts anywhere.
-export interface VisualCheck { viewport: string; width: number; height: number; horizontalOverflow?: boolean; consoleErrors?: number; smallestTapTargetPx?: number; lowContrastTexts?: number; screenshotPath?: string }
+// results. A pass is evidence-based: empty or desktop-only checks can
+// never pass (that is how a clipped mobile heading shipped). Capture is
+// done by caller/browser; the executed source audit lives in
+// visual-qa.ts and runs in tests + the daily website gate.
+export interface VisualCheck {
+  viewport: string; width: number; height: number;
+  horizontalOverflow?: boolean; consoleErrors?: number;
+  smallestTapTargetPx?: number; lowContrastTexts?: number;
+  screenshotPath?: string; clippedHeadings?: number; blankErrors?: number;
+  fakeEndpoints?: number; mockData?: boolean; shellPagesMissing?: string[];
+}
 export function visualQaPlan(url: string) {
   const safe = /^https?:\/\//.test(url) ? url.slice(0, 300) : '';
   return { url: safe, viewports: [
     { name: 'mobile', width: 390, height: 844 }, { name: 'tablet', width: 768, height: 1024 }, { name: 'desktop', width: 1440, height: 900 },
-  ], checks: ['horizontal-overflow', 'console-errors', 'tap-targets>=44px', 'contrast', 'screenshot-diff'] };
+  ], checks: ['horizontal-overflow', 'console-errors', 'tap-targets>=44px', 'contrast', 'clipped-headings', 'blank-errors', 'fake-endpoints', 'mock-data', 'shell-pages-wired', 'screenshot-diff'] };
 }
 export function analyzeVisualQa(checks: VisualCheck[]) {
   const issues: string[] = [];
-  for (const c of checks.slice(0, 10)) {
-    if (c.horizontalOverflow) issues.push(`${c.viewport}: horizontal overflow`);
-    if ((c.consoleErrors ?? 0) > 0) issues.push(`${c.viewport}: ${c.consoleErrors} console error(s)`);
-    if (c.smallestTapTargetPx !== undefined && c.smallestTapTargetPx < 44) issues.push(`${c.viewport}: tap target ${c.smallestTapTargetPx}px < 44px`);
-    if ((c.lowContrastTexts ?? 0) > 0) issues.push(`${c.viewport}: ${c.lowContrastTexts} low-contrast text(s)`);
+  const supplied = checks.slice(0, 10);
+  if (supplied.length === 0) issues.push('no visual checks supplied: empty evidence cannot pass');
+  if (!supplied.some((c) => c.width <= 430)) issues.push('missing mobile viewport check (<=430px): mobile perfect is unverified');
+  if (!supplied.some((c) => c.width >= 1024)) issues.push('missing desktop viewport check (>=1024px)');
+  for (const c of supplied) {
+    if (c.horizontalOverflow === undefined) issues.push(`${c.viewport}: horizontal overflow not checked`);
+    else if (c.horizontalOverflow) issues.push(`${c.viewport}: horizontal overflow`);
+    if (c.consoleErrors === undefined) issues.push(`${c.viewport}: console errors not checked`);
+    else if (c.consoleErrors > 0) issues.push(`${c.viewport}: ${c.consoleErrors} console error(s)`);
+    if (c.smallestTapTargetPx === undefined) issues.push(`${c.viewport}: tap targets not checked`);
+    else if (c.smallestTapTargetPx < 44) issues.push(`${c.viewport}: tap target ${c.smallestTapTargetPx}px < 44px`);
+    if (c.lowContrastTexts === undefined) issues.push(`${c.viewport}: contrast not checked`);
+    else if (c.lowContrastTexts > 0) issues.push(`${c.viewport}: ${c.lowContrastTexts} low-contrast text(s)`);
+    if ((c.clippedHeadings ?? 0) > 0) issues.push(`${c.viewport}: ${c.clippedHeadings} clipped heading(s)`);
+    if ((c.blankErrors ?? 0) > 0) issues.push(`${c.viewport}: ${c.blankErrors} blank error message(s)`);
+    if ((c.fakeEndpoints ?? 0) > 0) issues.push(`${c.viewport}: ${c.fakeEndpoints} fake endpoint call(s)`);
+    if (c.mockData) issues.push(`${c.viewport}: mock/sample data shown as real`);
+    if ((c.shellPagesMissing ?? []).length > 0) issues.push(`${c.viewport}: shell pages missing: ${(c.shellPagesMissing ?? []).join(', ')}`);
+    if (!c.screenshotPath) issues.push(`${c.viewport}: no screenshot evidence supplied`);
   }
-  return { passed: issues.length === 0, issues, checkedViewports: checks.length, summary: issues.length ? `Visual QA: ${issues.length} issue(s).` : 'Visual QA: all supplied checks passed.' };
+  return { passed: issues.length === 0, issues, checkedViewports: supplied.length, summary: issues.length ? `Visual QA: ${issues.length} issue(s).` : 'Visual QA: mobile + desktop evidence passed.' };
 }
 
 // 4. Dependency upgrade bot: plan only + test/rollback contract. Applying

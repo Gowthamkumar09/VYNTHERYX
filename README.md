@@ -173,8 +173,12 @@ operator approval, and guardrails + executed tests still decide what ships:
 2. **Sandbox execution** — allowlisted `node`/`npm` only, secrets stripped
    from env, timeout + output cap. Honest limit: process isolation, not a
    container/VM; network is not blocked.
-3. **Visual QA agent** — mobile/tablet/desktop viewport plan plus overflow,
-   console-error, tap-target and contrast analysis of supplied checks.
+3. **Visual QA agent** — executed source audit in tests, patch guardrails,
+   issue closure and daily website verification (shell/pages wired, real
+   `/api/v1` endpoints only, no mock/hardcoded data, non-empty errors,
+   heading/contrast/overflow safeguards, mobile viewport) plus
+   evidence-based mobile+desktop check analysis. Honest limit: no
+   headless-browser pixel diff in CI; human screenshot is final word.
 4. **Dependency upgrade bot** — risk-ranked upgrade plan, one package at a
    time, sandbox tests, rollback on failure; majors need operator approval.
 5. **Issue auto-triage** — labels, priority, suggested agent and duplicate
