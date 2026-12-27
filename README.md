@@ -219,4 +219,5 @@ Every repository below was built, tested and published autonomously by VYNTHERYX
 | [worldshop-realtime-editor](https://github.com/Gowthamkumar09/worldshop-realtime-editor) | A lightweight Python application enabling training-free in-rollout editing of autoregressive world model states. | 2026-12-26 |
 | [worldshop-scene-editing](https://github.com/Gowthamkumar09/worldshop-scene-editing) | A Python developer tool for intercepting and editing chunks in interactive autoregressive world model generation pipelines without retraining. | 2026-12-26 |
 | [edgecase-ehr-diagnostic-tool](https://github.com/Gowthamkumar09/edgecase-ehr-diagnostic-tool) | A lightweight Python CLI that loads a small built‑in rare‑case knowledge base and predicts a diagnosis from given symptoms using simple rule‑based matching, demonstrating how anomalous EHR data can be | 2026-12-27 |
+| [large-deletion-scanner](https://github.com/Gowthamkumar09/large-deletion-scanner) | Scans diff statistics to detect and flag unusually large code deletions before merge. | 2026-12-28 |
 <!-- VYNTHERYX:GENERATED-REPOS:END -->
