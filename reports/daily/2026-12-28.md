@@ -73,3 +73,188 @@ ML patch predictor: collecting dataset (34/200 trainable attempts, 3 verified); 
 - [Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect: Patch guardrails rejected: [destructive-diff] apps/web/src/App.tsx: Patch deletes 89% of apps/web/src/App.tsx (534 -> 60 lines); at most 30% may be deleted. Destructive rewrites need human review; make the smallest verified slice instead of replacing the file.; [visual-shell-gutted] apps/web/src/App.tsx: App shell is missing wired pages/markers (CommandCenterPage, GlobalIntelligencePage, CognitiveEnginePage, ThinkSpacePage, AppFactoryLibraryPage, WorkforceMissionsPage, MissionControlPage, ObservabilityPage, GithubEcosystemPage, OperationsCenterPage, GrowthPublicityPage, MemoryPage, SettingsVaultPage, Sidebar, ErrorBoundary, mission_control, observability, api.health, Public read-only, Operator unlock). A redesign must keep every page, the sidebar, Mission Control approval, Observability and the public read-only vs operator model; replacing the shell with a landing page is fake-done (da61a3d).
 - [Mission] Find duplicate code and remove safely: Patch guardrails rejected: [destructive-diff] apps/api/src/engine/mission-queue.ts: Patch deletes 99% of apps/api/src/engine/mission-queue.ts (348 -> 4 lines); at most 30% may be deleted. Destructive rewrites need human review; make the smallest verified slice instead of replacing the file.
 - [Mission] Add security check for leaked secrets: Repair retry capped: task already used 02:37 (cap 05:00); deferring instead of eating the run budget.
+
+## Run 2026-12-28T07:21:28.656Z · trigger `cli`
+
+- **Trigger:** `cli`
+- **Repositories Inspected:** 1
+- **Issues Discovered:** 10 · **Issues Created:** 0
+- **Tests Executed:** 1 (**Passed:** 0, **Failed:** 1)
+- **Daily Commit Target:** 10 · **Created:** 0 · **Pushed:** 0 · **Verified on GitHub:** 0
+- **Updated Repositories:** None
+## Security Findings
+No leaked secrets or security blocks detected.
+## Pending / Unmet Target
+- Issue-driven queue (github): #50 [Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect · #51 [Mission] Find duplicate code and remove safely · #52 [Mission] Add security check for leaked secrets · #53 [Mission] Improve Mission Control error messages · #45 Add manifest cache invalidation on file change for AI‑ML Engineer · #48 Add comprehensive unit tests for manifest validation utility · #41 Add edge‑case unit tests for C Engineer agent CLI handling of missing source files and compilation failures · #54 Add structured logging with correlation IDs across shared modules
+- Self-improve gate skipped "Implement dynamic command-line parameter sanitization and injection defense in shared CLI" (self-feature daily cap reached).
+- Self-improve gate skipped "Add automated telemetry drift check during manifest schema validation" (self-feature daily cap reached).
+- Self-improvement queue (2 reserved slot(s)): Add automated deadlock and concurrency health probe to agent execution loops [score 100] · Add memory footprint monitoring and leak detection in AI-ML agent execution lifecycle [score 90]
+- Mission-first ordering: 4 approved mission task(s) run first; 6min of the 12min budget reserved for them. Queue: [Mission] Redesign VYNTHERYX website luxury aesthe · [Mission] Find duplicate code and remove safely · [Mission] Add security check for leaked secrets · [Mission] Improve Mission Control error messages · Add manifest cache invalidation on file change for · Add comprehensive unit tests for manifest validati · Add automated deadlock and concurrency health prob · Add edge‑case unit tests for C Engineer agent CLI  · Add structured logging with correlation IDs across · Add memory footprint monitoring and leak detection
+- [Mission] Find duplicate code and remove safely (guardrail rejection)
+- Time budget 12min reached; 8 queued task(s) deferred to next run: [Mission] Add security check for leaked secrets · [Mission] Improve Mission Control error messages · Add manifest cache invalidation on file change for AI‑ML Engineer · Add comprehensive unit tests for manifest validation utility · Add automated deadlock and concurrency health probe to agent execution loops · Add edge‑case unit tests for C Engineer agent CLI handling of missing source files and compilation failures · Add structured logging with correlation IDs across shared modules · Add memory footprint monitoring and leak detection in AI-ML agent execution lifecycle
+- 10 of 10 daily target commits remain unmet (only verified, legitimate improvements are committed).
+## Agent Evaluations
+Average patch score: 10/100 across 1 patch(es).
+- Backend Agent: avg 10/100 over 1 patch(es)
+## Core Agents
+Core agents: 2 pre-review call(s) (backend-agent:unavailable · backend-agent:unavailable); guidance fed into patch prompts (advisory; guardrails + tests decide).
+## Advanced Features
+Debate/security scans: 1 patch(es) scanned; memory recalls: 2. [Mission] Redesign VYNTHERYX website luxury aesthetic, mobil: Debate: revise (score 24, proceed 3.0 / revise 0.0 / reject 0.0, veto: no LLM signal (deterministic votes only; agents unavailable)). Smart router, auto-tests, self-healing CI, PR reviewer, mission control, multi-repo and release drafts are available via /api/v1/advanced/* (operator-only writes; see docs/ADVANCED_FEATURES.md).
+## ML Patch Predictor
+ML patch predictor: collecting dataset (38/200 trainable attempts, 3 verified); heuristic ordering, no model trained yet (~5 more week(s) at ~5 trainable attempts/day).
+## Failed Operations
+- [Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect: Command failed: npm test
+uites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 47.196312
+
+=== agents/github-agent (agent.test.mjs) ===
+✔ validates conventional commit message format (0.658371ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 47.816815
+
+=== agents/idea-intelligence-agent (agent.test.mjs) ===
+✔ detects semantic overlap against existing portfolio titles (0.756268ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 47.883445
+
+=== agents/java-engineer (agent.test.mjs) ===
+✔ validates Java class naming and Runtime.exec hygiene (0.612992ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 48.479637
+
+=== agents/javascript-engineer (agent.test.mjs) ===
+✔ validates Node ESM package manifest and syntax check (25.744999ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 72.606498
+
+=== agents/performance-agent (agent.test.mjs) ===
+✔ computes deterministic latency percentiles (0.581645ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 47.482221
+
+=== agents/product-strategist (agent.test.mjs) ===
+✔ scores high-feasibility high-impact opportunities as build (0.589787ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 49.92143
+
+=== agents/python-engineer (agent.test.mjs) ===
+✔ detects unsafe Python patterns and recognizes tests (0.656587ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.717342
+
+=== agents/quality-monitoring-agent (agent.test.mjs) ===
+✔ detects hardcoded token patterns accurately (0.982167ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.518313
+
+=== agents/release-management-agent (agent.test.mjs) ===
+✔ computes deterministic SemVer bump from commit history (0.812001ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 49.307697
+
+=== agents/research-agent (agent.test.mjs) ===
+✔ blocks loopback/private SSRF hosts and extracts keywords (1.879647ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 49.312565
+
+=== agents/security-agent (agent.test.mjs) ===
+✔ flags leaked credentials and eval calls (0.988387ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 48.401934
+
+=== agents/software-architect (agent.test.mjs) ===
+✔ detects circular import cycles accurately (1.266755ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 54.65172
+
+=== agents/testing-agent (agent.test.mjs) ===
+✔ discovers test files inside repository (1.102739ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 49.837795
+skip agents/web: no manifest.json (not a registered agent), 1 test file(s) not run
+
+agent tests: 26 suite(s), 30 file(s), 2 failing suite(s)
+- [Mission] Find duplicate code and remove safely: Patch guardrails rejected: [destructive-diff] apps/api/src/engine/mission-queue.ts: Patch deletes 99% of apps/api/src/engine/mission-queue.ts (348 -> 4 lines); at most 30% may be deleted. Destructive rewrites need human review; make the smallest verified slice instead of replacing the file.
