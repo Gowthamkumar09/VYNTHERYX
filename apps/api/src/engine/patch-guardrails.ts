@@ -40,6 +40,39 @@ export interface PatchGuardrailContext {
   humanScreenshotApproved?: boolean;
 }
 
+/**
+ * Small-slice contract shared by the patch prompt and the guardrails.
+ * Overnight 2026-12-28 the bot again proposed gutting App.tsx
+ * (534 -> 18 lines) and advanced.ts (100% deleted) for missions
+ * #50/#51: the prompt asked for complete file contents with no size
+ * limit while target files were truncated in the prompt and output
+ * was capped, so a short replacement was the easiest reply. The
+ * prompt now forbids that shape and the guardrails below reject it
+ * before verification, with repair feedback naming the smaller slice.
+ */
+export const SMALL_SLICE_LIMITS = {
+  maxFiles: 6,
+  maxDiffLines: 700,
+  /** Existing files at/above this size may not be rewritten wholesale. */
+  largeFileLines: 250,
+  /** Fraction of a large file's lines that must survive verbatim. */
+  largeFilePreservation: 0.85,
+  /** Net deletion beyond this fraction of any sizable file is blocked. */
+  maxDeletionRatio: 0.3,
+} as const;
+
+export const SMALL_SLICE_PROMPT_CONTRACT =
+  'SMALL-SLICE CONTRACT (guardrails reject violations before tests run): ' +
+  `change at most ${SMALL_SLICE_LIMITS.maxFiles} files and at most ${SMALL_SLICE_LIMITS.maxDiffLines} changed lines total. ` +
+  'Never rewrite, replace, or shorten an existing large file ' +
+  `(>= ${SMALL_SLICE_LIMITS.largeFileLines} lines, e.g. apps/web/src/App.tsx, apps/api/src/app.ts, apps/api/src/engine/advanced.ts): ` +
+  'preserve at least 85% of its lines verbatim and delete at most 30% of any file. ' +
+  'If the full file does not fit your output, do NOT return a shortened version of it. ' +
+  'Instead pick the smallest verified slice that fits: edit a small existing file, ' +
+  'add one small new module plus an executed test, or change only CSS/copy in one ' +
+  'small web file, and say in the rationale that the rest stays for a later slice. ' +
+  'A partial slice that ships beats a destructive rewrite that is rejected.';
+
 /** Marker a human adds to a website issue after checking screenshots. */
 export const SCREENSHOT_APPROVAL_RE =
   /screenshot[- ]approved\s*[:=]\s*(yes|true|@\S+)|\[x\][^\n]*screenshot/i;
@@ -240,26 +273,89 @@ export function checkPatchGuardrails(
     }
   }
 
-  // 6a. Destructive-diff guard: a patch that deletes most of an existing
-  //     file (bot da61a3d gutted App.tsx) is blocked, not shipped.
-  //     Threshold: previous >= 40 lines and new content keeps < 40%.
+  // 6a. Small-slice guards: destructive deletions, wholesale rewrites of
+  //     large files, and oversized patches are blocked, not shipped
+  //     (bot da61a3d gutted App.tsx; 2026-12-28 it proposed the same
+  //     for #50/#51 and only the old >60%-deletion rule caught it).
+  if (files.length > SMALL_SLICE_LIMITS.maxFiles) {
+    violations.push({
+      rule: 'oversized-patch',
+      path: '(patch)',
+      message:
+        `Patch changes ${files.length} files; the small-slice cap is ` +
+        `${SMALL_SLICE_LIMITS.maxFiles}. Split it: ship one verified slice now, ` +
+        'leave the rest for a later task.',
+    });
+  }
   if (context?.previousFiles) {
+    let diffLines = 0;
     for (const file of files) {
       const rel = file.relativePath.replace(/\\/g, '/');
       const prev = context.previousFiles[rel];
-      if (typeof prev !== 'string') continue;
-      const prevLines = prev.split('\n').length;
-      const newLines = (file.content ?? '').split('\n').length;
-      if (prevLines >= 40 && newLines < prevLines * 0.4) {
+      const next = file.content ?? '';
+      if (typeof prev !== 'string' || prev === '') {
+        diffLines += next.split('\n').length;
+        continue;
+      }
+      const prevLineList = prev.split('\n');
+      const newLineList = next.split('\n');
+      const prevLines = prevLineList.length;
+      const newLines = newLineList.length;
+      // Multiset line preservation: how much of the old file survives
+      // verbatim, regardless of position.
+      const remaining = new Map<string, number>();
+      for (const line of newLineList) {
+        remaining.set(line, (remaining.get(line) ?? 0) + 1);
+      }
+      let preserved = 0;
+      for (const line of prevLineList) {
+        const count = remaining.get(line) ?? 0;
+        if (count > 0) {
+          preserved++;
+          remaining.set(line, count - 1);
+        }
+      }
+      diffLines += prevLines - preserved + (newLines - preserved);
+      if (
+        prevLines >= 40 &&
+        newLines < prevLines * (1 - SMALL_SLICE_LIMITS.maxDeletionRatio)
+      ) {
         violations.push({
           rule: 'destructive-diff',
           path: rel,
           message:
             `Patch deletes ${Math.round((1 - newLines / prevLines) * 100)}% of ${rel} ` +
-            `(${prevLines} -> ${newLines} lines). Destructive rewrites need human review; ` +
-            'make the smallest verified slice instead of replacing the file.',
+            `(${prevLines} -> ${newLines} lines); at most ` +
+            `${Math.round(SMALL_SLICE_LIMITS.maxDeletionRatio * 100)}% may be deleted. ` +
+            'Destructive rewrites need human review; make the smallest ' +
+            'verified slice instead of replacing the file.',
+        });
+      } else if (
+        prevLines >= SMALL_SLICE_LIMITS.largeFileLines &&
+        preserved < prevLines * SMALL_SLICE_LIMITS.largeFilePreservation
+      ) {
+        violations.push({
+          rule: 'large-file-rewrite',
+          path: rel,
+          message:
+            `Patch rewrites large file ${rel}: only ${preserved}/${prevLines} ` +
+            `lines (${Math.round((preserved / prevLines) * 100)}%) survive verbatim; ` +
+            `at least ${Math.round(SMALL_SLICE_LIMITS.largeFilePreservation * 100)}% must. ` +
+            'Do not return a shortened or re-authored version of a large file. ' +
+            'Pick a smaller slice: edit a small file, add one small module ' +
+            'plus an executed test, or change only CSS/copy in one small file.',
         });
       }
+    }
+    if (diffLines > SMALL_SLICE_LIMITS.maxDiffLines) {
+      violations.push({
+        rule: 'oversized-patch',
+        path: '(patch)',
+        message:
+          `Patch changes about ${diffLines} lines; the small-slice cap is ` +
+          `${SMALL_SLICE_LIMITS.maxDiffLines}. Split it into one verified ` +
+          'slice now and leave the rest for a later task.',
+      });
     }
   }
 

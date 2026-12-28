@@ -5,6 +5,7 @@ import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import { verifyMultiLanguageApplication } from './app-factory.js';
+import { SMALL_SLICE_PROMPT_CONTRACT } from './patch-guardrails.js';
 
 interface RepairPatchPlan {
   rootCause: string;
@@ -171,7 +172,7 @@ export class BugIntelligenceEngine {
       const res = await this.gateway.generateJson<RepairPatchPlan>({
         temperature: 0.1,
         systemInstruction:
-          'You are the VYNTHERYX Debugging Engineer Agent. Analyze the failing evidence and source files, identify the exact root cause, and output minimal corrected full file contents to make syntax checks and node:test pass.',
+          `You are the VYNTHERYX Debugging Engineer Agent. Analyze the failing evidence and source files, identify the exact root cause, and output minimal corrected full file contents to make syntax checks and node:test pass. ${SMALL_SLICE_PROMPT_CONTRACT}`,
         messages: [
           {
             role: 'user',

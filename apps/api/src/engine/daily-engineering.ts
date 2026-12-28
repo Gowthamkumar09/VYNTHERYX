@@ -17,6 +17,7 @@ import {
   checkPatchGuardrails,
   formatGuardrailViolations,
   isWebsiteDesignTask,
+  SMALL_SLICE_PROMPT_CONTRACT,
 } from './patch-guardrails.js';
 import { acquireRunLock, appendDailyReport } from './run-lock.js';
 import {
@@ -1136,7 +1137,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             temperature: 0.15,
             maxTokens: 6144,
             systemInstruction: `You are ${task.assignedAgent} inside VYNTHERYX executing a genuine engineering improvement.
-Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact. TEST PATH CONTRACT: tests only count in executed locations — apps/api/test/*.test.ts or agents/<agent>/test/<any-name>.test.mjs (root npm test runs every agents/*/test/*.test.mjs, including _shared, from that agent's own directory). Name every test file *.test.mjs; never put helper/non-test modules under a test/ folder, and never put tests in test/, tests/, or __tests__/ at repo root; guardrails reject unexecuted test files. ANTI FAKE-DONE: never write a test that only asserts mock/literal values defined inside the test; import the real code. A website/design task must change real apps/web/ files or it will be rejected and the issue stays open.`,
+Produce exact, syntactically valid, tested file contents. Never make empty or cosmetic edits. Keep existing exports and tests intact. TEST PATH CONTRACT: tests only count in executed locations — apps/api/test/*.test.ts or agents/<agent>/test/<any-name>.test.mjs (root npm test runs every agents/*/test/*.test.mjs, including _shared, from that agent's own directory). Name every test file *.test.mjs; never put helper/non-test modules under a test/ folder, and never put tests in test/, tests/, or __tests__/ at repo root; guardrails reject unexecuted test files. ANTI FAKE-DONE: never write a test that only asserts mock/literal values defined inside the test; import the real code. A website/design task must change real apps/web/ files or it will be rejected and the issue stays open. ${SMALL_SLICE_PROMPT_CONTRACT}`,
             messages: [
               {
                 role: 'user',
@@ -1145,7 +1146,10 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
                   `Task: ${task.title} (${task.category}, priority=${task.priority})`,
                   `Problem: ${task.problem}`,
                   `Expected: ${task.expectedBehavior}`,
-                  `Current Target Files:\n${JSON.stringify(currentFiles, null, 2)}`,
+                  // Target contents are truncated at 10k chars above, so a
+                  // large file shown here is incomplete: re-emitting it
+                  // would gut the unseen remainder. Name that explicitly.
+                  `Current Target Files (each truncated at 10000 chars; a truncated large file must NOT be re-emitted or shortened — choose a smaller slice instead):\n${JSON.stringify(currentFiles, null, 2)}`,
                   ...(coreGuidance ? [coreGuidance] : []),
                   ...(advancedGuidance ? [advancedGuidance] : []),
                   ...(repairFeedback
@@ -1286,7 +1290,9 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           }
           if (!guardrails.ok) logAttempt(0, 'guardrail', null, true);
           if (!guardrails.ok && attempt === 0) {
-            repairFeedback = `Patch guardrails rejected: ${formatGuardrailViolations(guardrails)}`;
+            repairFeedback =
+              `Patch guardrails rejected: ${formatGuardrailViolations(guardrails)} ` +
+              `Retry with a smaller slice only. ${SMALL_SLICE_PROMPT_CONTRACT}`;
             continue;
           }
           if (!guardrails.ok) {
