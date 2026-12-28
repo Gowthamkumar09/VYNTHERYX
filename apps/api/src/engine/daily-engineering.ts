@@ -197,6 +197,26 @@ export function shouldSkipBaselineTest(
   return env.CI === 'true' && env.VYNTHERYX_DAILY_BASELINE_TEST !== '1';
 }
 
+/**
+ * A failed task only counts as a failed test run when verification
+ * actually executed during that task and did not pass. Guardrail
+ * rejections and provider failures happen before any test runs, and a
+ * commit failure after a green verification is not a test failure;
+ * counting either produced reports like "Tests Executed: 0 (Passed: 0,
+ * Failed: 1)" (2026-12-28).
+ */
+export function shouldCountTestFailure(counters: {
+  executedBefore: number;
+  passedBefore: number;
+  executedNow: number;
+  passedNow: number;
+}): boolean {
+  return (
+    counters.executedNow > counters.executedBefore &&
+    counters.passedNow === counters.passedBefore
+  );
+}
+
 /** Read the whole web source tree for the executed visual QA audit. */
 export function readWebSourceFiles(repoPath: string): VisualQaFile[] {
   const files: VisualQaFile[] = [];
@@ -1081,6 +1101,8 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             // Dataset logging must never abort a run.
           }
         };
+        const testsExecutedBeforeTask = testsExecuted;
+        const testsPassedBeforeTask = testsPassed;
         try {
           // One repair retry: if verification fails, roll back and feed the
           // real failure output to the model once instead of giving up.
@@ -1584,7 +1606,16 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             }),
           );
         } catch (err) {
-          testsFailed++;
+          if (
+            shouldCountTestFailure({
+              executedBefore: testsExecutedBeforeTask,
+              passedBefore: testsPassedBeforeTask,
+              executedNow: testsExecuted,
+              passedNow: testsPassed,
+            })
+          ) {
+            testsFailed++;
+          }
           // Rollback unverified files!
           for (const [full, orig] of backups.entries()) {
             if (orig === null) {

@@ -14,12 +14,51 @@ import {
   dailyRunOutcome,
   formatElapsed,
   shouldCommitDailyReport,
+  shouldCountTestFailure,
   shouldSkipBaselineTest,
 } from '../src/engine/daily-engineering.js';
 import {
   resolvePythonCommand,
   verifyMultiLanguageApplication,
 } from '../src/engine/app-factory.js';
+
+test('guardrail rejection before any test runs is not a test failure', () => {
+  // 2026-12-28 report read "Tests Executed: 0 (Passed: 0, Failed: 1)"
+  // because the task catch counted every failure as a failed test run.
+  assert.equal(
+    shouldCountTestFailure({
+      executedBefore: 0,
+      passedBefore: 0,
+      executedNow: 0,
+      passedNow: 0,
+    }),
+    false,
+  );
+});
+
+test('verification that ran and did not pass is a test failure', () => {
+  assert.equal(
+    shouldCountTestFailure({
+      executedBefore: 1,
+      passedBefore: 1,
+      executedNow: 2,
+      passedNow: 1,
+    }),
+    true,
+  );
+});
+
+test('commit failure after green verification is not a test failure', () => {
+  assert.equal(
+    shouldCountTestFailure({
+      executedBefore: 0,
+      passedBefore: 0,
+      executedNow: 1,
+      passedNow: 1,
+    }),
+    false,
+  );
+});
 
 test('daily report is committed in Actions / when opted in, not locally by default', () => {
   assert.equal(shouldCommitDailyReport({ GITHUB_ACTIONS: 'true' }), true);
