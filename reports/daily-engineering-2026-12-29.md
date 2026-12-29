@@ -66,3 +66,35 @@ ML patch predictor: collecting dataset (58/200 trainable attempts, 4 verified); 
 - [Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect: Patch guardrails rejected: [destructive-diff] apps/web/src/index.css: Patch deletes 59% of apps/web/src/index.css (97 -> 40 lines); at most 30% may be deleted. Destructive rewrites need human review; make the smallest verified slice instead of replacing the file.; [visual-css-safeguards-missing] apps/web/src/index.css: index.css lost the visual QA safeguard: overflow-x clip/hidden on html/body. Keep the safeguard block at the end of index.css; removing it reopens clipped headings, mobile overflow and tiny tap targets.
 - [Mission] Add security check for leaked secrets: Patch guardrails rejected: [destructive-diff] apps/api/src/ai/gateway.ts: Patch deletes 100% of apps/api/src/ai/gateway.ts (673 -> 1 lines); at most 30% may be deleted. Destructive rewrites need human review; make the smallest verified slice instead of replacing the file.
 - [Mission] Improve Mission Control error messages: Repair retry capped: task already used 01:40 (cap 05:00); deferring instead of eating the run budget.
+
+## Run 2026-12-29T15:06:57.337Z · trigger `cli`
+
+- **Trigger:** `cli`
+- **Repositories Inspected:** 1
+- **Issues Discovered:** 10 · **Issues Created:** 0
+- **Tests Executed:** 0 (**Passed:** 0, **Failed:** 0)
+- **Daily Commit Target:** 10 · **Created:** 0 · **Pushed:** 0 · **Verified on GitHub:** 0
+- **Updated Repositories:** None
+## Security Findings
+No leaked secrets or security blocks detected.
+## Pending / Unmet Target
+- Issue-driven queue (github): #50 [Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect · #52 [Mission] Add security check for leaked secrets · #53 [Mission] Improve Mission Control error messages · #45 Add manifest cache invalidation on file change for AI‑ML Engineer · #48 Add comprehensive unit tests for manifest validation utility · #41 Add edge‑case unit tests for C Engineer agent CLI handling of missing source files and compilation failures · #54 Add structured logging with correlation IDs across shared modules
+- Self-improvement queue (2 reserved slot(s)): Add health‑check CLI command for operator visibility [score 100] · Introduce automatic retry logic for manifest loading [score 100] · Add execution telemetry logging for agents [score 90]
+- Mission-first ordering: 3 approved mission task(s) run first; 6min of the 12min budget reserved for them. Queue: [Mission] Redesign VYNTHERYX website luxury aesthe · [Mission] Add security check for leaked secrets · [Mission] Improve Mission Control error messages · Add manifest cache invalidation on file change for · Add comprehensive unit tests for manifest validati · Add health‑check CLI command for operator visibili · Add edge‑case unit tests for C Engineer agent CLI  · Add structured logging with correlation IDs across · Introduce automatic retry logic for manifest loadi · Add execution telemetry logging for agents
+- [Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect (guardrail rejection)
+- [Mission] Add security check for leaked secrets (guardrail rejection)
+- Time budget 12min reached; 7 queued task(s) deferred to next run: Add manifest cache invalidation on file change for AI‑ML Engineer · Add comprehensive unit tests for manifest validation utility · Add health‑check CLI command for operator visibility · Add edge‑case unit tests for C Engineer agent CLI handling of missing source files and compilation failures · Add structured logging with correlation IDs across shared modules · Introduce automatic retry logic for manifest loading · Add execution telemetry logging for agents
+- 10 of 10 daily target commits remain unmet (only verified, legitimate improvements are committed).
+## Agent Evaluations
+Average patch score: 10/100 across 2 patch(es).
+- Backend Agent: avg 10/100 over 2 patch(es)
+## Core Agents
+Core agents: 3 pre-review call(s) (backend-agent:revise · backend-agent:unavailable · backend-agent:unavailable); guidance fed into patch prompts (advisory; guardrails + tests decide).
+## Advanced Features
+Debate/security scans: 0 patch(es) scanned; memory recalls: 3. No debate votes this run. Smart router, auto-tests, self-healing CI, PR reviewer, mission control, multi-repo and release drafts are available via /api/v1/advanced/* (operator-only writes; see docs/ADVANCED_FEATURES.md).
+## ML Patch Predictor
+ML patch predictor: collecting dataset (63/200 trainable attempts, 4 verified); heuristic ordering, no model trained yet (~4 more week(s) at ~5 trainable attempts/day). Glimmer judge: 1 call(s), avg score 20/100 (advisory; tests decide).
+## Failed Operations
+- [Mission] Redesign VYNTHERYX website luxury aesthetic, mobile perfect: Patch guardrails rejected: [destructive-diff] apps/web/src/App.tsx: Patch deletes 92% of apps/web/src/App.tsx (534 -> 44 lines); at most 30% may be deleted. Destructive rewrites need human review; make the smallest verified slice instead of replacing the file.; [visual-shell-gutted] apps/web/src/App.tsx: App shell is missing wired pages/markers (CommandCenterPage, GlobalIntelligencePage, CognitiveEnginePage, ThinkSpacePage, AppFactoryLibraryPage, WorkforceMissionsPage, MissionControlPage, ObservabilityPage, GithubEcosystemPage, OperationsCenterPage, GrowthPublicityPage, MemoryPage, SettingsVaultPage, Sidebar, ErrorBoundary, mission_control, observability, api.health, Operator unlock). A redesign must keep every page, the sidebar, Mission Control approval, Observability and the public read-only vs operator model; replacing the shell with a landing page is fake-done (da61a3d).
+- [Mission] Add security check for leaked secrets: Patch guardrails rejected: [secret-logging] agents/database_engineer/test/secret_scan.test.mjs: Logs a secret/env value or a partial mask of one. Log only the key name and presence; use a constant mask.
+- [Mission] Improve Mission Control error messages: Repair retry capped: task already used 02:37 (cap 05:00); deferring instead of eating the run budget.
