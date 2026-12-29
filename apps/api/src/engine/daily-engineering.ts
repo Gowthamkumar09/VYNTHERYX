@@ -218,6 +218,18 @@ export function shouldCountTestFailure(counters: {
   );
 }
 
+/**
+ * Changed plain-JS files that must pass `node --check` before a bot
+ * patch can ship. Typecheck only covers the TS workspaces and the
+ * test suite only loads imported code, so on 2026-12-28 the bot
+ * shipped a truncated, syntactically invalid
+ * agents/_shared/duplicate-code-scanner.mjs (3259b08) and closed
+ * #51: nothing imported the file, so nothing ever parsed it.
+ */
+export function syntaxCheckTargets(changedRelPaths: string[]): string[] {
+  return changedRelPaths.filter((rel) => /\.(?:mjs|cjs|js)$/.test(rel));
+}
+
 /** Read the whole web source tree for the executed visual QA audit. */
 export function readWebSourceFiles(repoPath: string): VisualQaFile[] {
   const files: VisualQaFile[] = [];
@@ -1435,6 +1447,24 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             `task ${taskIdx + 1} verifying: typecheck + tests${webTouched && targetRepoInfo.isMain ? ' + visual QA + web build' : ''}`,
           );
           verifyOut = '';
+          // Parse every changed plain-JS file, imported or not, so a
+          // truncated .mjs can never ship again (3259b08).
+          for (const rel of syntaxCheckTargets(changedRelPaths)) {
+            try {
+              await execFileAsync(process.execPath, ['--check', rel], {
+                cwd: targetRepoInfo.path,
+                timeout: 10000,
+              });
+            } catch (err) {
+              const detail =
+                err && typeof err === 'object' && 'stderr' in err
+                  ? String((err as { stderr?: unknown }).stderr ?? '')
+                  : '';
+              throw new Error(
+                `Syntax check failed for ${rel}: ${detail || (err instanceof Error ? err.message : String(err))}`,
+              );
+            }
+          }
           if (targetRepoInfo.isMain) {
             // Executed visual QA: a website patch ships only if the
             // whole shell/pages/endpoints/CSS safeguards still audit

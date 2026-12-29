@@ -15,6 +15,7 @@ import {
   formatElapsed,
   shouldCommitDailyReport,
   shouldCountTestFailure,
+  syntaxCheckTargets,
   shouldSkipBaselineTest,
 } from '../src/engine/daily-engineering.js';
 import {
@@ -203,4 +204,25 @@ test('repair retry capped so one failing task cannot eat the run', () => {
   assert.equal(shouldRepairRetry({ taskElapsedMs: 400_000, runElapsedMs: 450_000, budgetMs: budget, taskIsMission: true }), false);
   // Near budget end nobody retries.
   assert.equal(shouldRepairRetry({ taskElapsedMs: 10_000, runElapsedMs: 660_000, budgetMs: budget, taskIsMission: true }), false);
+});
+
+test('syntax check targets every changed plain-JS file, imported or not', () => {
+  // 2026-12-28: truncated duplicate-code-scanner.mjs shipped and
+  // closed #51 because typecheck skips agents/*.mjs and no test
+  // imported the file, so nothing parsed it before commit.
+  assert.deepEqual(
+    syntaxCheckTargets([
+      'agents/_shared/duplicate-code-scanner.mjs',
+      'apps/api/src/engine/daily-engineering.ts',
+      'apps/web/src/App.tsx',
+      'scripts/run-agent-tests.mjs',
+      'legacy/tool.cjs',
+      'README.md',
+    ]),
+    [
+      'agents/_shared/duplicate-code-scanner.mjs',
+      'scripts/run-agent-tests.mjs',
+      'legacy/tool.cjs',
+    ],
+  );
 });
