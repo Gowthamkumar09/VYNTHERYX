@@ -64,12 +64,12 @@ input,select,textarea{border-radius:9999px!important;background:#0a0a0a!importan
 /* Cards keep gentle corners so text never flows out of an oval; only pills stay pill */
 [class*="rounded-2xl"],[class*="rounded-3xl"],[class*="rounded-xl"]{border-radius:20px!important}
 button[class*="rounded-full"],a[class*="rounded-full"]{border-radius:9999px!important}
-/* Luxury obsidian/platinum/champagne — plain rgba/hex, no white-on-white */
-[class*="bg-cyan-500/"],[class*="bg-violet-500/"],[class*="bg-emerald-500/"],[class*="bg-blue-500/"],[class*="bg-purple-500/"]{background-color:rgba(201,162,39,.10)!important}
-[class*="text-cyan"],[class*="text-violet"],[class*="text-emerald"],[class*="text-blue"],[class*="text-purple"],[class*="text-amber"]{color:#e8c874!important}
-[class~="bg-cyan-500"],[class~="bg-emerald-500"],[class~="bg-violet-500"]{background-color:#c9a227!important;color:#000!important}
-[class*="border-cyan"],[class*="border-violet"],[class*="border-emerald"]{border-color:rgba(201,162,39,.35)!important}
-[class*="from-"],[class*="via-"],[class*="to-"]{--tw-gradient-from:#141005!important;--tw-gradient-to:#000!important;--tw-gradient-stops:#141005,#000!important}
+/* Black/white futuristic, mint signal accent (BIDATA reference) — plain rgba/hex, no white-on-white */
+[class*="bg-cyan-500/"],[class*="bg-violet-500/"],[class*="bg-emerald-500/"],[class*="bg-blue-500/"],[class*="bg-purple-500/"]{background-color:rgba(0,229,160,.10)!important}
+[class*="text-cyan"],[class*="text-violet"],[class*="text-emerald"],[class*="text-blue"],[class*="text-purple"],[class*="text-amber"]{color:#00e5a0!important}
+[class~="bg-cyan-500"],[class~="bg-emerald-500"],[class~="bg-violet-500"]{background-color:#00e5a0!important;color:#000!important}
+[class*="border-cyan"],[class*="border-violet"],[class*="border-emerald"]{border-color:rgba(0,229,160,.35)!important}
+[class*="from-"],[class*="via-"],[class*="to-"]{--tw-gradient-from:#02120c!important;--tw-gradient-to:#000!important;--tw-gradient-stops:#02120c,#000!important}
 
 /* Visual QA safeguards (2026-12-27): bot da61a3d shipped a clipped,
    near-invisible heading, mobile overflow risk and tiny targets while
@@ -85,7 +85,7 @@ h1, h2, h3, .font-display {
   padding-block: 0.06em;
 }
 button, [role="button"], input, select, textarea { min-height: 44px; }
-:focus-visible { outline: 2px solid #e8c874; outline-offset: 2px; }
+:focus-visible { outline: 2px solid #00e5a0; outline-offset: 2px; }
 @media (max-width: 768px) {
   h1 { font-size: clamp(1.25rem, 6vw, 1.75rem); }
   h2 { font-size: clamp(1rem, 4.5vw, 1.25rem); }
@@ -93,4 +93,63 @@ button, [role="button"], input, select, textarea { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Futuristic hero (2026-12-29, issue #50 slice): black/white, huge
+   type, rotating VYNTHERYX ring, one mint signal accent. */
+:root { --vy-mint: #00e5a0; }
+.vy-hero {
+  position: relative; overflow: hidden; isolation: isolate;
+  border: 1px solid rgba(255,255,255,.14); border-radius: 24px;
+  background:
+    radial-gradient(circle at 85% 15%, rgba(0,229,160,.14), transparent 42%),
+    radial-gradient(rgba(255,255,255,.16) 1px, transparent 1.4px),
+    #050505;
+  background-size: auto, 26px 26px, auto;
+}
+.vy-hero::after {
+  content: ""; position: absolute; inset: auto -10% -55% auto;
+  width: 420px; height: 420px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.10); pointer-events: none;
+}
+.vy-hero-title {
+  font-size: clamp(2.6rem, 7.5vw, 5.2rem); line-height: .95;
+  letter-spacing: -.03em; font-weight: 700; text-transform: uppercase;
+}
+.vy-hero-title .vy-mint { color: var(--vy-mint); }
+.vy-asterisk { color: var(--vy-mint); font-size: 1.6rem; line-height: 1; }
+.vy-pill-cta {
+  display: inline-flex; align-items: center; gap: .5rem;
+  min-height: 44px; padding: .65rem 1.4rem; border-radius: 9999px;
+  background: var(--vy-mint); color: #000; font-weight: 600;
+  font-size: .8rem; cursor: pointer; border: 1px solid var(--vy-mint);
+}
+.vy-pill-cta:hover { background: #fff; border-color: #fff; }
+.vy-pill-ghost {
+  display: inline-flex; align-items: center; gap: .5rem;
+  min-height: 44px; padding: .65rem 1.4rem; border-radius: 9999px;
+  background: transparent; color: #fff; font-weight: 600;
+  font-size: .8rem; cursor: pointer; border: 1px solid rgba(255,255,255,.35);
+}
+.vy-pill-ghost:hover { border-color: var(--vy-mint); color: var(--vy-mint); }
+.vy-ring { position: relative; flex: none; }
+.vy-ring-spin { width: 100%; height: 100%; animation: vy-spin 24s linear infinite; }
+.vy-ring-text {
+  fill: #fff; font-size: 14.5px; font-weight: 600;
+  letter-spacing: 3.5px; text-transform: uppercase;
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+}
+.vy-ring-orbit { fill: none; stroke: rgba(0,229,160,.45); stroke-width: 1; stroke-dasharray: 3 6; }
+.vy-ring-core {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 3.4rem; font-weight: 700; color: #fff;
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+}
+@keyframes vy-spin { to { transform: rotate(360deg); } }
+@media (max-width: 768px) {
+  .vy-hero-title { font-size: clamp(2.2rem, 12vw, 3.2rem); }
+  .vy-ring { width: 150px !important; height: 150px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vy-ring-spin { animation: none !important; }
 }

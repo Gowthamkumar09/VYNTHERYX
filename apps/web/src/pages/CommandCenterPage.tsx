@@ -11,11 +11,11 @@ import {
   FileText,
   Globe,
   Rocket,
-  Sparkles,
   Wrench,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { NavSection } from '../components/BrandLogo';
+import { RotatingRing } from '../components/RotatingRing';
 import { ProviderSetupBanner } from '../components/ProviderSetupBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { api, type HealthResponse, type WorkspaceMetricsResponse } from '../lib/api';
@@ -65,33 +65,48 @@ export function CommandCenterPage({
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-[11px] font-mono text-cyan-300 mb-2.5">
-            <Sparkles className="w-3 h-3" />
-            AUTONOMOUS INTELLIGENCE · INFINITE ENGINEERING
+      <section className="vy-hero p-6 sm:p-10">
+        <div className="relative z-10 flex flex-col-reverse items-start gap-8 md:flex-row md:items-center md:justify-between">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3 text-[11px] font-mono uppercase tracking-[0.25em] text-slate-300">
+              <span className="vy-asterisk" aria-hidden="true">✳</span>
+              Autonomous Intelligence · Infinite Engineering
+            </div>
+            <h1 className="vy-hero-title font-display text-white mt-4">
+              Vyntheryx
+              <span className="block vy-mint">25 Agents.</span>
+              <span className="block">One Org.</span>
+            </h1>
+            <p className="text-sm text-slate-300 mt-4 max-w-xl leading-relaxed">
+              {metricsData?.workspace.name || 'VYNTHERYX Control Center'}
+              {metricsData?.workspace.description
+                ? ` — ${metricsData.workspace.description}`
+                : ' — agents plan, debate, patch and verify. Fake-done is blocked; only tested code ships.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-3 mt-6">
+              <button type="button" onClick={() => onNavigate('missions')} className="vy-pill-cta">
+                Launch a mission <ArrowUpRight className="w-4 h-4" />
+              </button>
+              <button type="button" onClick={() => onNavigate('workforce')} className="vy-pill-ghost">
+                Meet the workforce
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 mt-6">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/20 text-xs bg-black/40">
+                <span className="text-slate-400 font-mono">API</span>
+                <StatusBadge status={health?.status === 'ok' ? 'ready' : 'error'} size="xs" />
+              </div>
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/20 text-xs bg-black/40">
+                <Wrench className="w-3.5 h-3.5 text-emerald-300" />
+                <span className="font-mono text-slate-100">
+                  {health?.toolsCount ?? 6} Tools · {m?.agents ?? 25} Agents
+                </span>
+              </div>
+            </div>
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            {metricsData?.workspace.name || 'VYNTHERYX Control Center'}
-          </h1>
-          <p className="text-sm text-slate-400 mt-1 max-w-2xl">
-            {metricsData?.workspace.description}
-          </p>
+          <RotatingRing />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0C1018] border border-slate-800 text-xs">
-            <span className="text-slate-400 font-mono">API</span>
-            <StatusBadge status={health?.status === 'ok' ? 'ready' : 'error'} size="xs" />
-          </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0C1018] border border-slate-800 text-xs">
-            <Wrench className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="font-mono text-slate-200">
-              {health?.toolsCount ?? 6} Tools · {m?.agents ?? 25} Agents
-            </span>
-          </div>
-        </div>
-      </div>
+      </section>
 
       {!hasProvider && health != null && (
         <ProviderSetupBanner onOpenProviders={() => onNavigate('settings')} />

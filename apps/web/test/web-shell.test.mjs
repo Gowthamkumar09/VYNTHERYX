@@ -31,3 +31,15 @@ test('index.html has no inline script (strict CSP compatible)', () => {
   const html = read('index.html');
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), 'inline script would break CSP');
 });
+
+test('futuristic hero keeps rotating ring + reduced motion', () => {
+  const ring = read('src/components/RotatingRing.tsx');
+  assert.match(ring, /VYNTHERYX ✳ INFINITE ENGINEERING/);
+  assert.match(ring, /aria-hidden/);
+  const css = read('src/index.css');
+  assert.match(css, /@keyframes vy-spin/);
+  assert.match(css, /prefers-reduced-motion[\s\S]*vy-ring-spin \{ animation: none/);
+  const cc = read('src/pages/CommandCenterPage.tsx');
+  assert.match(cc, /RotatingRing/);
+  assert.match(cc, /Launch a mission/);
+});
