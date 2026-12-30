@@ -134,9 +134,13 @@ export class AgentRegistryService {
     type VerifyResult = { slug: string; name: string; ok: boolean; output: string };
     // Bounded concurrency: sequential verification of 25 agents (a syntax
     // check + a test process each) exceeded the web client's timeout on
-    // free hosting, so the result never reached the dashboard. Five at a
-    // time keeps memory bounded while finishing in a fraction of the time.
-    // Results keep manifest order regardless of completion order.
+    // free hosting, so the result never reached the dashboard. But five at
+    // a time overshot the other way: on the free tier's throttled CPU the
+    // heaviest test (javascript-engineer, which loads the TypeScript
+    // compiler) blew its per-agent timeout and reported 24/25 while
+    // passing locally. Two at a time with a generous per-agent budget
+    // stays well inside the client's 180s without starving any single
+    // test process. Results keep manifest order regardless of completion.
     const results: VerifyResult[] = new Array(manifests.length);
     let nextIndex = 0;
     const verifyOne = async (m: (typeof manifests)[number]): Promise<VerifyResult> => {
@@ -146,14 +150,14 @@ export class AgentRegistryService {
       try {
         await execFileAsync(process.execPath, ['--check', 'src/agent.mjs'], {
           cwd: dir,
-          timeout: 15000,
+          timeout: 30000,
         });
         const cleanEnv = { ...process.env };
         delete cleanEnv.NODE_TEST_CONTEXT;
         const res = await execFileAsync(
           process.execPath,
           ['--test', 'test/agent.test.mjs'],
-          { cwd: dir, env: cleanEnv, timeout: 30000 },
+          { cwd: dir, env: cleanEnv, timeout: 90000 },
         );
         output = `${res.stdout}\n${res.stderr}`.trim();
       } catch (err) {
@@ -164,7 +168,7 @@ export class AgentRegistryService {
       return { slug: m.slug, name: m.name, ok, output };
     };
     const workers = Array.from(
-      { length: Math.min(5, manifests.length) },
+      { length: Math.min(2, manifests.length) },
       async () => {
         while (nextIndex < manifests.length) {
           const index = nextIndex;

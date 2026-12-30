@@ -241,13 +241,37 @@ export async function scanJavaScriptAst(source, file = '<inline>') {
   return { findings, parseErrors };
 }
 
-async function syntaxCheck(filePath) {
+// Syntax check in-process via the TypeScript parser when available:
+// spawning `node --check` per file made this agent's test the heaviest of
+// the 25 (six child processes + the compiler load), and on throttled free
+// hosting it blew the verify timeout while passing locally. The parser's
+// own diagnostics are the same evidence without the process churn. Only
+// when typescript is absent do we fall back to a spawned `node --check`.
+async function syntaxCheck(content, file) {
+  const ts = await loadTypeScript();
+  if (ts) {
+    const kind = /\.tsx$/.test(file) ? ts.ScriptKind.TSX
+      : /\.ts$/.test(file) ? ts.ScriptKind.TS
+      : /\.jsx$/.test(file) ? ts.ScriptKind.JSX : ts.ScriptKind.JS;
+    const sf = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true, kind);
+    const diags = sf.parseDiagnostics || [];
+    if (!diags.length) return { syntaxOk: true, syntaxError: null };
+    const detail = diags.slice(0, 3)
+      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' '))
+      .join(' ');
+    return { syntaxOk: false, syntaxError: detail };
+  }
+  const ext = ['.mjs', '.cjs', '.js'].includes(path.extname(file)) ? path.extname(file) : '.mjs';
+  const tmp = path.join(os.tmpdir(), `vynth-js-scan-${process.pid}-${Math.random().toString(36).slice(2)}${ext}`);
+  fs.writeFileSync(tmp, content);
   try {
-    await execFileAsync(process.execPath, ['--check', filePath], { timeout: 10000 });
+    await execFileAsync(process.execPath, ['--check', tmp], { timeout: 10000 });
     return { syntaxOk: true, syntaxError: null };
   } catch (err) {
     const detail = String(err.stderr || err.message || 'syntax check failed').split('\n').filter(Boolean).slice(0, 3).join(' ');
     return { syntaxOk: false, syntaxError: detail };
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
 }
 
@@ -259,24 +283,14 @@ export async function scanJavaScriptFiles(files = []) {
     const isPath = typeof entry === 'string';
     const file = isPath ? entry : entry.path || entry.file || '<inline>';
     let content = isPath ? null : entry.content ?? entry.source ?? null;
-    let syntax;
     if (isPath || content === null) {
       if (!fs.existsSync(file)) {
         results.push({ file, syntaxOk: false, syntaxError: 'file not found', findings: [] });
         continue;
       }
       content = fs.readFileSync(file, 'utf8');
-      syntax = await syntaxCheck(file);
-    } else {
-      const ext = ['.mjs', '.cjs', '.js'].includes(path.extname(file)) ? path.extname(file) : '.mjs';
-      const tmp = path.join(os.tmpdir(), `vynth-js-scan-${process.pid}-${results.length}${ext}`);
-      fs.writeFileSync(tmp, content);
-      try {
-        syntax = await syntaxCheck(tmp);
-      } finally {
-        fs.rmSync(tmp, { force: true });
-      }
     }
+    const syntax = await syntaxCheck(content, file);
     const astResult = syntax.syntaxOk ? await scanJavaScriptAst(content, file) : null;
     results.push({
       file, ...syntax,

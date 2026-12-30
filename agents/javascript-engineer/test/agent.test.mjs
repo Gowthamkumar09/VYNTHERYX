@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { validateNodePackageJson, scanJavaScriptSource, scanJavaScriptFiles, runAgent } from '../src/agent.mjs';
 
 test('validates Node ESM package manifest and syntax check', async () => {
   assert.equal(validateNodePackageJson({ name: 'x' }).ok, false);
-  const res = await runAgent({ file: './src/agent.mjs' });
+  // Resolve relative to this test file, not the process cwd: the test must
+  // pass identically from the repo root, the agent folder, and live verify.
+  const res = await runAgent({ file: fileURLToPath(new URL('../src/agent.mjs', import.meta.url)) });
   assert.equal(res.syntaxOk, true);
 });
 

@@ -54,4 +54,7 @@ test('run-all agent tests cannot silently time out or swallow errors', () => {
   assert.match(page, /Operator locked/);
   assert.match(page, /Agent test passed/);
   assert.match(page, /Agent test failed/);
+  // A failed card must show why (the test output tail), not just a badge:
+  // 24/25 with no reason is undiagnosable from the dashboard.
+  assert.match(page, /verifyResults\[a\.name\.toLowerCase\(\)\]\.output/);
 });

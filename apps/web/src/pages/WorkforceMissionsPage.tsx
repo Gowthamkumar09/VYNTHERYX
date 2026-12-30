@@ -65,7 +65,7 @@ export function WorkforceMissionsPage({
   const [verifyingModules, setVerifyingModules] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifyResults, setVerifyResults] = useState<
-    Record<string, boolean>
+    Record<string, { ok: boolean; output: string }>
   >({});
   const [runs, setRuns] = useState<OrchestrationRunDTO[]>([]);
   const [thinkspaces, setThinkspaces] = useState<ThinkSpaceDTO[]>([]);
@@ -270,7 +270,7 @@ export function WorkforceMissionsPage({
                     Object.fromEntries(
                       res.verification.results.map((r) => [
                         r.name.toLowerCase(),
-                        r.ok,
+                        { ok: r.ok, output: r.output || '' },
                       ]),
                     ),
                   );
@@ -383,14 +383,24 @@ export function WorkforceMissionsPage({
                 {a.name.toLowerCase() in verifyResults && (
                   <div
                     className={`text-[10px] font-mono px-2 py-1 rounded-lg border ${
-                      verifyResults[a.name.toLowerCase()]
+                      verifyResults[a.name.toLowerCase()].ok
                         ? 'text-emerald-200 bg-emerald-500/10 border-emerald-500/30'
                         : 'text-rose-200 bg-rose-500/10 border-rose-500/40'
                     }`}
                   >
-                    {verifyResults[a.name.toLowerCase()]
+                    {verifyResults[a.name.toLowerCase()].ok
                       ? '✓ Agent test passed'
                       : '✗ Agent test failed'}
+                    {!verifyResults[a.name.toLowerCase()].ok &&
+                      verifyResults[a.name.toLowerCase()].output && (
+                        <pre className="mt-1 whitespace-pre-wrap break-words text-[9px] leading-snug opacity-80">
+                          {verifyResults[a.name.toLowerCase()].output
+                            .split('\n')
+                            .filter(Boolean)
+                            .slice(-6)
+                            .join('\n')}
+                        </pre>
+                      )}
                   </div>
                 )}
 
