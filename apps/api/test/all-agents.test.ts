@@ -27,6 +27,27 @@ test('sweep covers exactly the 25 registered agents with real inputs', () => {
   assert.ok(depPkgs.length >= 4, 'root + workspace package.json files scanned');
 });
 
+test('debugging gets failureTraces as an array, performance gets labelled patch durations', () => {
+  const traces = [
+    'TypeError: x is not a function\n    at run (/app/src/run.mjs:12:4)',
+    'Error: ENOENT: no such file or directory',
+  ];
+  const inputs = buildAgentInputs(rootDir, { failureTraces: traces });
+  assert.deepEqual(inputs['debugging-agent'].input.failureTraces, traces);
+  assert.equal(inputs['debugging-agent'].input.stackTrace, undefined);
+
+  // reports/ml/patch-attempts.jsonl is committed in this repo, so its real
+  // durationMs values must arrive as their own labelled source.
+  const sources = inputs['performance-agent'].input.sources as Array<{
+    label: string; samples: number[];
+  }>;
+  assert.equal(sources.length, 1);
+  assert.match(sources[0].label, /patch-attempt durationMs/);
+  assert.ok(sources[0].samples.length > 0, 'real patch-attempt durations read');
+  assert.ok(sources[0].samples.every((n) => Number.isFinite(n) && n >= 0));
+  assert.match(inputs['performance-agent'].inputSource, /patch-attempt durationMs/);
+});
+
 test('every agent is actually invoked on real repo data', async () => {
   const results = await runAllAgents(rootDir, {
     candidateTitle: 'structured logging',
@@ -41,5 +62,11 @@ test('every agent is actually invoked on real repo data', async () => {
     assert.ok(!r.summary.startsWith('error:'), `${r.slug}: ${r.summary}`);
   }
   const perf = results.find((r) => r.slug === 'performance-agent');
-  assert.match(perf?.summary ?? '', /"count":1[0-9]/);
+  // Top-level telemetry is the sweep latencies: one per agent run before
+  // performance-agent in the sweep. No budget is configured, so the
+  // verdict is an honest 'measured', not an invented pass.
+  const sweepCount = ALL_AGENT_SLUGS.indexOf('performance-agent');
+  assert.match(perf?.summary ?? '', new RegExp(`"count":${sweepCount}\\b`));
+  assert.match(perf?.summary ?? '', /"verdict":"measured"/);
+  assert.match(perf?.inputSource ?? '', /patch-attempt durationMs/);
 });

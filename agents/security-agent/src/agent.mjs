@@ -6,25 +6,72 @@ import { loadManifest } from '../../_shared/validate-manifest.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const RULES = [
-  { id: 'google-api-key', severity: 'critical', re: /AIza[0-9A-Za-z\-_]{30,}/ },
-  { id: 'github-pat', severity: 'critical', re: /(ghp_|github_pat_)[A-Za-z0-9_]{20,}/ },
-  { id: 'openai-key', severity: 'critical', re: /\bsk-[A-Za-z0-9]{20,}/ },
-  { id: 'private-key', severity: 'critical', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
-  { id: 'eval-usage', severity: 'medium', re: /\beval\s*\(/ },
+  { id: 'google-api-key', severity: 'critical', re: /AIza[0-9A-Za-z\-_]{30,}/, message: 'Google API key literal in source; move it to a secret store and rotate it.' },
+  { id: 'github-pat', severity: 'critical', re: /(ghp_|github_pat_)[A-Za-z0-9_]{20,}/, message: 'GitHub personal access token literal in source; revoke and rotate it.' },
+  { id: 'openai-key', severity: 'critical', re: /\bsk-[A-Za-z0-9]{20,}/, message: 'API secret key literal in source; move it to a secret store and rotate it.' },
+  { id: 'private-key', severity: 'critical', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/, message: 'Private key material in source; remove it and rotate the key pair.' },
+  {
+    id: 'hardcoded-password', severity: 'high',
+    re: /\b(?:password|passwd|pwd)\s*[:=]\s*['"](?!\s*['"]|\$\{|<|x{3,}['"]|changeme['"]|example|placeholder|your[-_])[^'"]{4,}['"]/i,
+    message: 'Hardcoded password literal; read it from the environment or a secret store.',
+  },
+  { id: 'eval-usage', severity: 'medium', re: /\beval\s*\(/, message: 'eval() executes strings as code; parse data instead of evaluating it.' },
+  { id: 'new-function', severity: 'medium', re: /\bnew\s+Function\s*\(/, message: 'new Function() is eval by another name; avoid compiling strings to code.' },
+  {
+    id: 'unsafe-inner-html', severity: 'high',
+    re: /\.innerHTML\s*\+?=|dangerouslySetInnerHTML|document\.write\s*\(/,
+    message: 'Unsanitized HTML injection sink (innerHTML/dangerouslySetInnerHTML/document.write); use textContent or sanitize.',
+  },
+  {
+    id: 'sql-string-concat', severity: 'high',
+    re: /\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^;\n]*(?:['"]\s*\+|\+\s*[A-Za-z_$]|\$\{)/i,
+    message: 'SQL built by string concatenation/interpolation; use parameterized queries.',
+  },
+  {
+    id: 'weak-crypto', severity: 'medium',
+    re: /createHash\s*\(\s*['"](?:md5|sha1)['"]|createCipher\s*\(|\b(?:DES|RC4|MD5|SHA1)\b\s*\(/,
+    message: 'Weak/deprecated cryptography (MD5/SHA1/DES/RC4/createCipher); use SHA-256+ and createCipheriv with a random IV.',
+  },
+  {
+    id: 'cors-wildcard', severity: 'medium',
+    re: /Access-Control-Allow-Origin['"]?\s*[:=,]\s*['"]\*['"]|\borigin\s*:\s*['"]\*['"]|cors\s*\(\s*\)/,
+    message: 'CORS allows any origin (*); restrict to an explicit allowlist, especially with credentials.',
+  },
+  {
+    id: 'tls-verify-disabled', severity: 'high',
+    re: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/,
+    message: 'TLS certificate verification disabled; fix the certificate chain instead.',
+  },
 ];
 
+/**
+ * Line-oriented static scan. Every match is reported with its 1-based line
+ * number and severity. Rules run in declaration order (credential leaks
+ * first), so findings[0] is the most severe class present.
+ */
 export function auditSecurityText(text) {
   const findings = [];
+  const lines = String(text ?? '').split(/\r?\n/);
   for (const r of RULES) {
-    if (r.re.test(text)) findings.push({ rule: r.id, severity: r.severity });
+    lines.forEach((line, i) => {
+      if (r.re.test(line)) {
+        findings.push({ rule: r.id, severity: r.severity, line: i + 1, message: r.message });
+      }
+    });
   }
   return findings;
+}
+
+export function summarizeFindings(findings) {
+  const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
+  for (const f of findings) if (f.severity in bySeverity) bySeverity[f.severity] += 1;
+  return bySeverity;
 }
 
 export async function runAgent(input = {}) {
   if (input.text) {
     const findings = auditSecurityText(input.text);
-    return { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings };
+    return { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings, bySeverity: summarizeFindings(findings) };
   }
   const targetDir = path.resolve(input.targetDir || process.cwd());
   const findings = [];
@@ -33,5 +80,5 @@ export async function runAgent(input = {}) {
       findings.push({ file: path.relative(targetDir, full), ...f });
     }
   }
-  return { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings };
+  return { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings, bySeverity: summarizeFindings(findings) };
 }

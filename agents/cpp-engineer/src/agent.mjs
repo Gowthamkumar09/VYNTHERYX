@@ -1,22 +1,71 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
+const CPP_RULES = [
+  { rule: 'unsafe-c-string', severity: 'high', re: /\b(strcpy|strcat|sprintf|gets)\s*\(/, message: 'Unbounded C string function in C++; use std::string / std::snprintf.' },
+  { rule: 'c-style-cast', severity: 'low', re: /\(\s*(?:int|char|float|double|long|void\s*\*)\s*\)\s*[A-Za-z_(]/, message: 'C-style cast bypasses type checks; use static_cast/reinterpret_cast explicitly.' },
+  { rule: 'bits-header', severity: 'low', re: /#include\s*<bits\/stdc\+\+\.h>/, message: '#include <bits/stdc++.h> is non-portable and slows builds; include what you use.' },
+  { rule: 'system-call', severity: 'medium', re: /\bsystem\s*\(/, message: 'system() runs a shell command; prefer direct library/process APIs.' },
+];
+
+/**
+ * Static C++ audit with structured details (rule/severity/line) alongside
+ * the original warning strings. Empty input is honest idle, not "clean".
+ */
 export function auditCppSource(code, file = 'main.cpp') {
-  const warnings = [];
-  if (/\.hp*$/.test(file) && /using\s+namespace\s+std\s*;/.test(code)) {
-    warnings.push('Avoid "using namespace std;" in C++ header files.');
+  const src = String(code ?? '');
+  if (!src.trim()) {
+    return { clean: true, idle: true, note: 'No C++ code supplied; nothing audited.', warnings: [], details: [] };
   }
-  if (/\.hp*$/.test(file) && !/#pragma\s+once|#ifndef\s+/.test(code)) {
-    warnings.push('Header missing #pragma once or include guard.');
+  const details = [];
+  const add = (rule, severity, line, message) => details.push({ rule, severity, line, message });
+  const isHeader = /\.hp*$/.test(file) || /\.hxx$/.test(file);
+  if (isHeader && /using\s+namespace\s+std\s*;/.test(src)) {
+    add('using-namespace-header', 'medium', 1, 'Avoid "using namespace std;" in C++ header files.');
   }
-  if (/\bdelete\s+/.test(code) && !/unique_ptr|shared_ptr/.test(code)) {
-    warnings.push('Prefer RAII containers or smart pointers over manual delete.');
+  if (isHeader && !/#pragma\s+once|#ifndef\s+/.test(src)) {
+    add('missing-include-guard', 'medium', 1, 'Header missing #pragma once or include guard.');
   }
-  return { clean: warnings.length === 0, warnings };
+  if (/\bdelete\s+/.test(src) && !/unique_ptr|shared_ptr/.test(src)) {
+    add('manual-delete', 'low', 1, 'Prefer RAII containers or smart pointers over manual delete.');
+  }
+
+  const lines = src.split(/\r?\n/);
+  lines.forEach((line, i) => {
+    for (const r of CPP_RULES) if (r.re.test(line)) add(r.rule, r.severity, i + 1, r.message);
+  });
+
+  // Raw owning allocation: `new` with no matching delete and no smart
+  // pointer taking ownership — a leak (or double-free waiting to happen).
+  const newCount = (src.match(/\bnew\s+(?:[A-Za-z_]\w*(?:::\w+)*\s*(?:\(|\[)|[A-Za-z_]\w*\s*;)/g) || []).length
+    + (src.match(/=\s*new\s+/g) || []).length;
+  const deleteCount = (src.match(/\bdelete\s*(\[\s*\])?\s*[A-Za-z_(]/g) || []).length;
+  const smartPtr = /unique_ptr|shared_ptr|make_unique|make_shared/.test(src);
+  if (newCount > 0 && deleteCount === 0 && !smartPtr) {
+    const firstNew = lines.findIndex((l) => /\bnew\s+/.test(l));
+    add('new-without-delete', 'high', firstNew + 1,
+      `${newCount} raw new allocation(s) with no delete and no smart pointer; ownership is unmanaged (leak risk).`);
+  } else if (newCount > deleteCount && !smartPtr) {
+    add('new-delete-imbalance', 'medium', 1,
+      `${newCount} new allocation(s) vs ${deleteCount} delete(s); check every allocation has exactly one owner/delete.`);
+  }
+  for (const m of src.matchAll(/\b([A-Za-z_]\w*(?:::\w+)*)\s*\*\s*(\w+)\s*=\s*new\s+/g)) {
+    if (!smartPtr) {
+      add('raw-owning-pointer', 'medium', src.slice(0, m.index).split(/\r?\n/).length,
+        `Raw owning pointer "${m[2]}" (${m[1]}*); prefer std::unique_ptr<${m[1]}>.`);
+    }
+  }
+  if (/\bvirtual\b/.test(src) && /\bclass\s+\w+/.test(src) && !/virtual\s+~/.test(src)) {
+    add('missing-virtual-destructor', 'medium', 1,
+      'Polymorphic class (has virtual functions) without a virtual destructor; deleting via a base pointer is undefined behaviour.');
+  }
+  const warnings = details.map((d) => d.message);
+  return { clean: warnings.length === 0, idle: false, warnings, details };
 }
 
 export async function runAgent(input = {}) {
-  return { status: 'completed', audit: auditCppSource(input.code || '', input.file || 'main.cpp') };
+  const audit = auditCppSource(input.code || '', input.file || 'main.cpp');
+  return { status: audit.idle ? 'idle' : 'completed', audit };
 }
 
 /**

@@ -18,3 +18,35 @@ test('malformed prompts return an error instead of throwing', () => {
   assert.ok(processPrompt('{ "description": "Test without task field" }').error);
   assert.equal(processPrompt('{"task":"audit"}').status, 'completed');
 });
+
+import { runAgent } from '../src/agent.mjs';
+
+test('raw new without delete, unsafe C strings, missing virtual destructor', () => {
+  const code = [
+    '#include <cstring>',
+    'class Shape { public: virtual double area(); };',
+    'int main() {',
+    '  Shape* s = new Shape();',
+    '  char buf[8]; strcpy(buf, name);',
+    '  return 0;',
+    '}',
+  ].join('\n');
+  const audit = auditCppSource(code, 'main.cpp');
+  const rules = audit.details.map((d) => d.rule);
+  assert.ok(rules.includes('new-without-delete'));
+  assert.ok(rules.includes('raw-owning-pointer'));
+  assert.ok(rules.includes('unsafe-c-string'));
+  assert.ok(rules.includes('missing-virtual-destructor'));
+  assert.equal(audit.details.find((d) => d.rule === 'unsafe-c-string').line, 5);
+
+  const modern = auditCppSource(
+    '#include <memory>\nclass Engine {};\nauto p = std::make_unique<Engine>();\n', 'main.cpp',
+  );
+  assert.equal(modern.clean, true);
+});
+
+test('empty C++ input is honest idle, not clean-by-default', async () => {
+  assert.equal(auditCppSource('').idle, true);
+  assert.equal((await runAgent({ code: '' })).status, 'idle');
+  assert.equal((await runAgent({ code: 'int main() { return 0; }' })).status, 'completed');
+});

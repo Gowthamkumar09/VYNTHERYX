@@ -3,11 +3,116 @@ import { DatabaseSync } from 'node:sqlite';
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
+function splitTopLevel(body) {
+  const parts = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of body) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+function parseTables(sql) {
+  const tables = [];
+  const re = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`[]?([\w.]+)["'`\]]?\s*\(/gi;
+  let m;
+  while ((m = re.exec(sql)) !== null) {
+    let depth = 1;
+    let i = re.lastIndex;
+    while (i < sql.length && depth > 0) {
+      if (sql[i] === '(') depth += 1;
+      else if (sql[i] === ')') depth -= 1;
+      i += 1;
+    }
+    tables.push({ name: m[1], body: sql.slice(re.lastIndex, i - 1) });
+    re.lastIndex = i;
+  }
+  return tables;
+}
+
+/**
+ * Per-table schema audit: missing PRIMARY KEY, foreign keys with no index
+ * covering the FK column, dates stored as TEXT/VARCHAR, and tables where no
+ * column is NOT NULL (every row can be mostly NULLs). Structured findings
+ * plus the original human-readable warnings.
+ */
 export function auditSqlMigration(sql) {
-  const warnings = [];
-  if (!/PRIMARY\s+KEY/i.test(sql)) warnings.push('Table definition missing explicit PRIMARY KEY.');
-  if (/REFERENCES/i.test(sql) && !/CREATE\s+INDEX/i.test(sql)) warnings.push('Foreign key present without supporting CREATE INDEX.');
-  return { ok: warnings.length === 0, warnings };
+  const text = String(sql ?? '');
+  if (!text.trim()) {
+    return { ok: true, idle: true, note: 'No SQL supplied; nothing audited.', warnings: [], findings: [], tables: [] };
+  }
+  const findings = [];
+  const add = (rule, severity, table, column, message) =>
+    findings.push({ rule, severity, table, column: column || null, message });
+
+  const indexedColumns = new Set();
+  for (const m of text.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?[\w."'`[\]]+\s+ON\s+["'`[]?([\w.]+)["'`\]]?\s*\(([^)]+)\)/gi)) {
+    for (const col of m[2].split(',')) {
+      indexedColumns.add(`${m[1].toLowerCase()}.${col.trim().replace(/["'`[\]]/g, '').split(/\s+/)[0].toLowerCase()}`);
+    }
+  }
+
+  const tables = parseTables(text);
+  const tableSummaries = [];
+  for (const table of tables) {
+    const columns = [];
+    let hasPk = /PRIMARY\s+KEY/i.test(table.body);
+    for (const def of splitTopLevel(table.body)) {
+      const head = def.match(/^["'`[]?(\w+)["'`\]]?\s+(.+)$/s);
+      if (!head) continue;
+      const [, name, rest] = head;
+      if (/^(PRIMARY|FOREIGN|UNIQUE|CHECK|CONSTRAINT)$/i.test(name)) {
+        if (/^FOREIGN$/i.test(name)) {
+          const fk = def.match(/FOREIGN\s+KEY\s*\(\s*["'`[]?(\w+)/i);
+          if (fk && !indexedColumns.has(`${table.name.toLowerCase()}.${fk[1].toLowerCase()}`)) {
+            add('fk-without-index', 'medium', table.name, fk[1],
+              `Foreign key present without supporting CREATE INDEX. (${table.name}.${fk[1]})`);
+          }
+        }
+        continue;
+      }
+      const type = (rest.match(/^(\w+(?:\s*\(\s*\d+\s*\))?)/) || [])[1] || '';
+      const col = {
+        name,
+        type: type.toUpperCase(),
+        primaryKey: /PRIMARY\s+KEY/i.test(rest),
+        notNull: /NOT\s+NULL/i.test(rest),
+        references: /REFERENCES\s+["'`[]?([\w.]+)/i.test(rest)
+          ? rest.match(/REFERENCES\s+["'`[]?([\w.]+)/i)[1] : null,
+      };
+      if (col.primaryKey) hasPk = true;
+      columns.push(col);
+
+      if (col.references && !indexedColumns.has(`${table.name.toLowerCase()}.${name.toLowerCase()}`)) {
+        add('fk-without-index', 'medium', table.name, name,
+          `Foreign key present without supporting CREATE INDEX. (${table.name}.${name} -> ${col.references})`);
+      }
+      if (/^(TEXT|VARCHAR|CHAR|STRING)/i.test(type)
+        && /(^|_)(created|updated|deleted|date|time|timestamp|at|on)(_|$)/i.test(name)) {
+        add('text-date', 'medium', table.name, name,
+          `${table.name}.${name} stores a date/time as ${col.type}; use a temporal type (TIMESTAMP/DATE) so ordering and range queries are correct.`);
+      }
+    }
+    if (!hasPk) {
+      add('missing-primary-key', 'high', table.name, null,
+        `Table definition missing explicit PRIMARY KEY. (${table.name})`);
+    }
+    const nullable = columns.filter((c) => !c.notNull && !c.primaryKey);
+    if (columns.length > 1 && columns.every((c) => !c.notNull)) {
+      add('no-not-null', 'low', table.name, null,
+        `${table.name} has no NOT NULL columns; ${nullable.length} column(s) accept NULL (${nullable.map((c) => c.name).join(', ')}).`);
+    }
+    tableSummaries.push({ name: table.name, columns, hasPrimaryKey: hasPk });
+  }
+  if (tables.length === 0 && /REFERENCES/i.test(text) && !/CREATE\s+INDEX/i.test(text)) {
+    add('fk-without-index', 'medium', null, null, 'Foreign key present without supporting CREATE INDEX.');
+  }
+  const warnings = findings.map((f) => f.message);
+  return { ok: warnings.length === 0, warnings, findings, tables: tableSummaries };
 }
 
 export async function runAgent(input = {}) {

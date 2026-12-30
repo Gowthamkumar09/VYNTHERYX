@@ -24,3 +24,30 @@ test('compiles a real file via python3/python fallback', async () => {
   assert.equal(res.compiled, true);
   assert.ok(['python3', 'python'].includes(res.interpreter));
 });
+
+test('bare except, mutable default, shell=True, swallowed exception, main guard advisory', () => {
+  const code = [
+    'import subprocess',
+    'def collect(item, bucket=[]):',
+    '    bucket.append(item)',
+    '    return bucket',
+    'try:',
+    '    risky()',
+    'except:',
+    '    pass',
+    'subprocess.run(cmd, shell=True)',
+    'collect(1)',
+  ].join('\n');
+  const audit = auditPythonCode(code);
+  const byRule = Object.fromEntries(audit.details.map((d) => [d.rule, d]));
+  assert.equal(byRule['mutable-default'].line, 2);
+  assert.equal(byRule['bare-except'].line, 7);
+  assert.equal(byRule['swallowed-exception'].line, 7);
+  assert.equal(byRule['shell-true'].line, 9);
+  assert.equal(audit.hasMainGuard, false);
+  assert.ok(audit.advisories.some((a) => a.includes('__main__')));
+  const guarded = auditPythonCode('def main():\n    pass\n\nif __name__ == "__main__":\n    main()\n');
+  assert.equal(guarded.hasMainGuard, true);
+  assert.deepEqual(guarded.advisories, []);
+  assert.equal(guarded.ok, true);
+});

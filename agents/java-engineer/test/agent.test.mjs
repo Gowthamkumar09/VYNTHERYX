@@ -9,3 +9,32 @@ test('validates Java class naming and Runtime.exec hygiene', () => {
   assert.equal(bad.ok, false);
   assert.equal(bad.issues.length, 2);
 });
+
+import { runAgent } from '../src/agent.mjs';
+
+test('System.out, printStackTrace, empty catch, SQL concat', () => {
+  const code = [
+    'public class App {',
+    '  void run() {',
+    '    System.out.println("hi");',
+    '    try { work(); } catch (java.io.IOException e) {',
+    '    }',
+    '    try { work(); } catch (Exception e) { e.printStackTrace(); }',
+    '    stmt.executeQuery("SELECT * FROM t WHERE id=" + id);',
+    '  }',
+    '}',
+  ].join('\n');
+  const audit = auditJavaSource(code, 'App');
+  const rules = audit.details.map((d) => d.rule);
+  for (const rule of ['system-out', 'empty-catch', 'print-stack-trace', 'string-concat-sql']) {
+    assert.ok(rules.includes(rule), rule);
+  }
+  assert.equal(audit.details.find((d) => d.rule === 'system-out').line, 3);
+  assert.equal(audit.ok, false);
+});
+
+test('empty Java input is honest idle', async () => {
+  assert.equal(auditJavaSource('').idle, true);
+  assert.equal((await runAgent({ code: '' })).status, 'idle');
+  assert.equal((await runAgent({ code: 'public class App {}' })).status, 'completed');
+});

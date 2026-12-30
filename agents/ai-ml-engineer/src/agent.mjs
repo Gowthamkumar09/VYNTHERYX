@@ -79,15 +79,153 @@ export function auditExperimentConfig(cfg = {}) {
   const risks = [];
   if (cfg.normalizedBeforeSplit) risks.push('Data leakage: fit scalers ONLY on training split after train/test split.');
   if (cfg.seed === undefined || cfg.seed === null) risks.push('Missing deterministic random seed for reproducibility.');
+  if (cfg.fitOnFullData || cfg.trainedOnTestSet) {
+    risks.push('Data leakage: model/preprocessing fit on the full dataset (including test rows).');
+  }
+  if (cfg.testSetUsedForTuning || cfg.tunedOnTestSet) {
+    risks.push('Data leakage: hyperparameters tuned on the test set; use a separate validation split.');
+  }
+  const features = [].concat(cfg.featureNames || cfg.features || []).map((f) => String(f).toLowerCase());
+  if (cfg.target && features.includes(String(cfg.target).toLowerCase())) {
+    risks.push(`Target leakage: target column "${cfg.target}" is also listed as a feature.`);
+  }
+  if (Number(cfg.trainTestOverlap) > 0 || Number(cfg.duplicateRowsAcrossSplits) > 0) {
+    risks.push(`Train/test leakage: ${cfg.trainTestOverlap || cfg.duplicateRowsAcrossSplits} row(s) appear in both splits.`);
+  }
+  if (cfg.timeSeries && cfg.shuffledSplit) {
+    risks.push('Temporal leakage: shuffled split on time-series data trains on the future; split by time.');
+  }
+  if (Number(cfg.classImbalanceRatio) > 10 && !cfg.stratified && !cfg.classWeight) {
+    risks.push(`Class imbalance ${cfg.classImbalanceRatio}:1 without stratification or class weighting; accuracy will mislead.`);
+  }
   return { valid: risks.length === 0, risks };
 }
 
+/** Row-id overlap between splits — the concrete form of train/test leakage. */
+export function detectSplitLeakage(trainIds = [], testIds = []) {
+  const train = new Set(trainIds || []);
+  const overlap = [...new Set(testIds || [])].filter((id) => train.has(id));
+  return {
+    trainCount: train.size,
+    testCount: new Set(testIds || []).size,
+    overlapCount: overlap.length,
+    overlapSample: overlap.slice(0, 10),
+    leakage: overlap.length > 0,
+  };
+}
+
+const quantile = (sorted, q) => {
+  if (!sorted.length) return null;
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  return sorted[base + 1] !== undefined
+    ? sorted[base] + rest * (sorted[base + 1] - sorted[base])
+    : sorted[base];
+};
+const round4 = (n) => (n === null || n === undefined ? null : Number(n.toFixed(4)));
+
 export function computeFeatureSummary(values = []) {
-  const nums = values.filter(Number.isFinite);
-  if (nums.length === 0) return { count: 0, mean: 0, stddev: 0 };
+  const input = Array.isArray(values) ? values : [];
+  const nums = input.filter(Number.isFinite);
+  const nonFiniteCount = input.length - nums.length;
+  if (nums.length === 0) {
+    return {
+      count: 0, mean: 0, stddev: 0, nonFiniteCount,
+      median: null, q1: null, q3: null, iqr: null, skewness: null,
+      min: null, max: null, outlierCount: 0, outliers: [],
+    };
+  }
+  const sorted = [...nums].sort((a, b) => a - b);
   const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
   const variance = nums.reduce((a, b) => a + (b - mean) ** 2, 0) / nums.length;
-  return { count: nums.length, mean: Number(mean.toFixed(4)), stddev: Number(Math.sqrt(variance).toFixed(4)), min: Math.min(...nums), max: Math.max(...nums) };
+  const stddev = Math.sqrt(variance);
+  const q1 = quantile(sorted, 0.25);
+  const median = quantile(sorted, 0.5);
+  const q3 = quantile(sorted, 0.75);
+  const iqr = q3 - q1;
+  const outliers = iqr > 0
+    ? sorted.filter((v) => v < q1 - 1.5 * iqr || v > q3 + 1.5 * iqr)
+    : [];
+  const skewness = stddev > 0
+    ? nums.reduce((a, b) => a + ((b - mean) / stddev) ** 3, 0) / nums.length
+    : 0;
+  return {
+    count: nums.length,
+    mean: round4(mean),
+    stddev: round4(stddev),
+    min: sorted[0],
+    max: sorted[sorted.length - 1],
+    median: round4(median),
+    q1: round4(q1),
+    q3: round4(q3),
+    iqr: round4(iqr),
+    skewness: round4(skewness),
+    nonFiniteCount,
+    outlierCount: outliers.length,
+    outliers: outliers.slice(0, 20),
+  };
+}
+
+/**
+ * Distribution drift between a reference and a current sample:
+ * Population Stability Index over reference-decile bins, mean shift in
+ * pooled-stddev units, and the two-sample Kolmogorov-Smirnov statistic.
+ * Verdict follows the conventional PSI bands (<0.1 stable, <0.25 moderate).
+ */
+export function compareDistributions(reference = [], current = []) {
+  const ref = (reference || []).filter(Number.isFinite).sort((a, b) => a - b);
+  const cur = (current || []).filter(Number.isFinite).sort((a, b) => a - b);
+  if (ref.length < 10 || cur.length < 10) {
+    return {
+      verdict: 'insufficient-data',
+      referenceCount: ref.length,
+      currentCount: cur.length,
+      note: 'Need at least 10 finite values on each side to judge drift; no verdict invented.',
+    };
+  }
+  const edges = [];
+  for (let i = 1; i < 10; i += 1) {
+    const e = quantile(ref, i / 10);
+    if (!edges.length || e > edges[edges.length - 1]) edges.push(e);
+  }
+  const binOf = (v) => {
+    let b = 0;
+    while (b < edges.length && v > edges[b]) b += 1;
+    return b;
+  };
+  const refBins = new Array(edges.length + 1).fill(0);
+  const curBins = new Array(edges.length + 1).fill(0);
+  for (const v of ref) refBins[binOf(v)] += 1;
+  for (const v of cur) curBins[binOf(v)] += 1;
+  let psi = 0;
+  for (let i = 0; i < refBins.length; i += 1) {
+    const e = Math.max(refBins[i] / ref.length, 0.0001);
+    const a = Math.max(curBins[i] / cur.length, 0.0001);
+    psi += (a - e) * Math.log(a / e);
+  }
+  const refSummary = computeFeatureSummary(ref);
+  const curSummary = computeFeatureSummary(cur);
+  const pooled = Math.sqrt((refSummary.stddev ** 2 + curSummary.stddev ** 2) / 2);
+  const meanShiftStd = pooled > 0 ? (curSummary.mean - refSummary.mean) / pooled : 0;
+  let ks = 0;
+  let i = 0;
+  let j = 0;
+  while (i < ref.length || j < cur.length) {
+    const v = Math.min(ref[i] ?? Infinity, cur[j] ?? Infinity);
+    while (i < ref.length && ref[i] <= v) i += 1;
+    while (j < cur.length && cur[j] <= v) j += 1;
+    ks = Math.max(ks, Math.abs(i / ref.length - j / cur.length));
+  }
+  const verdict = psi < 0.1 ? 'stable' : psi < 0.25 ? 'moderate-drift' : 'significant-drift';
+  return {
+    verdict,
+    psi: round4(psi),
+    ksStatistic: round4(ks),
+    meanShiftStd: round4(meanShiftStd),
+    reference: refSummary,
+    current: curSummary,
+  };
 }
 
 export async function runAgent(input = {}) {
@@ -96,6 +234,12 @@ export async function runAgent(input = {}) {
     status: 'completed',
     configAudit: auditExperimentConfig(input.config || {}),
     summary: computeFeatureSummary(input.values || []),
+    drift: Array.isArray(input.referenceValues)
+      ? compareDistributions(input.referenceValues, input.values || [])
+      : null,
+    splitLeakage: (input.trainIds || input.testIds)
+      ? detectSplitLeakage(input.trainIds || [], input.testIds || [])
+      : null,
     model,
   };
 }

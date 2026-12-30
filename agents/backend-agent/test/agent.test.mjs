@@ -33,3 +33,26 @@ test('versioned health suffix counts as health route', () => {
   assert.equal(validateServiceSpec({ name: 'api', routes: [{ method: 'GET', path: '/api/v1/health' }] }).valid, true);
   assert.equal(validateServiceSpec({ name: 'api', routes: [{ method: 'GET', path: '/api/v1/healthz' }] }).valid, false);
 });
+
+import { auditRoutes } from '../src/agent.mjs';
+
+test('route audit: duplicates, unauthenticated mutations, REST naming', () => {
+  const audit = auditRoutes([
+    { method: 'GET', path: '/health' },
+    { method: 'GET', path: '/users/:id' },
+    { method: 'GET', path: '/users/:userId' },
+    { method: 'POST', path: '/users' },
+    { method: 'DELETE', path: '/users/:id', middleware: ['requireAuth'] },
+    { method: 'GET', path: '/getUsers' },
+    { method: 'POST', path: '/login' },
+  ]);
+  assert.equal(audit.duplicates.length, 1);
+  assert.deepEqual(audit.unauthenticatedMutations, [{ method: 'POST', path: '/users' }]);
+  assert.ok(audit.findings.some((f) => f.rule === 'rest-verb-in-path' && f.path === '/getUsers'));
+  // Advisory only: a spec with warnings is still valid when name+health hold.
+  const spec = validateServiceSpec({ name: 'api', routes: [
+    { method: 'GET', path: '/health' }, { method: 'POST', path: '/users' },
+  ] });
+  assert.equal(spec.valid, true);
+  assert.equal(spec.warnings.length, 1);
+});

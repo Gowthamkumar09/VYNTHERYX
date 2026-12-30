@@ -7,12 +7,51 @@ export const manifest = loadManifest(new URL('../manifest.json', import.meta.url
 
 const execFileAsync = promisify(execFile);
 
+const PY_RULES = [
+  { rule: 'eval-exec', severity: 'high', re: /\beval\s*\(|\bexec\s*\(/, message: 'Avoid dynamic eval()/exec() on untrusted strings.' },
+  { rule: 'pickle-load', severity: 'high', re: /pickle\.loads?\s*\(/, message: 'Avoid unsafe pickle deserialization; prefer json.' },
+  { rule: 'bare-except', severity: 'medium', re: /^\s*except\s*:/, message: 'Bare except: swallows KeyboardInterrupt/SystemExit too; catch a specific exception.' },
+  { rule: 'mutable-default', severity: 'medium', re: /def\s+\w+\s*\([^)]*=\s*(\[\s*\]|\{\s*\}|set\s*\(\s*\))/, message: 'Mutable default argument is shared across calls; default to None and create inside.' },
+  { rule: 'shell-true', severity: 'high', re: /shell\s*=\s*True|os\.system\s*\(/, message: 'shell=True/os.system invites command injection; pass an argument list to subprocess.' },
+  { rule: 'tls-verify-false', severity: 'high', re: /verify\s*=\s*False/, message: 'TLS verification disabled (verify=False); fix the certificate instead.' },
+  { rule: 'wildcard-import', severity: 'low', re: /^\s*from\s+[\w.]+\s+import\s+\*/, message: 'Wildcard import pollutes the namespace and hides where names come from.' },
+  { rule: 'yaml-unsafe-load', severity: 'high', re: /yaml\.load\s*\((?![^)]*SafeLoader)/, message: 'yaml.load without SafeLoader can construct arbitrary objects; use yaml.safe_load.' },
+];
+
+/**
+ * Line-oriented static audit (not a full AST): each finding carries rule,
+ * severity and 1-based line. `findings` keeps the original message strings;
+ * `details` is the structured form. A missing __main__ guard is an advisory,
+ * not a failure — library/test modules legitimately omit it.
+ */
 export function auditPythonCode(code) {
-  const findings = [];
-  if (/\beval\s*\(|\bexec\s*\(/.test(code)) findings.push('Avoid dynamic eval()/exec() on untrusted strings.');
-  if (/pickle\.loads?\s*\(/.test(code)) findings.push('Avoid unsafe pickle deserialization; prefer json.');
-  const hasTests = /import\s+unittest|def\s+test_/.test(code);
-  return { ok: findings.length === 0, findings, hasTests };
+  const src = String(code ?? '');
+  const details = [];
+  const lines = src.split(/\r?\n/);
+  lines.forEach((line, i) => {
+    const codeOnly = line.replace(/#.*$/, '');
+    for (const r of PY_RULES) {
+      if (r.re.test(codeOnly)) {
+        details.push({ rule: r.rule, severity: r.severity, line: i + 1, message: r.message });
+      }
+    }
+    if (/^\s*except\b[^:]*:\s*pass\s*$/.test(codeOnly)
+      || (/^\s*except\b/.test(codeOnly) && /^\s*pass\s*$/.test((lines[i + 1] || '').replace(/#.*$/, '')))) {
+      details.push({
+        rule: 'swallowed-exception', severity: 'medium', line: i + 1,
+        message: 'Exception silently swallowed with pass; log it or handle it.',
+      });
+    }
+  });
+  const findings = details.map((d) => d.message);
+  const hasTests = /import\s+unittest|def\s+test_/.test(src);
+  const hasMainGuard = /if\s+__name__\s*==\s*['"]__main__['"]/.test(src);
+  const advisories = [];
+  if (src.trim() && !hasMainGuard && /^\s*(def|class)\s+\w+/m.test(src)
+    && lines.some((l) => /^[A-Za-z_][\w.]*\s*\(/.test(l))) {
+    advisories.push('Top-level calls run on import; guard them with if __name__ == "__main__":.');
+  }
+  return { ok: findings.length === 0, findings, details, advisories, hasTests, hasMainGuard };
 }
 
 export async function runAgent(input = {}) {

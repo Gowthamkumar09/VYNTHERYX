@@ -28,6 +28,80 @@ export const REQUIRED_21_SECTIONS = [
   'license',
 ];
 
+/**
+ * Structural markdown audit: broken relative links/images, code fences
+ * without a language, and heading structure (multiple H1, skipped levels).
+ * Relative links are only judged when an existence check is possible
+ * (`exists(relPath)` callback or `baseDir` on disk); otherwise they are
+ * counted as unchecked, never assumed broken or fine.
+ */
+export function auditMarkdown(markdown, { baseDir = null, exists = null } = {}) {
+  const md = String(markdown ?? '');
+  const lines = md.split(/\r?\n/);
+  const findings = [];
+  const add = (rule, severity, line, message) => findings.push({ rule, severity, line, message });
+
+  const headings = [];
+  let inFence = false;
+  let fenceStart = 0;
+  lines.forEach((line, i) => {
+    const fence = line.match(/^\s*(```+|~~~+)\s*([\w+-]*)\s*$/);
+    if (fence) {
+      if (!inFence) {
+        inFence = true;
+        fenceStart = i + 1;
+        if (!fence[2]) {
+          add('code-fence-language', 'low', i + 1, 'Code fence has no language tag; add one (e.g. ```bash) for highlighting and tooling.');
+        }
+      } else inFence = false;
+      return;
+    }
+    if (inFence) return;
+    const h = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (h) headings.push({ level: h[1].length, text: h[2], line: i + 1 });
+  });
+  if (inFence) add('code-fence-unclosed', 'medium', fenceStart, 'Code fence opened here is never closed.');
+
+  if (headings.length && headings[0].level !== 1) {
+    add('heading-structure', 'medium', headings[0].line, `First heading is H${headings[0].level} ("${headings[0].text}"), not H1.`);
+  }
+  const h1s = headings.filter((h) => h.level === 1);
+  if (h1s.length > 1) {
+    add('heading-structure', 'low', h1s[1].line, `Document has ${h1s.length} H1 headings; keep one title H1.`);
+  }
+  for (let i = 1; i < headings.length; i += 1) {
+    if (headings[i].level > headings[i - 1].level + 1) {
+      add('heading-structure', 'medium', headings[i].line,
+        `Heading level skips H${headings[i - 1].level} -> H${headings[i].level} at "${headings[i].text}".`);
+    }
+  }
+
+  const canCheck = typeof exists === 'function' || Boolean(baseDir);
+  const checkExists = (rel) => (typeof exists === 'function'
+    ? exists(rel)
+    : fs.existsSync(path.resolve(baseDir, rel)));
+  let linksChecked = 0;
+  let linksUnchecked = 0;
+  const brokenLinks = [];
+  lines.forEach((line, i) => {
+    for (const m of line.matchAll(/(!?)\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+      const [, bang, text, target] = m;
+      if (!text.trim() && !bang) add('empty-link-text', 'low', i + 1, `Link to ${target} has empty link text.`);
+      if (/^(https?:|mailto:|tel:|#|data:)/i.test(target)) continue;
+      const rel = decodeURIComponent(target.split('#')[0].split('?')[0]);
+      if (!rel) continue;
+      if (!canCheck) { linksUnchecked += 1; continue; }
+      linksChecked += 1;
+      if (!checkExists(rel)) {
+        brokenLinks.push({ target, line: i + 1 });
+        add('broken-relative-link', 'high', i + 1, `Relative ${bang ? 'image' : 'link'} target does not exist: ${target}`);
+      }
+    }
+  });
+
+  return { findings, headings, brokenLinks, linksChecked, linksUnchecked };
+}
+
 export function scoreReadme(markdown) {
   let score = 0;
   const missing = [];
@@ -42,12 +116,13 @@ export function scoreReadme(markdown) {
   const missingSections = REQUIRED_21_SECTIONS.filter((s) => !lower.includes(s));
   const present = REQUIRED_21_SECTIONS.length - missingSections.length;
   score += Math.round((present / REQUIRED_21_SECTIONS.length) * 50);
-  return { score, missing, missing21Sections: missingSections, compliant21: missingSections.length === 0 };
+  return { score, missing, missing21Sections: missingSections, compliant21: missingSections.length === 0, audit: auditMarkdown(markdown) };
 }
 
 export async function runAgent(input = {}) {
   const readmePath = path.resolve(input.readmePath || 'README.md');
   if (!fs.existsSync(readmePath)) return { status: 'failed', error: 'README.md not found' };
   const md = fs.readFileSync(readmePath, 'utf8');
-  return { status: 'completed', ...scoreReadme(md) };
+  // Re-audit with the README's directory so relative links are really checked.
+  return { status: 'completed', ...scoreReadme(md), audit: auditMarkdown(md, { baseDir: path.dirname(readmePath) }) };
 }

@@ -64,6 +64,26 @@ function firstWith(root: string, ext: RegExp): string | null {
   return findFiles(root, ext, 1)[0] ?? null;
 }
 
+/**
+ * Real patch-attempt durations recorded by previous runs. Absent file (or
+ * rows without a finite durationMs) yields no samples — never invented ones.
+ */
+function readPatchAttemptDurations(rootDir: string): { present: boolean; samples: number[] } {
+  const file = path.join(rootDir, 'reports', 'ml', 'patch-attempts.jsonl');
+  if (!fs.existsSync(file)) return { present: false, samples: [] };
+  const samples: number[] = [];
+  for (const line of readIf(file).split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const row = JSON.parse(line) as { durationMs?: unknown };
+      if (typeof row.durationMs === 'number' && Number.isFinite(row.durationMs) && row.durationMs >= 0) {
+        samples.push(row.durationMs);
+      }
+    } catch { /* malformed row: skipped, not counted */ }
+  }
+  return { present: true, samples };
+}
+
 /** Real inputs per agent, each labelled with where the data came from. */
 export function buildAgentInputs(
   rootDir: string,
@@ -119,6 +139,7 @@ export function buildAgentInputs(
   const corePrompts = readIf(path.join(rootDir, 'apps', 'api', 'src', 'engine', 'core-agents.ts'));
   const dbFile = firstWith(path.join(rootDir, 'data'), /\.db$/);
   const openIssues = ctx.openIssueCount ?? (ctx.issueTitles?.length ?? 0);
+  const patchDurations = readPatchAttemptDurations(rootDir);
 
   const lang = (
     file: string | null, label: string,
@@ -152,7 +173,9 @@ export function buildAgentInputs(
     'debugging-agent': {
       input: {
         file: path.join(rootDir, 'agents', 'registry.mjs'),
-        stackTrace: (ctx.failureTraces ?? []).join('\n'),
+        // One trace per failure, so each is diagnosed (and frameless ones
+        // counted) separately instead of merged into a single blob.
+        failureTraces: [...(ctx.failureTraces ?? [])],
       },
       inputSource: `syntax check agents/registry.mjs + ${(ctx.failureTraces ?? []).length} real failure traces`,
     },
@@ -203,8 +226,25 @@ export function buildAgentInputs(
       input: { file: path.join(rootDir, 'agents', 'registry.mjs') },
       inputSource: 'syntax check agents/registry.mjs',
     },
-    // Latencies are injected by runAllAgents from agents measured this sweep.
-    'performance-agent': { input: { latenciesMs: [] }, inputSource: 'measured agent latencies this sweep' },
+    // Sweep latencies are injected by runAllAgents from agents measured
+    // this sweep, as their own labelled source next to the recorded
+    // patch-attempt durations (unlike measurements, never pooled).
+    // No budget is passed: none is configured, so the agent reports
+    // measurements ('measured') rather than an invented pass.
+    'performance-agent': {
+      input: {
+        latenciesMs: [],
+        sources: patchDurations.present
+          ? [{
+            label: 'patch-attempt durationMs (reports/ml/patch-attempts.jsonl)',
+            samples: patchDurations.samples,
+          }]
+          : [],
+      },
+      inputSource: patchDurations.present
+        ? `${patchDurations.samples.length} patch-attempt durationMs from reports/ml/patch-attempts.jsonl + measured agent latencies this sweep`
+        : 'measured agent latencies this sweep (no reports/ml/patch-attempts.jsonl)',
+    },
     'product-strategist': {
       input: {
         impact: Math.min(100, openIssues * 10),
@@ -281,7 +321,14 @@ export async function runAllAgents(
       };
       if (typeof mod.runAgent !== 'function') throw new Error('no runAgent export');
       const input = slug === 'performance-agent'
-        ? { latenciesMs: [...latencies] }
+        ? {
+          ...entry.input,
+          latenciesMs: [...latencies],
+          sources: [
+            ...((entry.input.sources as unknown[] | undefined) ?? []),
+            { label: 'agent sweep latencies this run', samples: [...latencies] },
+          ],
+        }
         : entry.input;
       const output = await Promise.race([
         mod.runAgent(input),

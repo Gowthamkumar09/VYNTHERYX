@@ -18,3 +18,33 @@ test('rejects malicious C filenames, accepts valid', async () => {
   }
   assert.equal(validateSourceFilename('src/main.c'), 'src/main.c');
 });
+
+test('strcat/sprintf/scanf hazards, malloc without free or NULL check', () => {
+  const code = [
+    '#include <stdlib.h>',
+    'int main(void) {',
+    '  char buf[16];',
+    '  strcat(buf, input);',
+    '  sprintf(buf, "%s", input);',
+    '  scanf("%s", buf);',
+    '  int *p = malloc(64);',
+    '  p[0] = 1;',
+    '  return 0;',
+    '}',
+  ].join('\n');
+  const audit = auditCSource(code);
+  const rules = audit.details.map((d) => d.rule);
+  for (const rule of ['strcat', 'sprintf', 'scanf-unbounded', 'alloc-without-free', 'malloc-unchecked']) {
+    assert.ok(rules.includes(rule), rule);
+  }
+  assert.equal(audit.details.find((d) => d.rule === 'strcat').line, 4);
+  const tidy = auditCSource(
+    '#include <stdlib.h>\nint main(void) { int *p = malloc(64); if (p == NULL) return 1; free(p); return 0; }',
+  );
+  assert.equal(tidy.safe, true);
+});
+
+test('empty C input is honest idle', async () => {
+  assert.equal(auditCSource('  \n').idle, true);
+  assert.equal((await runAgent({ code: '' })).status, 'idle');
+});

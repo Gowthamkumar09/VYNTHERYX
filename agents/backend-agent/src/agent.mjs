@@ -30,13 +30,64 @@ export function getEnvVar(key, { default: def = undefined, required = false } = 
   return raw !== undefined ? raw : def;
 }
 
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const PUBLIC_PATH = /(^|\/)(health|healthz|login|register|signup|sign-in|auth\/login|auth\/register)(\/|$)/i;
+const VERB_SEGMENT = /^(get|create|update|delete|remove|add|edit|fetch|list|retrieve|insert|save|set|do|handle)[-_]?[A-Z0-9]/;
+
+/**
+ * Route-table audit: duplicate routes (param names normalized, so
+ * /users/:id and /users/:userId collide), mutating routes with no auth hint
+ * (auth flag, middleware or handler name mentioning auth/guard/session), and
+ * REST naming problems (verbs in paths, camelCase/underscore segments).
+ * Findings are advisory warnings — they never change spec validity alone.
+ */
+export function auditRoutes(routes = []) {
+  const list = Array.isArray(routes) ? routes : [];
+  const findings = [];
+  const seen = new Map();
+  const duplicates = [];
+  const unauthenticatedMutations = [];
+  for (const r of list) {
+    const method = String(r?.method || 'GET').toUpperCase();
+    const rawPath = String(r?.path || '').split('?')[0];
+    const normPath = rawPath.replace(/\/$/, '') || '/';
+    const shape = normPath.replace(/:[^/]+/g, ':param').replace(/\{[^}]+\}/g, ':param');
+    const key = `${method} ${shape}`;
+    if (seen.has(key)) {
+      duplicates.push({ method, path: normPath, firstPath: seen.get(key) });
+      findings.push({ rule: 'duplicate-route', severity: 'high', method, path: normPath, message: `Duplicate route ${method} ${normPath} (same shape as ${seen.get(key)}); the later handler may never run.` });
+    } else seen.set(key, normPath);
+
+    const authHint = r?.auth === true || r?.authenticated === true || r?.requiresAuth === true
+      || /auth|guard|session|permission|admin/i.test([].concat(r?.middleware || [], r?.handler || '').join(' '));
+    if (MUTATING.has(method) && !authHint && !PUBLIC_PATH.test(normPath)) {
+      unauthenticatedMutations.push({ method, path: normPath });
+      findings.push({ rule: 'mutating-route-no-auth', severity: 'high', method, path: normPath, message: `${method} ${normPath} mutates state with no auth hint (auth flag/middleware); confirm it is intentionally public.` });
+    }
+
+    for (const segment of normPath.split('/').filter(Boolean)) {
+      if (segment.startsWith(':') || segment.startsWith('{') || /^v\d+$/.test(segment)) continue;
+      if (VERB_SEGMENT.test(segment)) {
+        findings.push({ rule: 'rest-verb-in-path', severity: 'low', method, path: normPath, message: `Path segment "${segment}" contains a verb; REST paths name resources, the method is the verb.` });
+      } else if (/[A-Z]/.test(segment) || segment.includes('_')) {
+        findings.push({ rule: 'rest-naming', severity: 'low', method, path: normPath, message: `Path segment "${segment}" is not kebab-case; use lowercase hyphenated resource names.` });
+      }
+    }
+    if (rawPath.length > 1 && rawPath.endsWith('/')) {
+      findings.push({ rule: 'rest-trailing-slash', severity: 'low', method, path: normPath, message: `Route ${method} ${rawPath} ends with a trailing slash; pick one canonical form.` });
+    }
+  }
+  return { routesAudited: list.length, findings, duplicates, unauthenticatedMutations };
+}
+
 export function validateServiceSpec(spec = {}) {
   const errors = [];
   if (!spec.name || typeof spec.name !== 'string') errors.push('Service name is required');
   const routes = Array.isArray(spec.routes) ? spec.routes : [];
   const isHealth = (r) => { const p = String(r?.path || '').split('?')[0].replace(/\/$/, ''); return p === '/health' || p.endsWith('/health'); };
   if (!routes.some(isHealth)) errors.push('Service must declare a /health route (versioned suffix like /api/v1/health counts)');
-  return { valid: errors.length === 0, errors };
+  const routeAudit = auditRoutes(routes);
+  return { valid: errors.length === 0, errors, warnings: routeAudit.findings.map((f) => f.message), routeAudit };
 }
 
 /**
@@ -73,5 +124,5 @@ export function limitedFetch(url, options) {
 export async function runAgent(input = {}) {
   const spec = input.spec || {};
   const validation = validateServiceSpec(spec);
-  return { status: validation.valid ? 'completed' : 'failed', validation, endpointsCount: (spec.routes || []).length };
+  return { status: validation.valid ? 'completed' : 'failed', validation, routeAudit: validation.routeAudit, endpointsCount: (spec.routes || []).length };
 }
