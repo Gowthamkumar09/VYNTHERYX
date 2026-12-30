@@ -31,6 +31,7 @@ const C_RULES = [
   { rule: 'format-string', severity: 'critical', re: /\b(?:printf|fprintf|sprintf|snprintf)\s*\(\s*(?:[A-Za-z_]\w*\s*,\s*)?[A-Za-z_]\w*\s*\)/, message: 'printf(userInput) format-string vulnerability: %n/%s in input reads/writes memory; use printf("%s", input).' },
   { rule: 'atoi-unchecked', severity: 'medium', re: /\batoi\s*\(/, message: 'atoi() cannot report parse failure (returns 0); use strtol with endptr/errno checks.' },
   { rule: 'weak-rand', severity: 'high', re: /\brand\s*\(\s*\)/, message: 'rand() is predictable and often unseeded; use a CSPRNG (getrandom/arc4random) for anything security-relevant.' },
+  { rule: 'strlen-in-loop', severity: 'medium', re: /for\s*\([^;]*;[^;]*\bstrlen\s*\(/, message: 'strlen() in the loop condition rescans the string every iteration (O(n^2)); hoist the length.' },
 ];
 
 /**

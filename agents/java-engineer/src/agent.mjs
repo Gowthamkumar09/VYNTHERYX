@@ -22,6 +22,7 @@ const JAVA_RULES = [
   { rule: 'optional-get-unchecked', severity: 'medium', re: /\b\w+\.get\s*\(\s*\)/, message: 'Optional.get() without isPresent/orElse throws NoSuchElementException when empty; use orElse/orElseThrow with intent.', wholeFileAbsent: /\.isPresent\s*\(|\.orElse|\.ifPresent\s*\(/ },
   { rule: 'catch-return-null', severity: 'medium', re: /catch\s*\([^)]*\)\s*\{\s*return\s+null\s*;/, message: 'Catch-and-return-null hides the failure and pushes NPEs to callers; rethrow or return Optional.' },
   { rule: 'parseint-unguarded', severity: 'medium', re: /Integer\.parseInt\s*\(/, message: 'Integer.parseInt on external input without try/catch throws NumberFormatException uncaught; validate or catch.', wholeFileAbsent: /\btry\s*\{/ },
+  { rule: 'redundant-string-constructor', severity: 'low', re: /new\s+String\s*\(/, message: 'new String(...) always allocates a copy; use the literal/value directly.' },
 ];
 
 /**

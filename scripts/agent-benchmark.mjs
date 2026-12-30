@@ -716,6 +716,53 @@ for (const [slug, cases] of Object.entries(ROUND10)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 11: performance pitfalls faults. Each fault has clean bait that must stay quiet.
+const ROUND11 = {
+  'javascript-engineer': [
+    { name: 'sync-io', input: { source: 'const data = fs.readFileSync(path);' }, includes: ['sync-io'] },
+    { name: 'sync-io clean', input: { source: 'const data = await fs.promises.readFile(path);' }, excludes: ['sync-io'] },
+  ],
+  'python-engineer': [
+    { name: 'range-len-loop', input: { code: 'for i in range(len(items)):\n    print(items[i])\n' }, includes: ['range-len-loop'] },
+    { name: 'range-len-loop clean', input: { code: 'for i, item in enumerate(items):\n    use(i, item)\n' }, excludes: ['range-len-loop'] },
+  ],
+  'java-engineer': [
+    { name: 'redundant-string-constructor', input: { code: 'public class Main { String f(){ return new String("x"); } }', expectedClass: 'Main' }, includes: ['redundant-string-constructor'] },
+    { name: 'redundant-string-constructor clean', input: { code: 'public class Main { String f(){ return "x"; } }', expectedClass: 'Main' }, excludes: ['redundant-string-constructor'] },
+  ],
+  'c-engineer': [
+    { name: 'strlen-in-loop', input: { code: '#include <string.h>\nint main(){ char* s = get(); for (int i = 0; i < strlen(s); i++) use(s[i]); return 0; }' }, includes: ['strlen-in-loop'] },
+    { name: 'strlen-in-loop clean', input: { code: '#include <string.h>\nint main(){ char* s = get(); size_t n = strlen(s); for (size_t i = 0; i < n; i++) use(s[i]); return 0; }' }, excludes: ['strlen-in-loop'] },
+  ],
+  'cpp-engineer': [
+    { name: 'pass-by-value', input: { code: 'void save(std::string name) { store(name); }' }, includes: ['pass-by-value'] },
+    { name: 'pass-by-value clean', input: { code: 'void save(const std::string& name) { store(name); }' }, excludes: ['pass-by-value'] },
+  ],
+  'database-engineer': [
+    { name: 'unbounded-select', input: { sql: 'SELECT id, email FROM users;' }, includes: ['unbounded-select'] },
+    { name: 'unbounded-select clean', input: { sql: 'SELECT id, email FROM users LIMIT 100;' }, excludes: ['unbounded-select'] },
+  ],
+  'backend-agent': [
+    { name: 'list-route-no-pagination', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'GET', path: '/api/v1/users' }] } }, includes: ['list-route-no-pagination'] },
+    { name: 'list-route-no-pagination clean', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'GET', path: '/api/v1/users', pagination: true }] } }, excludes: ['list-route-no-pagination'] },
+  ],
+  'deployment-agent': [
+    { name: 'apt-no-cleanup', input: { dockerfile: 'FROM debian:12\nRUN apt-get update && apt-get install -y curl\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER nobody\nCMD ["node","x.js"]\n' }, includes: ['apt-get install without removing'] },
+    { name: 'apt-no-cleanup clean', input: { dockerfile: 'FROM debian:12\nRUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER nobody\nCMD ["node","x.js"]\n' }, excludes: ['apt-get install without removing'] },
+  ],
+  'devops-agent': [
+    { name: 'no-dependency-cache', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm ci\n' }, includes: ['no actions/cache'] },
+    { name: 'no-dependency-cache clean', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/cache@v4\n      - run: npm ci\n' }, excludes: ['no actions/cache'] },
+  ],
+  'testing-agent': [
+    { name: 'snapshot-test', input: { code: "test('x', () => { expect(render()).toMatchSnapshot(); });\n" }, includes: ['snapshot-test'] },
+    { name: 'snapshot-test clean', input: { code: "test('x', () => { expect(render().title).toBe('Hi'); });\n" }, excludes: ['snapshot-test'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND11)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

@@ -88,6 +88,7 @@ export function auditCiWorkflow(yamlInput, knownFiles = null) {
   if (/permissions:\s*write-all/.test(yaml) && /pull_request/.test(yaml)) issues.push('write-all token on a pull_request workflow; fork PR code must run with a read-only token.');
 
   if (/continue-on-error:\s*true/.test(yaml)) issues.push('continue-on-error: true masks step failures; a broken build reports green. Scope it to the one flaky step or remove it.');
+  if (/\b(?:npm ci|yarn install|pnpm install)\b/.test(yaml) && !/actions\/cache/.test(yaml)) warnings.push('Workflow installs dependencies with no actions/cache; every run pays full install time.');
   // Missing script file (round 6 context): only judged when the caller
   // supplies the repo's known files — without that evidence, no claim.
   const scriptRefs = workflowScriptRefs(yaml);

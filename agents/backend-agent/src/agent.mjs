@@ -89,6 +89,7 @@ export function auditRoutes(routes = [], context = {}) {
     }
   }
   for (const r of list) { const m = String(r?.method || 'GET').toUpperCase(); const p = String(r?.path || ''); if (m === 'GET' && /(^|\/)(delete|remove|update|create|destroy)(\/|$)/i.test(p)) findings.push({ rule: 'get-mutating-route', severity: 'high', method: m, path: p, message: `GET ${p} mutates state; GET must be safe/idempotent (prefetchers and crawlers will trigger it).` }); }
+  for (const r of list) { const m = String(r?.method || 'GET').toUpperCase(); const p = String(r?.path || ''); const segs = p.split('/').filter(Boolean); const last = segs[segs.length - 1] || ''; if (m === 'GET' && /s$/.test(last) && !last.startsWith(':') && r?.pagination !== true && r?.paginated !== true) findings.push({ rule: 'list-route-no-pagination', severity: 'medium', method: m, path: p, message: `GET ${p} looks like a collection with no pagination declared; unbounded lists DoS the service as data grows.` }); }
   // Route shadowing: an earlier param route (GET /users/:id) swallows a
   // later static sibling (GET /users/me) in first-match routers.
   const normalized = list.map((r) => ({

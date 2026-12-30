@@ -116,6 +116,8 @@ export function auditDockerfile(content) {
 
   if (instructions.some((i) => (i.instruction === 'CMD' || i.instruction === 'ENTRYPOINT') && !i.args.trim().startsWith('['))) warnings.push('Shell-form CMD/ENTRYPOINT runs via /bin/sh, so signals (SIGTERM) may not reach the app; use exec form ["node", "x.js"].');
 
+  if (instructions.some((i) => i.instruction === 'RUN' && /apt-get\s+install/.test(i.args) && !/rm\s+-rf\s+\/var\/lib\/apt\/lists/.test(i.args))) warnings.push('apt-get install without removing /var/lib/apt/lists bloats the image layer; clean the lists in the same RUN.');
+
   return {
     ready: issues.length === 0,
     issues,

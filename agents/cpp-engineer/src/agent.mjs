@@ -11,6 +11,7 @@ const CPP_RULES = [
   { rule: 'system-call', severity: 'medium', re: /\bsystem\s*\(/, message: 'system() runs a shell command; prefer direct library/process APIs.' },
   { rule: 'catch-all', severity: 'medium', re: /catch\s*\(\s*\.\.\.\s*\)/, message: 'catch(...) swallows every failure type with no diagnostics; catch std::exception and log what().' },
   { rule: 'stoi-unguarded', severity: 'medium', re: /std::stoi\s*\(/, message: 'std::stoi throws on malformed input; guard with try/catch or use std::from_chars.', wholeFileAbsent: /\btry\s*\{/ },
+  { rule: 'pass-by-value', severity: 'low', re: /\(\s*(?:std::string|std::vector<[^>]+>)\s+\w+\s*[,)]/, message: 'Large object passed by value copies it; take const T& unless you need ownership.' },
 ];
 
 /**

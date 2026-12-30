@@ -40,7 +40,7 @@ test('pinning quality, outdated-range risk and missing license advisories', () =
   assert.ok(audit.advisories.some((x) => x.includes('"b"') && x.includes('pre-1.0')));
   assert.equal(audit.pinning.exact, 1);
   assert.equal(audit.pinningQuality, 0.5);
-  const licensed = auditPackageDependencies({ license: 'MIT', dependencies: { c: '1.0.0' } });
+  const licensed = auditPackageDependencies({ license: 'MIT', engines: { node: '>=20' }, dependencies: { c: '1.0.0' } });
   assert.deepEqual(licensed.advisories, []);
 });
 
