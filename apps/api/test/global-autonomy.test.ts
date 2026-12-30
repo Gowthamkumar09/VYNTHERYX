@@ -97,6 +97,7 @@ describe('VYNTHERYX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptan
             tokensIn: 100,
             tokensOut: 150,
             latencyMs: 25,
+          thoughtSummary: '', toolCalls: [], model: opts.model,
           };
         }
 
@@ -131,6 +132,7 @@ describe('VYNTHERYX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptan
           tokensIn: 120,
           tokensOut: 220,
           latencyMs: 30,
+          thoughtSummary: '', toolCalls: [], model: opts.model,
         };
       },
     };

@@ -293,6 +293,7 @@ describe('CognitiveEngine, ThinkSpaceAI, and MultiAgentOrchestrator', () => {
         workspaceId: ws.id,
         prompt: 'Compute 120 * 4 req/s capacity.',
         depth: 'balanced',
+        mode: 'auto',
         enableTools: true,
         enableMemoryRecall: true,
         autoConsolidateMemory: true,
