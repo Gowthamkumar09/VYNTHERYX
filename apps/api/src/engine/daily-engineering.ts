@@ -144,17 +144,25 @@ export function isMissionTask(task: MissionTaskLike): boolean {
  * Stable within each partition so ML order still applies inside tiers.
  */
 export function orderMissionFirst<T extends MissionTaskLike>(tasks: T[]): T[] {
-  return [
-    ...tasks.filter(isMissionTask),
-    ...tasks.filter((t) => !isMissionTask(t)),
-  ];
+  // Fair interleave (anti-starvation): first mission still runs first,
+  // then two non-mission tasks per mission, so old seeded issues
+  // (#45/#52/#53/#54) are attempted even when missions are pending
+  // instead of being deferred run after run.
+  const missions = tasks.filter(isMissionTask);
+  const others = tasks.filter((t) => !isMissionTask(t));
+  const out: T[] = [];
+  while (missions.length || others.length) {
+    if (missions.length) out.push(missions.shift()!);
+    out.push(...others.splice(0, 2));
+  }
+  return out;
 }
 
-/** Reserve held for pending missions: 4min each, at most half the run. */
+/** Reserve held for pending missions: 4min each, at most a third of the run (anti-starvation). */
 export function missionReserveMs(pendingMissions: number, budgetMs: number): number {
   if (pendingMissions <= 0) return 0;
   return Math.min(
-    Math.floor(budgetMs / 2),
+    Math.floor(budgetMs / 3),
     pendingMissions * MISSION_RESERVE_PER_TASK_MS,
   );
 }

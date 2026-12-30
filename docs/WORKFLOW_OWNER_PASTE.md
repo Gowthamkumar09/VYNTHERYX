@@ -72,3 +72,20 @@ Replace `name: VYNTRIX CI` with `name: VYNTHERYX CI`.
   `exampleAgent`, `frontend`) are quarantined in code and CI-enforced;
   snapshot pushes cannot delete them. Delete them in the GitHub web
   UI or a local clone when convenient.
+
+## Exact About text (owner, 2 minutes)
+
+Repo page https://github.com/Gowthamkumar09/VYNTHERYX → gear icon next to
+About → Description, paste exactly:
+
+```
+VYNTHERYX — 25-agent autonomous AI software engineering org. Fake-done is mechanically blocked: real diff + tests + hashed build artifact + human screenshot approval.
+```
+
+Website field: `https://vyntheryx.onrender.com`
+Topics: `ai-agents`, `autonomous-agents`, `typescript`, `good-first-issue`
+
+Direct workflow edit links (one file at a time, pencil icon):
+- https://github.com/Gowthamkumar09/VYNTHERYX/edit/main/.github/workflows/global-discovery.yml
+- https://github.com/Gowthamkumar09/VYNTHERYX/edit/main/.github/workflows/daily-engineering.yml
+- https://github.com/Gowthamkumar09/VYNTHERYX/edit/main/.github/workflows/ci.yml

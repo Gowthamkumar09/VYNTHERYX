@@ -185,7 +185,7 @@ test('mission budget reserve blocks non-mission tasks eating the slice', () => {
   const budget = 12 * 60_000;
   assert.equal(missionReserveMs(0, budget), 0);
   assert.equal(missionReserveMs(1, budget), 4 * 60_000);
-  assert.equal(missionReserveMs(9, budget), 6 * 60_000);
+  assert.equal(missionReserveMs(9, budget), 4 * 60_000); // capped at 1/3: anti-starvation
   // 6min elapsed, 6min left, 4min reserve -> non-mission may start.
   assert.equal(canStartWithMissionReserve(360_000, budget, 1, false), true);
   // 8min elapsed, 4min left = reserve -> non-mission deferred, mission runs.
@@ -225,4 +225,14 @@ test('syntax check targets every changed plain-JS file, imported or not', () => 
       'legacy/tool.cjs',
     ],
   );
+});
+
+test('mission interleave does not starve seeded issues', () => {
+  const tasks = [
+    { title: '[Mission] A' }, { title: '[Mission] B' },
+    { title: 'issue 45' }, { title: 'issue 52' },
+    { title: 'issue 53' }, { title: 'issue 54' },
+  ];
+  assert.deepEqual(orderMissionFirst(tasks).map((x) => x.title),
+    ['[Mission] A', 'issue 45', 'issue 52', '[Mission] B', 'issue 53', 'issue 54']);
 });
