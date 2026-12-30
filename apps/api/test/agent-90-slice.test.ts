@@ -93,6 +93,8 @@ test('sweep enriches generative/product/research with LLM verdicts', async () =>
   };
   const results = await runAllAgents(rootDir, {
     candidateTitle: 'test', gateway: gateway as never,
+    llmSlugs: ['generative-ai-engineer', 'product-strategist', 'research-agent'],
+    llmMaxCalls: 3,
   });
   for (const slug of ['generative-ai-engineer', 'product-strategist', 'research-agent']) {
     const r = results.find((x) => x.slug === slug);

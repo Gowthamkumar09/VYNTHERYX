@@ -54,7 +54,60 @@ export function auditPythonCode(code) {
   return { ok: findings.length === 0, findings, details, advisories, hasTests, hasMainGuard };
 }
 
+const COMPILE_CHECK = [
+  'import ast, json, sys',
+  'bad = []',
+  'for f in sys.argv[1:]:',
+  '    try:',
+  '        ast.parse(open(f, encoding="utf-8").read(), filename=f)',
+  '    except Exception as e:',
+  '        bad.append({"file": f, "error": str(e)[:300]})',
+  'print(json.dumps(bad))',
+].join('\n');
+
+/** Audit + compile-check many real files in one interpreter run.
+ *  ast.parse (not py_compile) so no __pycache__ is written into the repo. */
+export async function auditPythonFiles(files = []) {
+  const existing = files.filter((f) => typeof f === 'string' && fs.existsSync(f));
+  const perFile = existing.map((file) => ({ file, audit: auditPythonCode(fs.readFileSync(file, 'utf8')) }));
+  const findingCount = perFile.reduce((n, r) => n + r.audit.details.length, 0);
+  const byRule = {};
+  for (const r of perFile) for (const d of r.audit.details) byRule[d.rule] = (byRule[d.rule] || 0) + 1;
+  let compileFailures = null;
+  let interpreter = null;
+  let lastErr;
+  for (const candidate of ['python3', 'python']) {
+    try {
+      const { stdout } = await execFileAsync(
+        candidate, ['-c', COMPILE_CHECK, ...existing], { timeout: 30000 },
+      );
+      compileFailures = JSON.parse(stdout.trim() || '[]');
+      interpreter = candidate;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (err.code !== 'ENOENT') break;
+    }
+  }
+  return {
+    filesScanned: existing.length,
+    missingFiles: files.length - existing.length,
+    findingCount,
+    byRule,
+    compileFailures,
+    interpreter,
+    compileError: compileFailures === null ? String(lastErr?.message || 'no python interpreter') : null,
+    filesWithFindings: perFile.filter((r) => r.audit.details.length)
+      .map((r) => ({ file: r.file, details: r.audit.details.slice(0, 10) })),
+  };
+}
+
 export async function runAgent(input = {}) {
+  if (Array.isArray(input.files) && input.files.length) {
+    const scan = await auditPythonFiles(input.files);
+    const failed = scan.compileFailures === null || scan.compileFailures.length > 0;
+    return { status: failed ? 'failed' : 'completed', scan };
+  }
   if (input.file && fs.existsSync(input.file)) {
     const audit = auditPythonCode(fs.readFileSync(input.file, 'utf8'));
     let lastErr;

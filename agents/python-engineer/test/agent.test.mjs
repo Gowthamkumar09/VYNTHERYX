@@ -14,7 +14,7 @@ test('detects unsafe Python patterns and recognizes tests', () => {
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runAgent } from '../src/agent.mjs';
+import { auditPythonFiles, runAgent } from '../src/agent.mjs';
 
 test('compiles a real file via python3/python fallback', async () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'py-')), 'ok.py');
@@ -50,4 +50,19 @@ test('bare except, mutable default, shell=True, swallowed exception, main guard 
   assert.equal(guarded.hasMainGuard, true);
   assert.deepEqual(guarded.advisories, []);
   assert.equal(guarded.ok, true);
+});
+
+test('multi-file audit compile-checks every file and names failures', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py-multi-'));
+  const good = path.join(dir, 'good.py');
+  const bad = path.join(dir, 'bad.py');
+  fs.writeFileSync(good, 'x = 1\n');
+  fs.writeFileSync(bad, 'def broken(:\n');
+  const scan = await auditPythonFiles([good, bad]);
+  assert.equal(scan.filesScanned, 2);
+  assert.equal(scan.compileFailures.length, 1);
+  assert.equal(scan.compileFailures[0].file, bad);
+  const res = await runAgent({ files: [good] });
+  assert.equal(res.status, 'completed');
+  assert.equal(res.scan.filesScanned, 1);
 });

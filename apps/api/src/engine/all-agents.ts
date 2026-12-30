@@ -3,8 +3,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { CoreAgentGateway } from './core-agents.js';
 import {
-  formatLlmVerdict, LLM_REASONING_SLUGS, llmReasoningEnabled,
-  runLlmReasoningSweep, type LlmReasoningSlug,
+  formatLlmVerdict, llmReasoningEnabled, llmReasoningMaxCalls,
+  runLlmReasoningSweep, selectLlmCohort,
+  type EvidenceQuality, type LlmReasoningSlug,
 } from './llm-reasoning.js';
 import {
   readPersistedRouteLatency, routeLatencySnapshot, routeLatencySources,
@@ -36,8 +37,12 @@ export interface AllAgentsContext {
   /** Real measured values, e.g. patch-attempt judge scores. */
   metricValues?: number[];
   openIssueCount?: number;
-  /** LLM gateway for generative/product/research reasoning (optional). */
+  /** LLM gateway for rotating-cohort reasoning over all 25 (optional). */
   gateway?: CoreAgentGateway | null;
+  /** Override cohort selection (tests/operator); default rotates by time. */
+  llmSlugs?: LlmReasoningSlug[];
+  llmNowMs?: number;
+  llmMaxCalls?: number;
   /** Scouted external work routed to language agents (C/Java/C++). */
   externalWork?: Array<{ slug: string; title: string; url: string; language: string }>;
 }
@@ -124,10 +129,15 @@ export function buildAgentInputs(
   const readme = readIf(path.join(rootDir, 'README.md'));
   const dockerfile = readIf(path.join(rootDir, 'Dockerfile'));
   const workflowDir = path.join(rootDir, '.github', 'workflows');
-  const workflowFile = fs.existsSync(workflowDir)
-    ? fs.readdirSync(workflowDir).filter((f) => /\.ya?ml$/.test(f)).sort()[0]
-    : undefined;
-  const workflow = workflowFile ? readIf(path.join(workflowDir, workflowFile)) : '';
+  const workflowFiles = fs.existsSync(workflowDir)
+    ? fs.readdirSync(workflowDir).filter((f) => /\.ya?ml$/.test(f)).sort()
+    : [];
+  // ALL workflows, not just the first: duplicate crons / missing
+  // concurrency only show up in the cross-workflow view.
+  const workflows = workflowFiles.map((f) => ({
+    name: `.github/workflows/${f}`,
+    yaml: readIf(path.join(workflowDir, f)),
+  }));
 
   // Real API routes declared in source.
   const routes: Array<{ method: string; path: string }> = [];
@@ -144,11 +154,26 @@ export function buildAgentInputs(
   const appTitles = fs.existsSync(path.join(rootDir, 'applications'))
     ? fs.readdirSync(path.join(rootDir, 'applications'))
     : [];
-  const pyFile = firstWith(path.join(rootDir, 'applications'), /\.py$/);
-  const javaFile = firstWith(rootDir, /\.java$/);
-  const cFile = firstWith(rootDir, /\.(c|h)$/);
-  const cppFile = firstWith(rootDir, /\.(cpp|hpp|cc)$/);
-  const corePrompts = readIf(path.join(rootDir, 'apps', 'api', 'src', 'engine', 'core-agents.ts'));
+  const pyFiles = findFiles(path.join(rootDir, 'applications'), /\.py$/, 40)
+    .filter((f) => !f.includes('__pycache__')).sort();
+  const javaFiles = findFiles(rootDir, /\.java$/, 40)
+    .filter((f) => !f.includes(`${path.sep}applications${path.sep}`)).sort();
+  const cFiles = findFiles(rootDir, /\.(c|h)$/, 40)
+    .filter((f) => !f.includes(`${path.sep}applications${path.sep}`)).sort();
+  const cppFiles = findFiles(rootDir, /\.(cpp|hpp|cc)$/, 40).sort();
+  const cppFile = cppFiles[0] ?? null;
+  // Every modular agent's own source + registry: real JS breadth
+  // instead of syntax-checking one file and calling it coverage.
+  const jsFiles = [
+    path.join(rootDir, 'agents', 'registry.mjs'),
+    ...findFiles(path.join(rootDir, 'agents'), /agent\.mjs$/, 60)
+      .filter((f) => f.includes(`${path.sep}src${path.sep}`)).sort(),
+  ].filter((f) => fs.existsSync(f));
+  const docsCorpus = findFiles(path.join(rootDir, 'docs'), /\.md$/, 20)
+    .sort().map((f) => `\n\n# ${path.basename(f)}\n${readIf(f)}`).join('')
+    .slice(0, 30_000);
+  const corePrompts = readIf(path.join(rootDir, 'apps', 'api', 'src', 'engine', 'core-agents.ts'))
+    + '\n' + readIf(path.join(rootDir, 'apps', 'api', 'src', 'engine', 'llm-reasoning.ts'));
   const dbFile = firstWith(path.join(rootDir, 'data'), /\.db$/);
   const openIssues = ctx.openIssueCount ?? (ctx.issueTitles?.length ?? 0);
   const patchDurations = readPatchAttemptDurations(rootDir);
@@ -163,13 +188,17 @@ export function buildAgentInputs(
     (ctx.externalWork ?? []).filter((w) => w.slug === slug);
 
   const lang = (
-    file: string | null, label: string,
-  ): { code: string; source: string } => file
-    ? { code: readIf(file), source: `${label}: ${path.relative(rootDir, file)}` }
+    files: string[], label: string,
+  ): { code: string; source: string } => files.length
+    ? {
+      code: files.map((f) => `// FILE: ${path.relative(rootDir, f)}\n${readIf(f)}`)
+        .join('\n').slice(0, 60_000),
+      source: `${label}: ${files.length} file(s) (${files.slice(0, 3).map((f) => path.relative(rootDir, f)).join(', ')}${files.length > 3 ? ', …' : ''})`,
+    }
     : { code: ' ', source: `${label}: no matching source files in repo (empty scan)` };
-  const java = lang(javaFile, 'java scan');
-  const c = lang(cFile, 'c scan');
-  const cpp = lang(cppFile, 'cpp scan');
+  const java = lang(javaFiles, 'java scan');
+  const c = lang(cFiles, 'c scan');
+  const cpp = lang(cppFiles, 'cpp scan');
 
   return {
     'ai-ml-engineer': {
@@ -218,8 +247,10 @@ export function buildAgentInputs(
       input: { dockerfile }, inputSource: 'repo Dockerfile',
     },
     'devops-agent': {
-      input: { yaml: workflow },
-      inputSource: workflowFile ? `.github/workflows/${workflowFile}` : 'no workflow files found',
+      input: { workflows, yaml: workflows[0]?.yaml ?? '' },
+      inputSource: workflows.length
+        ? `${workflows.length} workflow files cross-audited (${workflowFiles.join(', ')})`
+        : 'no workflow files found',
     },
     'documentation-agent': {
       input: { readmePath: path.join(rootDir, 'README.md') },
@@ -236,14 +267,15 @@ export function buildAgentInputs(
         expectJson: true,
         jsonSchema: { type: 'object' },
       },
-      inputSource: 'core-agents.ts prompt source',
+      inputSource: 'core-agents.ts + llm-reasoning.ts prompt sources',
     },
     'github-agent': {
       input: {
         targetDir: rootDir,
         commitMessage: (ctx.commitMessages ?? [])[0] ?? '',
+        commitMessages: ctx.commitMessages ?? [],
       },
-      inputSource: 'git branch/status of this checkout + latest commit message',
+      inputSource: `git branch/status of this checkout + ${(ctx.commitMessages ?? []).length} real commit messages`,
     },
     'idea-intelligence-agent': {
       input: {
@@ -259,8 +291,8 @@ export function buildAgentInputs(
         : java.source,
     },
     'javascript-engineer': {
-      input: { file: path.join(rootDir, 'agents', 'registry.mjs') },
-      inputSource: 'syntax check agents/registry.mjs',
+      input: { files: jsFiles, file: jsFiles[0] },
+      inputSource: `syntax + pattern scan of ${jsFiles.length} real JS files (registry + every agent src/agent.mjs)`,
     },
     // Sweep latencies are injected by runAllAgents from agents measured
     // this sweep, as their own labelled source next to the recorded
@@ -301,8 +333,11 @@ export function buildAgentInputs(
       },
       inputSource: `derived from ${openIssues} open issues, ${appTitles.length} apps, ${routes.length} routes`,
     },
-    'python-engineer': pyFile
-      ? { input: { file: pyFile }, inputSource: `python scan: ${path.relative(rootDir, pyFile)}` }
+    'python-engineer': pyFiles.length
+      ? {
+        input: { files: pyFiles, file: pyFiles[0] },
+        inputSource: `python audit + compile check of ${pyFiles.length} real .py files in applications/`,
+      }
       : { input: { code: ' ' }, inputSource: 'python scan: no .py files in applications (empty scan)' },
     'quality-monitoring-agent': {
       input: { targetDir: path.join(rootDir, 'apps') },
@@ -318,9 +353,9 @@ export function buildAgentInputs(
     'research-agent': {
       input: {
         topic: ctx.candidateTitle ?? 'VYNTHERYX',
-        corpus: `${readme}\n${readIf(path.join(rootDir, 'CONTRIBUTING.md'))}`,
+        corpus: `${readme}\n${readIf(path.join(rootDir, 'CONTRIBUTING.md'))}${docsCorpus}`,
       },
-      inputSource: 'README + CONTRIBUTING corpus',
+      inputSource: 'README + CONTRIBUTING + docs/*.md corpus',
     },
     'security-agent': {
       input: { targetDir: path.join(rootDir, 'apps') },
@@ -389,19 +424,31 @@ export async function runAllAgents(
     latencies.push(latencyMs);
     results.push({ slug, ok, latencyMs, inputSource: entry.inputSource, summary });
   }
-  // LLM reasoning layer for the three formula-capped agents. Deterministic
-  // result is ground truth; no gateway / provider failure leaves it
-  // standing alone with an honest note — never an invented verdict.
+  // LLM reasoning layer: rotating cohort over ALL 25 agents (weakest
+  // first), capped per sweep for free-tier quota. Deterministic result
+  // is ground truth; no gateway / provider failure leaves it standing
+  // alone with an honest note — never an invented verdict. Idle
+  // (empty-scan) and failed agents are guardrailed in llm-reasoning.
   if (ctx.gateway && llmReasoningEnabled()) {
-    const items = LLM_REASONING_SLUGS.map((slug: LlmReasoningSlug) => {
+    const maxCalls = ctx.llmMaxCalls ?? llmReasoningMaxCalls();
+    const cohort = (ctx.llmSlugs ?? selectLlmCohort(ctx.llmNowMs ?? Date.now(), maxCalls))
+      .slice(0, Math.max(0, maxCalls));
+    const evidenceFor = (slug: string): EvidenceQuality => {
+      const r = results.find((x) => x.slug === slug);
+      if (!r || !r.ok) return 'failed';
+      if (/empty scan|no matching source|no \.py files/.test(r.inputSource)) return 'idle';
+      return 'real';
+    };
+    const items = cohort.map((slug) => {
       const r = results.find((x) => x.slug === slug);
       return {
         slug,
         deterministicSummary: r?.summary ?? '',
         context: `Candidate: ${ctx.candidateTitle ?? 'VYNTHERYX'}; open issues: ${ctx.openIssueCount ?? 0}; input: ${r?.inputSource ?? ''}`,
+        evidence: evidenceFor(slug),
       };
     });
-    const verdicts = await runLlmReasoningSweep(ctx.gateway, items);
+    const verdicts = await runLlmReasoningSweep(ctx.gateway, items, maxCalls);
     for (const v of verdicts) {
       const r = results.find((x) => x.slug === v.slug);
       if (r) r.summary = `${r.summary} | ${formatLlmVerdict(v)}`;
