@@ -46,7 +46,6 @@ describe('VYNTHERYX Global Autonomy, 25-Agent Monorepo & Multi-Language Acceptan
     const repoRoot = path.resolve(process.cwd(), '..', '..');
 
     const scriptedAdapter: ProviderAdapter = {
-      type: 'gemini',
       async testConnection() {
         return { ok: true, message: 'OK', latencyMs: 10 };
       },

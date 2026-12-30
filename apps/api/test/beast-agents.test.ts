@@ -171,7 +171,7 @@ test('core agents: five defined, structured output, guardrail override', async (
 test('core agents run sequentially (free-tier token budget)', async () => {
   const order: string[] = [];
   const gw: CoreAgentGateway = {
-    async generateJson<T>(options) {
+    async generateJson<T>(options: { systemInstruction?: string }) {
       order.push(options.systemInstruction?.match(/VYNTHERYX (.+?)\./)?.[1] ?? '?');
       await new Promise((r) => setTimeout(r, 5));
       return {
