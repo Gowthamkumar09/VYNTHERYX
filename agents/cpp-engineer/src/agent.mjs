@@ -15,6 +15,7 @@ const CPP_RULES = [
   { rule: 'virtual-without-override', severity: 'medium', re: /\bvirtual\s+[\w:<>&*\s]+\w+\s*\([^)]*\)\s*;/, message: 'virtual function in a derived class without override; a signature typo silently creates a new function instead of overriding.', wholeFileAbsent: /\boverride\b/ },
   { rule: 'thread-detach', severity: 'high', re: /\.detach\s*\(\s*\)/, message: 'detach()ed thread can outlive the objects it captures (use-after-free) and errors vanish; join or use std::jthread.' },
   { rule: 'reinterpret-cast', severity: 'medium', re: /\breinterpret_cast\s*</, message: 'reinterpret_cast bypasses the type system (aliasing/alignment UB); justify it or use memcpy/static_cast.' },
+  { rule: 'using-namespace-std', severity: 'low', re: /using\s+namespace\s+std\s*;/, message: 'using namespace std; pollutes the namespace and causes ambiguous overloads; qualify std:: names.' },
 ];
 
 /**

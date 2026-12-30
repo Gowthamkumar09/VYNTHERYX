@@ -27,6 +27,7 @@ const PY_RULES = [
   { rule: 'mutable-class-attribute', severity: 'medium', re: /^ {4}\w+\s*=\s*(?:\[\s*\]|\{\s*\})\s*$/, message: 'Mutable class attribute is shared by every instance; initialise it in __init__.' },
   { rule: 'global-statement', severity: 'medium', re: /^\s*global\s+\w/, message: 'global mutation hides state flow and breaks reentrancy; pass/return values or use a class.' },
   { rule: 'chmod-777', severity: 'high', re: /chmod\s*\([^)]*0o777/, message: 'chmod 0o777 makes the file world-writable; grant the minimum mode (0o600/0o644).' },
+  { rule: 'len-comparison-zero', severity: 'low', re: /\blen\s*\([^)]*\)\s*==\s*0/, message: 'len(x) == 0 is indirect; use truthiness (if not x) per PEP 8.' },
 ];
 
 /**

@@ -34,6 +34,7 @@ const JS_TEXT_RULES = [
   { rule: 'fetch-no-ok-check', severity: 'high', re: /\bfetch\s*\(/, message: 'fetch() result used without checking response.ok; HTTP 500 resolves as success.', wholeFileAbsent: /\.ok\b/ },
   { rule: 'exported-mutable-binding', severity: 'medium', re: /\bexport\s+let\s+/, message: 'Exported let binding is shared mutable module state; export a getter or a const object with controlled mutation.' },
   { rule: 'postmessage-no-origin', severity: 'high', re: /addEventListener\(\s*['\"`]{2}\s*,/, message: 'postMessage listener without an event.origin check accepts messages from any site.', wholeFileAbsent: /\.origin\b/ },
+  { rule: 'await-in-loop', severity: 'medium', re: /for\s*\([^)]*\)\s*\{[^}]*\bawait\b/, message: 'await inside a loop serialises independent work; batch with Promise.all(map(...)) when order does not matter.' },
 ];
 
 function stripStringsAndComments(line) {

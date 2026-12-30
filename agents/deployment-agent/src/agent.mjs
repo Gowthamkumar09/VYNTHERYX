@@ -120,6 +120,8 @@ export function auditDockerfile(content) {
 
   if (instructions.some((i) => i.instruction === 'ENV' && /NODE_ENV[= ]development/.test(i.args))) warnings.push('NODE_ENV=development baked into the image disables production optimisations and may enable debug output; set production.');
 
+  if (instructions.some((i) => i.instruction === 'COPY' && /^\.\/?\s+\.\/?$/.test(i.args.trim()))) warnings.push('COPY . . copies the whole build context (including .git/secrets if not dockerignored); copy only what the image needs.');
+
   return {
     ready: issues.length === 0,
     issues,

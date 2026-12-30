@@ -904,6 +904,53 @@ for (const [slug, cases] of Object.entries(ROUND14)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 15: correctness / maintainability faults. Each fault has clean bait that must stay quiet.
+const ROUND15 = {
+  'javascript-engineer': [
+    { name: 'await-in-loop', input: { source: 'for (const x of xs) { await save(x); }' }, includes: ['await-in-loop'] },
+    { name: 'await-in-loop clean', input: { source: 'await Promise.all(xs.map((x) => save(x)));' }, excludes: ['await-in-loop'] },
+  ],
+  'python-engineer': [
+    { name: 'len-comparison-zero', input: { code: 'if len(items) == 0:\n    return None\n' }, includes: ['len-comparison-zero'] },
+    { name: 'len-comparison-zero clean', input: { code: 'if not items:\n    return None\n' }, excludes: ['len-comparison-zero'] },
+  ],
+  'java-engineer': [
+    { name: 'equals-null', input: { code: 'public class Main { boolean f(String s){ return s.equals(null); } }', expectedClass: 'Main' }, includes: ['equals-null'] },
+    { name: 'equals-null clean', input: { code: 'public class Main { boolean f(String s){ return s == null; } }', expectedClass: 'Main' }, excludes: ['equals-null'] },
+  ],
+  'c-engineer': [
+    { name: 'signed-unsigned-compare', input: { code: '#include <string.h>\nint main(){ char* s = get(); for (int i = 0; i < strlen(s); i++) use(s[i]); return 0; }' }, includes: ['signed-unsigned-compare'] },
+    { name: 'signed-unsigned-compare clean', input: { code: '#include <string.h>\nint main(){ char* s = get(); size_t n = strlen(s); for (size_t i = 0; i < n; i++) use(s[i]); return 0; }' }, excludes: ['signed-unsigned-compare'] },
+  ],
+  'cpp-engineer': [
+    { name: 'using-namespace-std', input: { code: 'using namespace std; int main(){ cout << 1; }' }, includes: ['using-namespace-std'] },
+    { name: 'using-namespace-std clean', input: { code: 'int main(){ std::cout << 1; }' }, excludes: ['using-namespace-std'] },
+  ],
+  'database-engineer': [
+    { name: 'redundant-pk-index', input: { sql: 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email VARCHAR(255) NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX idx_users_id ON users(id);' }, includes: ['redundant-pk-index'] },
+    { name: 'redundant-pk-index clean', input: { sql: 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email VARCHAR(255) NOT NULL, created_at TIMESTAMP NOT NULL); CREATE INDEX idx_users_email ON users(email);' }, excludes: ['redundant-pk-index'] },
+  ],
+  'frontend-agent': [
+    { name: 'autofocus', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><label for="n">Name</label><input id="n" type="text" autofocus></body></html>' }, includes: ['autofocus'] },
+    { name: 'autofocus clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><label for="n">Name</label><input id="n" type="text"></body></html>' }, excludes: ['autofocus'] },
+  ],
+  'testing-agent': [
+    { name: 'assertion-no-matcher', input: { code: "test('x', () => { expect(result); });\n" }, includes: ['assertion-no-matcher'] },
+    { name: 'assertion-no-matcher clean', input: { code: "test('x', () => { expect(result).toBe(2); });\n" }, excludes: ['assertion-no-matcher'] },
+  ],
+  'devops-agent': [
+    { name: 'self-hosted-on-pr', input: { yaml: 'name: CI\non: pull_request\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: self-hosted\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n' }, includes: ['Self-hosted runner'] },
+    { name: 'self-hosted-on-pr clean', input: { yaml: 'name: CI\non: pull_request\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n' }, excludes: ['Self-hosted runner'] },
+  ],
+  'deployment-agent': [
+    { name: 'copy-whole-context', input: { dockerfile: 'FROM node:24-alpine\nCOPY . .\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, includes: ['COPY . . copies'] },
+    { name: 'copy-whole-context clean', input: { dockerfile: 'FROM node:24-alpine\nCOPY src ./src\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, excludes: ['COPY . . copies'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND15)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];
