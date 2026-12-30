@@ -131,14 +131,15 @@ export class AgentRegistryService {
     results: Array<{ slug: string; name: string; ok: boolean; output: string }>;
   }> {
     const manifests = this.discoverModularAgents();
-    const results: Array<{
-      slug: string;
-      name: string;
-      ok: boolean;
-      output: string;
-    }> = [];
-
-    for (const m of manifests) {
+    type VerifyResult = { slug: string; name: string; ok: boolean; output: string };
+    // Bounded concurrency: sequential verification of 25 agents (a syntax
+    // check + a test process each) exceeded the web client's timeout on
+    // free hosting, so the result never reached the dashboard. Five at a
+    // time keeps memory bounded while finishing in a fraction of the time.
+    // Results keep manifest order regardless of completion order.
+    const results: VerifyResult[] = new Array(manifests.length);
+    let nextIndex = 0;
+    const verifyOne = async (m: (typeof manifests)[number]): Promise<VerifyResult> => {
       const dir = path.join(this.config.rootDir, m.relativeDirectory);
       let ok = true;
       let output = '';
@@ -160,8 +161,19 @@ export class AgentRegistryService {
         const e = err as { stdout?: string; stderr?: string; message?: string };
         output = `${e.stdout || ''}\n${e.stderr || e.message || ''}`.trim();
       }
-      results.push({ slug: m.slug, name: m.name, ok, output });
-    }
+      return { slug: m.slug, name: m.name, ok, output };
+    };
+    const workers = Array.from(
+      { length: Math.min(5, manifests.length) },
+      async () => {
+        while (nextIndex < manifests.length) {
+          const index = nextIndex;
+          nextIndex += 1;
+          results[index] = await verifyOne(manifests[index]);
+        }
+      },
+    );
+    await Promise.all(workers);
 
     const failed = results.filter((r) => !r.ok).length;
     return {

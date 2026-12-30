@@ -25,7 +25,7 @@ import { AgentIcon } from '../components/AgentIcon';
 import { MarkdownView } from '../components/MarkdownView';
 import { ProviderSetupBanner } from '../components/ProviderSetupBanner';
 import { StatusBadge } from '../components/StatusBadge';
-import { api } from '../lib/api';
+import { api, isAuthError } from '../lib/api';
 
 interface WorkforceMissionsPageProps {
   workspaceId: string;
@@ -63,6 +63,10 @@ export function WorkforceMissionsPage({
     failed: number;
   } | null>(null);
   const [verifyingModules, setVerifyingModules] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyResults, setVerifyResults] = useState<
+    Record<string, boolean>
+  >({});
   const [runs, setRuns] = useState<OrchestrationRunDTO[]>([]);
   const [thinkspaces, setThinkspaces] = useState<ThinkSpaceDTO[]>([]);
   const [activeRun, setActiveRun] = useState<OrchestrationRunDTO | null>(null);
@@ -254,6 +258,7 @@ export function WorkforceMissionsPage({
               disabled={verifyingModules}
               onClick={async () => {
                 setVerifyingModules(true);
+                setVerifyError(null);
                 try {
                   const res = await api.verifyModularAgentsRegistry();
                   setVerifySummary({
@@ -261,6 +266,24 @@ export function WorkforceMissionsPage({
                     passed: res.verification.passed,
                     failed: res.verification.failed,
                   });
+                  setVerifyResults(
+                    Object.fromEntries(
+                      res.verification.results.map((r) => [
+                        r.name.toLowerCase(),
+                        r.ok,
+                      ]),
+                    ),
+                  );
+                } catch (err) {
+                  // Never swallow: a silent reset looked like the button
+                  // did nothing. Say exactly what happened.
+                  setVerifyError(
+                    isAuthError(err)
+                      ? 'Operator locked — unlock operator access first, then run the tests again.'
+                      : err instanceof Error
+                        ? `Agent tests did not finish: ${err.message}`
+                        : 'Agent tests did not finish. Try again.',
+                  );
                 } finally {
                   setVerifyingModules(false);
                 }
@@ -292,6 +315,24 @@ export function WorkforceMissionsPage({
             </button>
           </div>
         </div>
+
+        {verifyError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          >
+            {verifyError}
+          </div>
+        )}
+        {verifySummary && !verifyError && (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+            Agent tests finished: {verifySummary.passed}/{verifySummary.total}{' '}
+            passed
+            {verifySummary.failed > 0
+              ? `, ${verifySummary.failed} failed (see the badge on each card).`
+              : '. Every agent card below shows its own result.'}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {agents.map((a) => {
@@ -336,6 +377,20 @@ export function WorkforceMissionsPage({
                   <div className="text-[10px] font-mono text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded-lg">
                     Monorepo: {mod.relativeDirectory}
                     {mod.legacyStandaloneRepo ? ' (Consolidated)' : ''}
+                  </div>
+                )}
+
+                {a.name.toLowerCase() in verifyResults && (
+                  <div
+                    className={`text-[10px] font-mono px-2 py-1 rounded-lg border ${
+                      verifyResults[a.name.toLowerCase()]
+                        ? 'text-emerald-200 bg-emerald-500/10 border-emerald-500/30'
+                        : 'text-rose-200 bg-rose-500/10 border-rose-500/40'
+                    }`}
+                  >
+                    {verifyResults[a.name.toLowerCase()]
+                      ? '✓ Agent test passed'
+                      : '✗ Agent test failed'}
                   </div>
                 )}
 

@@ -855,7 +855,12 @@ export const api = {
         failed: number;
         results: Array<{ slug: string; name: string; ok: boolean; output: string }>;
       };
-    }>('/api/v1/agents/registry/verify', { method: 'POST' }),
+    }>('/api/v1/agents/registry/verify', {
+      method: 'POST',
+      // Verifying 25 agents spawns a test process per agent on the server;
+      // on free hosting that legitimately takes over the 30s default.
+      timeoutMs: 180_000,
+    }),
   updateEcosystemTopics: (workspaceId: string) =>
     request<{ result: { ok: boolean; topics: string[] } }>('/api/v1/ecosystem/topics', {
       method: 'POST',

@@ -43,3 +43,15 @@ test('futuristic hero keeps rotating ring + reduced motion', () => {
   assert.match(cc, /RotatingRing/);
   assert.match(cc, /Launch a mission/);
 });
+
+test('run-all agent tests cannot silently time out or swallow errors', () => {
+  const api = read('src/lib/api.ts');
+  // Verifying 25 agents spawns a test process per agent server-side; the
+  // 30s default aborted on free hosting and the button silently reset.
+  assert.match(api, /agents\/registry\/verify'[\s\S]{0,200}timeoutMs: 180_000/);
+  const page = read('src/pages/WorkforceMissionsPage.tsx');
+  assert.match(page, /catch \(err\) \{[\s\S]{0,400}setVerifyError/);
+  assert.match(page, /Operator locked/);
+  assert.match(page, /Agent test passed/);
+  assert.match(page, /Agent test failed/);
+});
