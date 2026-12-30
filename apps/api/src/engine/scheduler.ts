@@ -9,6 +9,7 @@ import type { BugIntelligenceEngine } from './bug-repair.js';
 import type { DailyEngineeringEngine } from './daily-engineering.js';
 import type { GlobalIntelligenceEngine } from './global-intelligence.js';
 import { DuplicateAppError } from './app-dedupe.js';
+import { alwaysOnTick } from './always-on.js';
 
 interface DailyIdeaProposal {
   appName: string;
@@ -120,7 +121,13 @@ export class DailyAutonomousScheduler {
     console.log(
       `[scheduler] 24/7 scheduler enabled: daily mission next at ${computeNextIstRun(dailyHourIst, dailyMinuteIst)}, discovery every ${Math.round(discoveryIntervalMs / 3600000)}h, jobs run sequentially.`,
     );
+    // Always-on loop: scout + all-25 sweep + heartbeat every tick,
+    // quota-bounded inside alwaysOnTick. Never stops while host is awake.
+    void alwaysOnTick(this.config.rootDir, this.config.reportsDir, this.config.githubToken || undefined)
+      .catch((err) => console.error('[always-on] tick failed:', err));
     this.timer = setInterval(() => {
+      void alwaysOnTick(this.config.rootDir, this.config.reportsDir, this.config.githubToken || undefined)
+        .catch((err) => console.error('[always-on] tick failed:', err));
       void this.tick().catch((err) =>
         console.error('[scheduler] tick failed (will retry next tick):', err),
       );

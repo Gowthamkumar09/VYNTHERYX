@@ -28,6 +28,7 @@ import {
   proposeSolution,
   runIssueScout,
 } from '../engine/issue-scout.js';
+import { loadAlwaysOnState } from '../engine/always-on.js';
 import {
   approveMission,
   attachMissionIssue,
@@ -57,6 +58,7 @@ export function registerAdvancedRoutes(
   app.get('/api/v1/advanced/status', async () => ({
     features: [...advancedStatus(), ...nextLevelStatus()],
     missions: missionCounts(rt.config.reportsDir),
+    alwaysOn: loadAlwaysOnState(rt.config.reportsDir),
     note: 'Controls are operator-only; visitors see this status only.',
   }));
 

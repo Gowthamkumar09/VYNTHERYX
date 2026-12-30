@@ -933,11 +933,11 @@ export const api = {
   observability: () => request<{ report: any }>('/api/v1/advanced/observability'),
   issueScout: () => request<{ scout: any }>('/api/v1/advanced/scout'),
   runIssueScout: () =>
-    request<{ scout: any }>('/api/v1/advanced/scout/run', { method: 'POST', body: {} }),
+    request<{ scout: any }>('/api/v1/advanced/scout/run', { method: 'POST' }),
   proposeSolution: (url: string) =>
     request<{ proposal: any }>('/api/v1/advanced/scout/propose', {
       method: 'POST',
-      body: { url },
+      body: JSON.stringify({ url }),
     }),
   missionPlan: (goal: string) =>
     request<{
