@@ -10,13 +10,23 @@ export function IssueScoutPage() {
   const [state, setState] = useState<any>(null);
   const [locked, setLocked] = useState(false);
   const [busy, setBusy] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const load = () => {
-    api.issueScout().then((r) => setState(r.scout)).catch((e) => {
-      if (isAuthError(e)) setLocked(true);
-    });
+    api.issueScout()
+      .then((r) => { setState(r.scout); setLoadError(''); })
+      .catch((e) => {
+        if (isAuthError(e)) setLocked(true);
+        else setLoadError(e instanceof Error ? e.message : 'Could not load scouted issues.');
+      });
   };
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    // Scout refreshes every 30 min on the server; keep the page current
+    // without a manual refresh.
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   const run = async () => {
     setBusy('scout');
@@ -40,9 +50,14 @@ export function IssueScoutPage() {
             External good-first-issues, scored for quality. Solver proposals are
             drafts — operator approves, human submits. No spam PRs.
           </p>
-          {state?.lastRunAt && (
-            <p className="text-xs text-slate-500 mt-1">Last scout run: {state.lastRunAt}</p>
+          {state && (
+            <p className="text-xs text-slate-500 mt-1">
+              {(state.issues ?? []).length} external issue(s) found
+              {state.lastRunAt ? ` · last scout run ${new Date(state.lastRunAt).toLocaleString()}` : ' · scout has not run yet on this instance'}
+              {' · refreshes every 30 min'}
+            </p>
           )}
+          {loadError && <p className="text-xs text-rose-300 mt-1">Load failed: {loadError}</p>}
           {state?.error && <p className="text-xs text-amber-300 mt-1">Scout error: {state.error}</p>}
         </div>
         <button type="button"
@@ -55,7 +70,7 @@ export function IssueScoutPage() {
       </header>
       {locked && (
         <p className="text-sm text-amber-300">
-          Operator locked — running the scout and solver needs the operator token.
+          Operator locked — issues above are public, but running the scout and solver proposals need the operator token (unlock in Settings).
         </p>
       )}
       <section className="space-y-3">
@@ -87,7 +102,7 @@ export function IssueScoutPage() {
           </article>
         ))}
         {state && (state.issues ?? []).length === 0 && (
-          <p className="text-sm text-slate-400">No scouted issues yet — run the scout.</p>
+          <p className="text-sm text-slate-400">No scouted issues yet on this instance — the always-on scout runs every 30 min, or unlock operator and press Run scout.</p>
         )}
       </section>
       {(state?.proposals ?? []).length > 0 && (

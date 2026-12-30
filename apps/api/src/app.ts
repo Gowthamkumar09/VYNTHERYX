@@ -280,6 +280,9 @@ export async function buildApp(
     '/api/v1/deployment/overview',
     '/api/v1/scheduler/overview',
     '/api/v1/advanced/status',
+    // Scouted issues are public GitHub issues; solver proposals are
+    // stripped for non-operators in the route itself.
+    '/api/v1/advanced/scout',
   ]);
   const isPublicReadOnly = (method: string, pathname: string) =>
     method === 'GET' &&

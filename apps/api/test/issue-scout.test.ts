@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import test from 'node:test';
+import { buildApp } from '../src/app.js';
 import {
   loadScoutState,
   proposeSolution,
@@ -56,4 +58,36 @@ test('solver proposal is a draft awaiting operator approval, never submitted', a
   const proposal = await proposeSolution(dir, issue, 'body', gateway as never);
   assert.equal(proposal.status, 'draft-awaiting-operator-approval');
   assert.equal(loadScoutState(dir).proposals.length, 1);
+});
+
+test('scout GET is public for issues, proposals operator-only, run stays locked', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-api-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: new Date().toISOString(), query: 'q', issues: [issue],
+    proposals: [{ issueUrl: issue.url, status: 'draft-awaiting-operator-approval', summary: 'secret draft', rootCauseHypotheses: [], filesToInspect: [], fixPlan: [], testPlan: [], risks: [], createdAt: new Date().toISOString() }],
+    error: null,
+  }));
+  const { app } = await buildApp({
+    configOverrides: { dbPath: ':memory:', apiToken: 'test-secret-token', reportsDir: dir },
+    masterKeyBuffer: crypto.randomBytes(32),
+    disableScheduler: true,
+  });
+  try {
+    const pub = await app.inject({ method: 'GET', url: '/api/v1/advanced/scout' });
+    assert.equal(pub.statusCode, 200);
+    assert.equal(pub.json().scout.issues.length, 1);
+    assert.equal(pub.json().scout.issues[0].repo, 'acme/lib');
+    assert.deepEqual(pub.json().scout.proposals, []);
+    const op = await app.inject({
+      method: 'GET', url: '/api/v1/advanced/scout',
+      headers: { authorization: 'Bearer test-secret-token' },
+    });
+    assert.equal(op.statusCode, 200);
+    assert.equal(op.json().scout.proposals.length, 1);
+    const run = await app.inject({ method: 'POST', url: '/api/v1/advanced/scout/run', payload: {} });
+    assert.equal(run.statusCode, 401);
+  } finally {
+    await app.close();
+  }
 });

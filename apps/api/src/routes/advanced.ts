@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -41,8 +42,8 @@ import {
 } from '../engine/mission-queue.js';
 
 /**
- * Advanced feature pack API. Only GET /advanced/status is public
- * read-only (feature names + enabled flags, no data). Every other route
+ * Advanced feature pack API. GET /advanced/status and GET /advanced/scout (public GitHub
+ * issues only, proposals stripped) are public read-only. Every other route
  * — including reads that expose code excerpts or repo health — requires
  * the operator token via the app-level auth hook, and every POST is a
  * control. Nothing here posts to GitHub or publishes a release; PR
@@ -62,12 +63,38 @@ export function registerAdvancedRoutes(
     note: 'Controls are operator-only; visitors see this status only.',
   }));
 
-  // Issue Scout: public read of scouted public issues + draft proposals.
-  // Running scout/solver is operator-only (POST control). Nothing here
-  // writes to GitHub; proposals await operator approval, human submits.
-  app.get('/api/v1/advanced/scout', async () => ({
-    scout: loadScoutState(rt.config.reportsDir),
-  }));
+  // Issue Scout: public read of scouted PUBLIC GitHub issues (any repo,
+  // follower or not). Draft solver proposals are operator-only and are
+  // stripped below for visitors. Running scout/solver is operator-only
+  // (POST control, still 401 without the token). Nothing here writes to
+  // GitHub; proposals await operator approval, human submits.
+  // Regression: this GET was missing from the public-read allowlist in
+  // app.ts, so the dashboard 401'd and showed zero issues even while the
+  // always-on scout had found 16.
+  const isOperator = (req: { headers: Record<string, string | string[] | undefined> }) => {
+    const { apiToken, isProduction } = rt.config;
+    if (!apiToken) return !isProduction;
+    const matches = (presented: string) => {
+      const a = Buffer.from(presented);
+      const b = Buffer.from(apiToken);
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    };
+    const header = String(req.headers.authorization || '');
+    if (header.startsWith('Bearer ') && matches(header.slice(7))) return true;
+    for (const part of String(req.headers.cookie || '').split(';')) {
+      const [k, ...rest] = part.trim().split('=');
+      if (k === 'vyntheryx_operator') {
+        try { return matches(decodeURIComponent(rest.join('='))); } catch { return false; }
+      }
+    }
+    return false;
+  };
+  app.get('/api/v1/advanced/scout', async (req) => {
+    const scout = loadScoutState(rt.config.reportsDir);
+    return {
+      scout: isOperator(req) ? scout : { ...scout, proposals: [] },
+    };
+  });
 
   app.post('/api/v1/advanced/scout/run', async () => ({
     scout: await runIssueScout(rt.config.reportsDir, fetch, rt.config.githubToken),
