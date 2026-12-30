@@ -1,5 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixPackageDependencies, verifyFix } from '../../_shared/autofix.mjs';
+import { autofixPackageDependencies, verifyFix, aggregateFixes } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 /** How tightly a version specifier pins a dependency. */
@@ -101,7 +101,17 @@ export function auditWorkspaceDependencies(pkgs = []) {
 
 export async function runAgent(input = {}) {
   if (Array.isArray(input.pkgs) && input.pkgs.length) {
-    return { status: 'completed', audit: auditWorkspaceDependencies(input.pkgs) };
+    const result = { status: 'completed', audit: auditWorkspaceDependencies(input.pkgs) };
+    if (input.fix) {
+      result.fix = aggregateFixes(input.pkgs.map((entry) => {
+        const pkg = entry.pkg || entry;
+        const fix = autofixPackageDependencies(pkg);
+        const before = auditPackageDependencies(pkg).warnings.map((m) => ({ rule: /Duplicate dependency/i.test(m) ? 'duplicate-dependency' : 'other' }));
+        const after = auditPackageDependencies(fix.fixedPkg).warnings.map((m) => ({ rule: /Duplicate dependency/i.test(m) ? 'duplicate-dependency' : 'other' }));
+        return { file: entry.name || pkg.name || 'package.json', fix, verification: verifyFix(before, after, fix.applied) };
+      }));
+    }
+    return result;
   }
   const audit = auditPackageDependencies(input.pkg || {});
   const result = { status: 'completed', audit };

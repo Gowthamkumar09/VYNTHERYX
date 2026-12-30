@@ -148,7 +148,9 @@ export async function runAgent(input = {}) {
   }
   try {
     await execFileAsync(process.execPath, ['--check', file], { timeout: 10000 });
-    return { status: 'completed', file, syntaxOk: true, frames, ...diagnosis };
+    const result = { status: 'completed', file, syntaxOk: true, frames, ...diagnosis };
+    if (input.fix) result.fix = debuggingRemediation(diagnoses);
+    return result;
   } catch (err) {
     return {
       status: 'failed',

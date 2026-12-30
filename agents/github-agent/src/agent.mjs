@@ -128,7 +128,8 @@ export async function runAgent(input = {}) {
     commitValid,
     commitQuality: messages.length ? analyzeCommitMessages(messages) : null,
   };
-  if (input.fix && input.branchName) {
+  if (input.fix && (input.branchName || branch !== 'unknown')) {
+    input = { ...input, branchName: input.branchName || branch };
     const fix = autofixBranchName(input.branchName);
     const before = result.branchCheck.problems.map(() => ({ rule: fix.applied[0]?.rule || 'branch-format' }));
     const afterCheck = validateBranchName(fix.fixedBranch);

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixSecurityText, verifyFix } from '../../_shared/autofix.mjs';
+import { autofixSecurityText, verifyFix, aggregateFixes } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const RULES = [
@@ -90,10 +90,18 @@ export async function runAgent(input = {}) {
   }
   const targetDir = path.resolve(input.targetDir || process.cwd());
   const findings = [];
+  const entries = [];
   for (const full of walkSourceFiles(targetDir, /\.(m?js|ts|py|java|json|md|yml)$/)) {
-    for (const f of auditSecurityText(fs.readFileSync(full, 'utf8'))) {
-      findings.push({ file: path.relative(targetDir, full), ...f });
+    const rel = path.relative(targetDir, full);
+    const content = fs.readFileSync(full, 'utf8');
+    const fileFindings = auditSecurityText(content);
+    for (const f of fileFindings) findings.push({ file: rel, ...f });
+    if (input.fix && fileFindings.length) {
+      const fix = autofixSecurityText(content);
+      entries.push({ file: rel, fix, verification: verifyFix(fileFindings, auditSecurityText(fix.fixedSource), fix.applied) });
     }
   }
-  return { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings, bySeverity: summarizeFindings(findings) };
+  const result = { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings, bySeverity: summarizeFindings(findings) };
+  if (input.fix) result.fix = aggregateFixes(entries);
+  return result;
 }

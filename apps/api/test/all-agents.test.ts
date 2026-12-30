@@ -70,3 +70,20 @@ test('every agent is actually invoked on real repo data', async () => {
   assert.match(perf?.summary ?? '', /"verdict":"measured"/);
   assert.match(perf?.inputSource ?? '', /patch-attempt durationMs/);
 });
+
+test('sweep asks every agent to fix and counts verified proposals', async () => {
+  const results = await runAllAgents(rootDir, {
+    candidateTitle: 'VYNTHERYX',
+    commitMessages: ['feat: example'],
+    openIssueCount: 3,
+  });
+  // Every agent returns a fix outcome for sweep-shaped inputs now.
+  for (const r of results) {
+    assert.notEqual(r.fixApplied, undefined, `${r.slug} fix outcome`);
+    assert.notEqual(r.fixRefused, undefined, `${r.slug} refusal outcome`);
+  }
+  const applied = results.reduce((a, r) => a + (r.fixApplied ?? 0), 0);
+  const verified = results.filter((r) => r.fixVerified === true).length;
+  assert.ok(applied > 0, 'real fix proposals generated');
+  assert.ok(verified >= 10, `verified agents ${verified}`);
+});

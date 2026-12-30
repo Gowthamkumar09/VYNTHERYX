@@ -1,5 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixCiWorkflow, verifyFix } from '../../_shared/autofix.mjs';
+import { autofixCiWorkflow, verifyFix, aggregateFixes } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 // Line-oriented GitHub Actions audit (no YAML dependency in this repo).
@@ -106,7 +106,21 @@ export function auditCiWorkflows(workflows = []) {
 
 export async function runAgent(input = {}) {
   if (Array.isArray(input.workflows) && input.workflows.length) {
-    return { status: 'completed', ...auditCiWorkflows(input.workflows) };
+    const result = { status: 'completed', ...auditCiWorkflows(input.workflows) };
+    if (input.fix) {
+      const warnFindings = (a) => [...a.issues, ...a.warnings].map((message) => ({
+        rule: /permissions/i.test(message) ? 'missing-permissions'
+          : /concurrency/i.test(message) ? 'missing-concurrency'
+          : /timeout/i.test(message) ? 'missing-timeout'
+          : /more than once/i.test(message) ? 'duplicate-cron' : 'other',
+      }));
+      result.fix = aggregateFixes(input.workflows.map((w) => {
+        const yaml = w.yaml ?? w.content ?? '';
+        const fix = autofixCiWorkflow(yaml);
+        return { file: w.name || w.path || 'workflow.yml', fix, verification: verifyFix(warnFindings(auditCiWorkflow(yaml)), warnFindings(auditCiWorkflow(fix.fixedSource)), fix.applied) };
+      }));
+    }
+    return result;
   }
   const audit = auditCiWorkflow(input.yaml || '');
   const result = { status: 'completed', audit };

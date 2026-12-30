@@ -128,3 +128,12 @@ test('round4 ai-ml/generative/github/quality/refusal-only', () => {
   assert.equal(refusal.applied.length, 0);
   assert.match(refusal.refused[0].reason, /invent/);
 });
+
+test('JS: regex literals are never rewritten or flagged as eval', () => {
+  const src = 'const re = /[^=!<>]==(?!=)|!=(?!=)/;\nconst e = /\\beval\\s*\\(/;\nif (a == b) run();\nconst q = x / y;\n';
+  const { fixedSource, applied, refused } = autofixJavaScript(src);
+  assert.ok(fixedSource.includes('/[^=!<>]==(?!=)|!=(?!=)/'));
+  assert.match(fixedSource, /a === b/);
+  assert.equal(applied.length, 1);
+  assert.equal(refused.length, 0);
+});

@@ -134,5 +134,11 @@ export async function runAgent(input = {}) {
   if (!fs.existsSync(readmePath)) return { status: 'failed', error: 'README.md not found' };
   const md = fs.readFileSync(readmePath, 'utf8');
   // Re-audit with the README's directory so relative links are really checked.
-  return { status: 'completed', ...scoreReadme(md), audit: auditMarkdown(md, { baseDir: path.dirname(readmePath) }) };
+  const audit = auditMarkdown(md, { baseDir: path.dirname(readmePath) });
+  const result = { status: 'completed', ...scoreReadme(md), audit };
+  if (input.fix) {
+    const fix = autofixMarkdown(md);
+    result.fix = { ...fix, verification: verifyFix(audit.findings, auditMarkdown(fix.fixedSource, { baseDir: path.dirname(readmePath) }).findings, fix.applied) };
+  }
+  return result;
 }

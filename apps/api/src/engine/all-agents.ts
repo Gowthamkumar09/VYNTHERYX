@@ -53,6 +53,10 @@ export interface AgentSweepResult {
   latencyMs: number;
   inputSource: string;
   summary: string;
+  /** Verified-autofix/remediation outcome for this sweep (fix: true). */
+  fixApplied?: number;
+  fixRefused?: number;
+  fixVerified?: boolean | null;
 }
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'data', '__pycache__']);
@@ -394,22 +398,30 @@ export async function runAllAgents(
     const started = Date.now();
     let ok = false;
     let summary = '';
+    let fixApplied: number | undefined;
+    let fixRefused: number | undefined;
+    let fixVerified: boolean | null | undefined;
     try {
       const entryPath = path.join(rootDir, 'agents', slug, 'src', 'agent.mjs');
       const mod = (await import(pathToFileURL(entryPath).href)) as {
         runAgent?: (i: Record<string, unknown>) => Promise<unknown>;
       };
       if (typeof mod.runAgent !== 'function') throw new Error('no runAgent export');
+      // Every agent is asked to FIX, not just detect: verified autofix /
+      // remediation artifacts are counted in the sweep report. Fixes are
+      // returned as proposals in the output — nothing is written to the
+      // repo by the sweep itself; guardrails + human approval ship them.
       const input = slug === 'performance-agent'
         ? {
           ...entry.input,
+          fix: true,
           latenciesMs: [...latencies],
           sources: [
             ...((entry.input.sources as unknown[] | undefined) ?? []),
             { label: 'agent sweep latencies this run', samples: [...latencies] },
           ],
         }
-        : entry.input;
+        : { ...entry.input, fix: true };
       const output = await Promise.race([
         mod.runAgent(input),
         new Promise((_, reject) =>
@@ -417,12 +429,19 @@ export async function runAllAgents(
       ]) as { status?: string };
       ok = output?.status !== 'failed';
       summary = summarise(output);
+      const fixOut = (output as { fix?: { applied?: unknown[]; refused?: unknown[]; verified?: boolean; verification?: { verified?: boolean } } })?.fix;
+      if (fixOut) {
+        fixApplied = Array.isArray(fixOut.applied) ? fixOut.applied.length : 0;
+        fixRefused = Array.isArray(fixOut.refused) ? fixOut.refused.length : 0;
+        fixVerified = fixOut.verified ?? fixOut.verification?.verified ?? null;
+        summary = `${summary} | fix: ${fixApplied} applied, ${fixRefused} refused, verified=${fixVerified}`;
+      }
     } catch (err) {
       summary = `error: ${err instanceof Error ? err.message : String(err)}`;
     }
     const latencyMs = Date.now() - started;
     latencies.push(latencyMs);
-    results.push({ slug, ok, latencyMs, inputSource: entry.inputSource, summary });
+    results.push({ slug, ok, latencyMs, inputSource: entry.inputSource, summary, fixApplied, fixRefused, fixVerified });
   }
   // LLM reasoning layer: rotating cohort over ALL 25 agents (weakest
   // first), capped per sweep for free-tier quota. Deterministic result
@@ -462,8 +481,12 @@ export function formatAllAgentsSection(results: AgentSweepResult[]): string {
   const lines = results.map(
     (r) => `- ${r.ok ? '✅' : '⚠️'} **${r.slug}** (${r.latencyMs}ms, ${r.inputSource}): ${r.summary}`,
   );
+  const applied = results.reduce((a, r) => a + (r.fixApplied ?? 0), 0);
+  const refused = results.reduce((a, r) => a + (r.fixRefused ?? 0), 0);
+  const verifiedAgents = results.filter((r) => r.fixVerified === true).length;
   return [
     `All 25 agents invoked on real repo data: ${okCount}/${results.length} completed clean.`,
+    `Fix proposals this sweep: ${applied} applied, ${refused} honestly refused, ${verifiedAgents}/${results.length} agents verified. Proposals only — nothing ships without guardrails + human approval.`,
     ...lines,
   ].join('\n');
 }

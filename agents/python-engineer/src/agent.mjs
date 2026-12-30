@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixPython, verifyFix } from '../../_shared/autofix.mjs';
+import { autofixPython, verifyFix, aggregateFixes } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -215,7 +215,18 @@ export async function runAgent(input = {}) {
   if (Array.isArray(input.files) && input.files.length) {
     const scan = await auditPythonFiles(input.files);
     const failed = scan.compileFailures === null || scan.compileFailures.length > 0;
-    return { status: failed ? 'failed' : 'completed', scan };
+    const result = { status: failed ? 'failed' : 'completed', scan };
+    if (input.fix) {
+      const entries = [];
+      for (const f of scan.filesWithFindings) {
+        if (!fs.existsSync(f.file)) continue;
+        const fix = autofixPython(fs.readFileSync(f.file, 'utf8'));
+        const reaudit = await auditPythonCodeAst(fix.fixedSource);
+        entries.push({ file: f.file, fix, verification: verifyFix(f.details, reaudit.details, fix.applied, !reaudit.syntaxError) });
+      }
+      result.fix = aggregateFixes(entries);
+    }
+    return result;
   }
   if (input.file && fs.existsSync(input.file)) {
     const audit = auditPythonCode(fs.readFileSync(input.file, 'utf8'));

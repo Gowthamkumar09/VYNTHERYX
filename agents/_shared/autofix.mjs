@@ -10,15 +10,45 @@
  * A refused fix is honest; a guessed fix is fake-done with extra steps.
  */
 
-// --- JS line scanner: transform only code, never strings/comments --------
+// --- JS line scanner: transform only code, never strings/comments/regex ---
 function mapJsCode(line, fn) {
   let out = '';
   let i = 0;
   let code = '';
   const flush = () => { out += fn(code); code = ''; };
+  // A `/` starts a regex literal only where a value is expected: after an
+  // operator/opening delimiter/start, not after an identifier/number/`)`.
+  const regexAllowed = () => {
+    const prev = (out + code).trimEnd().slice(-1);
+    return prev === '' || '(,=:[!&|?;{}+-*%<>^~'.includes(prev)
+      || /\b(return|typeof|case|in|of)$/.test((out + code).trimEnd());
+  };
   while (i < line.length) {
     const c = line[i];
     if (c === '/' && line[i + 1] === '/') { flush(); out += line.slice(i); break; }
+    if (c === '/' && line[i + 1] !== '*' && regexAllowed()) {
+      // Regex literal: copy verbatim (escapes + character classes handled),
+      // so /==|!=/ or /\beval\s*\(/ is never rewritten or flagged as code.
+      let j = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (j < line.length) {
+        const ch = line[j];
+        if (ch === '\\') { j += 2; continue; }
+        if (ch === '[') inClass = true;
+        else if (ch === ']') inClass = false;
+        else if (ch === '/' && !inClass) { closed = true; break; }
+        j += 1;
+      }
+      if (closed) {
+        flush();
+        let k = j + 1;
+        while (k < line.length && /[a-z]/i.test(line[k])) k += 1; // flags
+        out += line.slice(i, k);
+        i = k;
+        continue;
+      }
+    }
     if (c === "'" || c === '"' || c === '`') {
       flush();
       let j = i + 1;
@@ -34,16 +64,26 @@ function mapJsCode(line, fn) {
   return out;
 }
 
+/** Code-only view of a source (strings/comments/regex blanked per line). */
+function jsCodeOnly(text) {
+  return text.split(/\r?\n/).map((line) => {
+    let seen = '';
+    mapJsCode(line, (code) => { seen += `${code} `; return code; });
+    return seen;
+  }).join('\n');
+}
+
 export function autofixJavaScript(source) {
   const text = String(source ?? '');
   const applied = [];
   const refused = [];
   const varCounts = {};
-  for (const m of text.matchAll(/(^|[;\s{])var\s+([A-Za-z_$][\w$]*)/g)) {
+  const codeOnly = jsCodeOnly(text);
+  for (const m of codeOnly.matchAll(/(^|[;\s{])var\s+([A-Za-z_$][\w$]*)/g)) {
     varCounts[m[2]] = (varCounts[m[2]] || 0) + 1;
   }
-  if (/\beval\s*\(/.test(text)) refused.push({ rule: 'eval', reason: 'eval() needs a parser/dispatch redesign; no safe mechanical replacement.' });
-  if (/\bnew\s+Function\s*\(/.test(text)) refused.push({ rule: 'new-function', reason: 'new Function() needs a redesign; no safe mechanical replacement.' });
+  if (/\beval\s*\(/.test(codeOnly)) refused.push({ rule: 'eval', reason: 'eval() needs a parser/dispatch redesign; no safe mechanical replacement.' });
+  if (/\bnew\s+Function\s*\(/.test(codeOnly)) refused.push({ rule: 'new-function', reason: 'new Function() needs a redesign; no safe mechanical replacement.' });
 
   const lines = text.split(/\r?\n/).map((raw, idx) => {
     const lineNo = idx + 1;
@@ -698,5 +738,42 @@ export function autofixRefusalOnly(agent, findings = []) {
     applied: [],
     refused: [{ rule: `${agent}-no-mechanical-fix`, reason: reasons[agent] || 'No safe mechanical fix exists for this finding.' }],
     findingsCount: Array.isArray(findings) ? findings.length : 0,
+  };
+}
+
+/**
+ * Aggregate per-file fix proposals (directory/workspace sweeps). Proposals
+ * only: fixed sources are returned for review, never written by the agent.
+ * Verified only when every per-file verification passed.
+ */
+export function aggregateFixes(entries) {
+  const applied = [];
+  const refused = [];
+  const fixedFiles = [];
+  let allVerified = true;
+  for (const e of entries) {
+    for (const a of e.fix.applied || []) applied.push({ ...a, file: e.file });
+    for (const r of e.fix.refused || []) refused.push({ ...r, file: e.file });
+    if ((e.fix.applied || []).length && e.verification && e.verification.verified === false) allVerified = false;
+    if ((e.fix.applied || []).length && e.fix.fixedSource !== undefined) {
+      fixedFiles.push({ file: e.file, fixedSource: e.fix.fixedSource });
+    }
+  }
+  // Dedupe identical refusals across files (same rule+reason), keep count.
+  const seen = new Map();
+  for (const r of refused) {
+    const key = `${r.rule}|${r.reason}`;
+    if (seen.has(key)) seen.get(key).count += 1;
+    else seen.set(key, { ...r, count: 1 });
+  }
+  return {
+    applied,
+    refused: [...seen.values()],
+    fixedFiles,
+    filesConsidered: entries.length,
+    // null when nothing was applied: "nothing to fix" is neither a
+    // verified fix nor a failed one (idle agents must not claim verified).
+    verification: { verified: applied.length ? allVerified : null },
+    verified: applied.length ? allVerified : null,
   };
 }

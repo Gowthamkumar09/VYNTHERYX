@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixJavaScript, verifyFix } from '../../_shared/autofix.mjs';
+import { autofixJavaScript, verifyFix, aggregateFixes } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -243,7 +243,20 @@ export async function runAgent(input = {}) {
   const files = input.files || input.sources;
   if (Array.isArray(files) && files.length) {
     const scan = await scanJavaScriptFiles(files);
-    return { status: scan.syntaxFailures.length ? 'failed' : 'completed', scan };
+    const result = { status: scan.syntaxFailures.length ? 'failed' : 'completed', scan };
+    if (input.fix) {
+      const entries = [];
+      for (const r of scan.results) {
+        if (!r.findings.length) continue;
+        const content = typeof r.file === 'string' && fs.existsSync(r.file) ? fs.readFileSync(r.file, 'utf8') : null;
+        if (content === null) continue;
+        const fix = autofixJavaScript(content);
+        const rescan = await scanJavaScriptFiles([{ path: r.file, content: fix.fixedSource }]);
+        entries.push({ file: r.file, fix, verification: verifyFix(r.findings, rescan.results[0].findings, fix.applied, rescan.results[0].syntaxOk) });
+      }
+      result.fix = aggregateFixes(entries);
+    }
+    return result;
   }
   if (input.file && fs.existsSync(input.file)) {
     const scan = await scanJavaScriptFiles([input.file]);

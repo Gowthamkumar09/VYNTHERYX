@@ -3,7 +3,7 @@ import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixFrontendMarkup, verifyFix } from '../../_shared/autofix.mjs';
+import { autofixFrontendMarkup, verifyFix, aggregateFixes } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const lineOf = (text, index) => text.slice(0, index).split(/\r?\n/).length;
@@ -110,8 +110,18 @@ export async function runAgent(input = {}) {
   }
   const targetDir = path.resolve(input.targetDir || process.cwd());
   const findings = [];
+  const entries = [];
   for (const full of walkSourceFiles(targetDir, /\.(html|tsx|jsx)$/)) {
-    findings.push(...auditFrontendMarkup(fs.readFileSync(full, 'utf8'), path.relative(targetDir, full)));
+    const rel = path.relative(targetDir, full);
+    const content = fs.readFileSync(full, 'utf8');
+    const fileFindings = auditFrontendMarkup(content, rel);
+    findings.push(...fileFindings);
+    if (input.fix && fileFindings.length) {
+      const fix = autofixFrontendMarkup(content, rel);
+      entries.push({ file: rel, fix, verification: verifyFix(fileFindings, auditFrontendMarkup(fix.fixedSource, rel), fix.applied) });
+    }
   }
-  return { status: 'completed', findingsCount: findings.length, findings };
+  const result = { status: 'completed', findingsCount: findings.length, findings };
+  if (input.fix) result.fix = aggregateFixes(entries);
+  return result;
 }

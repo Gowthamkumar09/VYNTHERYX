@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixTestSource, verifyFix } from '../../_shared/autofix.mjs';
+import { autofixTestSource, verifyFix, aggregateFixes } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -69,11 +69,20 @@ export async function runAgent(input = {}) {
   const tests = discoverTests(rootDir);
   if (tests.length === 0) return { status: 'completed', testFiles: 0, passed: false, output: 'No test files found.' };
   const audit = auditTestFiles(tests);
-  if (input.dryRun) return { status: 'completed', testFiles: tests.length, files: tests, audit };
+  const fixFor = () => {
+    if (!input.fix) return undefined;
+    return aggregateFixes(tests.map((file) => {
+      const content = fs.readFileSync(file, 'utf8');
+      const fileAudit = auditTestSource(content, file);
+      const fix = autofixTestSource(content);
+      return { file, fix, verification: verifyFix(fileAudit.findings, auditTestSource(fix.fixedSource, file).findings, fix.applied) };
+    }).filter((e) => e.fix.applied.length || e.fix.refused.length));
+  };
+  if (input.dryRun) return { status: 'completed', testFiles: tests.length, files: tests, audit, ...(input.fix ? { fix: fixFor() } : {}) };
   try {
     const { stdout, stderr } = await execFileAsync(process.execPath, ['--test', ...tests], { cwd: rootDir, timeout: 30000 });
     const output = (stdout + '\n' + stderr).trim();
-    return { status: 'completed', testFiles: tests.length, passed: true, audit, counts: parseTestOutput(output), output };
+    return { status: 'completed', testFiles: tests.length, passed: true, audit, counts: parseTestOutput(output), output, ...(input.fix ? { fix: fixFor() } : {}) };
   } catch (err) {
     const output = String(err.stdout || err.message);
     return { status: 'failed', testFiles: tests.length, passed: false, audit, counts: parseTestOutput(output), output };
