@@ -26,6 +26,7 @@ const C_RULES = [
   { rule: 'strcat', severity: 'high', re: /\bstrcat\s*\(/, message: 'Unbounded strcat() call — use strncat/snprintf with remaining size' },
   { rule: 'sprintf', severity: 'high', re: /\bsprintf\s*\(/, message: 'Unbounded sprintf() call — use snprintf()' },
   { rule: 'scanf-unbounded', severity: 'high', re: /\bscanf\s*\(\s*"[^"]*%s/, message: 'scanf("%s") without a field width can overflow the buffer — use %Ns or fgets()' },
+  { rule: 'realloc-self-assign', severity: 'high', re: /\b(\w+)\s*=\s*realloc\s*\(\s*\1\s*,/, message: 'p = realloc(p, ...) leaks the original block when realloc fails (returns NULL); assign to a temporary and check.' },
   { rule: 'system-call', severity: 'medium', re: /\bsystem\s*\(/, message: 'system() runs a shell command — prefer exec-family calls with explicit arguments' },
 ];
 

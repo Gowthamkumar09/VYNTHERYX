@@ -21,6 +21,7 @@ const PATTERN_RULES = [
   { rule: 'empty-catch', severity: 'medium', re: /\bcatch\s*(\([^)]*\))?\s*\{\s*\}/, message: 'Empty catch block silently swallows the exception; handle or log it.' },
   { rule: 'loose-equality', severity: 'low', re: /[^=!<>]==(?!=)|!=(?!=)/, message: 'Loose == / != coerces types unpredictably; use === / !==.' },
   { rule: 'console-log', severity: 'low', re: /\bconsole\.(log|debug)\s*\(/, message: 'console.log left in source; use a logger or remove before shipping.' },
+  { rule: 'async-foreach', severity: 'high', re: /\.forEach\s*\(\s*async\b/, message: 'forEach(async ...) does not await callbacks; rejections are unhandled and completion is not signalled — use for...of or Promise.all(map(...)).' },
   { rule: 'async-promise-executor', severity: 'high', re: /\bnew\s+Promise\s*\(\s*async\b/, message: 'async Promise executor: a throw inside becomes an unhandled rejection and resolve/reject are lost; use an async function instead.' },
 ];
 
@@ -56,6 +57,10 @@ export function scanJavaScriptSource(source, file = '<inline>') {
       }
     });
   }
+  if (/\bsetInterval\s*\(/.test(text) && !/\bclearInterval\s*\(/.test(text)) {
+    const i = lines.findIndex((l) => /\bsetInterval\s*\(/.test(stripStringsAndComments(l)));
+    findings.push({ file, line: i + 1, rule: 'interval-without-clear', severity: 'medium', message: 'setInterval with no clearInterval anywhere in the file leaks a timer and keeps the process alive.' });
+  }
   findings.sort((a, b) => a.line - b.line);
   return findings;
 }
@@ -87,6 +92,8 @@ const AST_MESSAGES = {
   'empty-catch': 'Empty catch block silently swallows the exception; handle or log it.',
   'loose-equality': 'Loose == / != coerces types unpredictably; use === / !==.',
   'unhandled-promise-ish': '.then() chain with no .catch()/.finally() on the chain and not awaited/returned — rejections may be unhandled.',
+  'async-foreach': 'forEach(async ...) does not await callbacks; rejections are unhandled — use for...of or Promise.all(map(...)).',
+  'interval-without-clear': 'setInterval with no clearInterval anywhere in the file leaks a timer and keeps the process alive.',
   'async-promise-executor': 'async Promise executor: a throw inside becomes an unhandled rejection and resolve/reject are lost; use an async function instead.',
 };
 
@@ -116,6 +123,9 @@ export async function scanJavaScriptAst(source, file = '<inline>') {
         && expr.expression.text === 'console' && ['log', 'debug'].includes(expr.name.text)) {
         add(node, 'console-log', 'low');
       }
+      if (ts.isPropertyAccessExpression(expr) && expr.name.text === 'forEach'
+        && node.arguments?.length && (ts.isArrowFunction(node.arguments[0]) || ts.isFunctionExpression(node.arguments[0]))
+        && node.arguments[0].modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) add(node, 'async-foreach', 'high');
       if (ts.isPropertyAccessExpression(expr) && expr.name.text === 'then') {
         // Walk up the chain: .then().catch() etc.
         let cur = node; let handled = false;
@@ -156,6 +166,10 @@ export async function scanJavaScriptAst(source, file = '<inline>') {
     ts.forEachChild(node, (child) => visit(child, node));
   };
   visit(sf, null);
+  if (/\bsetInterval\s*\(/.test(text) && !/\bclearInterval\s*\(/.test(text)) {
+    const i = text.split(/\r?\n/).findIndex((l) => /\bsetInterval\s*\(/.test(l));
+    findings.push({ file, line: i + 1, rule: 'interval-without-clear', severity: 'medium', message: AST_MESSAGES['interval-without-clear'], via: 'ast' });
+  }
   // TODO/FIXME live in comments, which the AST drops: keep the raw-line scan
   // for those only, clearly the one non-AST rule.
   text.split(/\r?\n/).forEach((raw, i) => {

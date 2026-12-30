@@ -28,6 +28,8 @@ export function auditTestSource(code, file = '') {
     if (/assert\.(?:ok|equal|strictEqual)\s*\(\s*(?:true|1\s*,\s*1|'x'\s*,\s*'x')/.test(line))
       findings.push({ rule: 'tautological-assertion', severity: 'high', line: i + 1, file });
     if (/setTimeout\s*\([^,]+,\s*\d{4,}/.test(line)) findings.push({ rule: 'long-sleep-flake-risk', severity: 'medium', line: i + 1, file });
+    if (/\bMath\.random\s*\(/.test(line)) findings.push({ rule: 'random-in-test', severity: 'medium', line: i + 1, file, message: 'Math.random() in a test makes failures irreproducible; seed it or use fixed fixtures.' });
+    if (/\bfetch\s*\(\s*['"]https?:\/\/(?!localhost|127\.0\.0\.1)/.test(line)) findings.push({ rule: 'real-network-in-test', severity: 'high', line: i + 1, file, message: 'Test calls a real external URL; it will flake offline/rate-limited — stub the network.' });
   });
   if (tests > 0 && assertions === 0) findings.push({ rule: 'no-assertions', severity: 'high', line: 1, file });
   // Helpers defined in this file that themselves assert (round 6 context):

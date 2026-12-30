@@ -111,6 +111,9 @@ export function auditDockerfile(content) {
   if (instructions.some((i) => i.instruction === 'RUN' && /\bnpm install\b/.test(i.args))) warnings.push('npm install in a Dockerfile is not reproducible; use npm ci with a committed lockfile.');
   if (instructions.some((i) => i.instruction === 'ADD' && /^https?:\/\//.test(i.args))) warnings.push('ADD from a URL skips checksum verification; download with a pinned checksum or COPY a vendored file.');
 
+  if (instructions.some((i) => (i.instruction === 'COPY' || i.instruction === 'ADD') && /(^|\s)\.env(\s|$|\.)/.test(i.args))) issues.push('Dockerfile copies a .env file into the image; secrets baked into layers are extractable — inject at runtime.');
+  if (instructions.some((i) => i.instruction === 'RUN' && /chmod\s+(?:-R\s+)?777\b/.test(i.args))) warnings.push('chmod 777 makes files world-writable in the image; grant the minimum mode/ownership instead.');
+
   return {
     ready: issues.length === 0,
     issues,

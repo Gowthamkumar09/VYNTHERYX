@@ -15,6 +15,8 @@ const JAVA_RULES = [
   // Needs the string literal, so this rule runs on comment-stripped code.
   { rule: 'string-reference-equality', severity: 'high', raw: true, re: /\b\w+\s*(?:==|!=)\s*"|"\s*(?:==|!=)\s*\w+/, message: 'String compared with ==/!= compares references, not contents; use .equals() (or Objects.equals).' },
   { rule: 'static-simple-date-format', severity: 'medium', re: /\bstatic\b[^;=\n]*\bSimpleDateFormat\b/, message: 'static SimpleDateFormat is not thread-safe; use DateTimeFormatter or a ThreadLocal.' },
+  { rule: 'interrupted-not-restored', severity: 'medium', re: /catch\s*\(\s*InterruptedException\s+\w+\s*\)/, message: 'InterruptedException caught without restoring the interrupt flag; call Thread.currentThread().interrupt() or rethrow.', wholeFileAbsent: /Thread\.currentThread\(\)\.interrupt\s*\(/ },
+  { rule: 'resource-not-closed', severity: 'medium', re: /=\s*new\s+(?:FileInputStream|FileOutputStream|BufferedReader|BufferedWriter|Socket|Connection)\s*\(/, message: 'Resource opened outside try-with-resources and never closed in this file; use try-with-resources.', wholeFileAbsent: /\.close\s*\(\s*\)/ },
   { rule: 'equals-without-hashcode', severity: 'medium', re: /public\s+boolean\s+equals\s*\(/, message: 'equals() overridden — verify hashCode() is overridden too, or hash collections will misbehave.', wholeFileAbsent: /public\s+int\s+hashCode\s*\(/ },
 ];
 

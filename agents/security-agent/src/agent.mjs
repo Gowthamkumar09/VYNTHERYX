@@ -53,6 +53,8 @@ const RULES = [
     re: /\b(?:readFile|readFileSync|createReadStream|sendFile|createWriteStream|writeFile|writeFileSync)\s*\([^)]*(?:req\.|request\.|params\.|query\.|body\.)/,
     message: 'Filesystem path taken directly from request input; resolve against an allowlisted base directory and reject escapes.',
   },
+  { id: 'jwt-decode-no-verify', code: true, severity: 'critical', re: /\bjwt\.decode\s*\(|\bdecodeJwt\s*\(/, message: 'JWT decoded without signature verification; anyone can forge claims — use jwt.verify with the expected algorithm/issuer.' },
+  { id: 'timing-unsafe-compare', code: true, severity: 'high', re: /\b(?:token|secret|password|signature|apiKey|otp)\w*\s*===|===\s*\w*(?:token|secret|password|signature|apiKey|otp)\w*/i, message: 'Secret compared with === leaks length/prefix via timing; use crypto.timingSafeEqual on equal-length buffers.' },
   {
     id: 'tls-verify-disabled', code: true, severity: 'high',
     re: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/,

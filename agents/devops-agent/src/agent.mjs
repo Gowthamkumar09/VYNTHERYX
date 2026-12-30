@@ -83,6 +83,10 @@ export function auditCiWorkflow(yamlInput, knownFiles = null) {
     issues.push('pull_request_target checks out the PR head ref; untrusted code would run with a privileged token.');
   }
 
+  if (/echo[^\n]*\$\{\{\s*secrets\./.test(yaml)) issues.push('Workflow echoes a secret value into logs; secrets must never be printed (masking is not a guarantee).');
+  if (/(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:sh|bash)\b/.test(yaml)) issues.push('Workflow pipes a downloaded script into a shell; pin and checksum-verify it, or vendor the script.');
+  if (/permissions:\s*write-all/.test(yaml) && /pull_request/.test(yaml)) issues.push('write-all token on a pull_request workflow; fork PR code must run with a read-only token.');
+
   // Missing script file (round 6 context): only judged when the caller
   // supplies the repo's known files — without that evidence, no claim.
   const scriptRefs = workflowScriptRefs(yaml);

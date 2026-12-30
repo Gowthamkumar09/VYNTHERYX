@@ -17,6 +17,7 @@ const PY_RULES = [
   { rule: 'tls-verify-false', severity: 'high', re: /verify\s*=\s*False/, message: 'TLS verification disabled (verify=False); fix the certificate instead.' },
   { rule: 'wildcard-import', severity: 'low', re: /^\s*from\s+[\w.]+\s+import\s+\*/, message: 'Wildcard import pollutes the namespace and hides where names come from.' },
   { rule: 'yaml-unsafe-load', severity: 'high', re: /yaml\.load\s*\((?![^)]*SafeLoader)/, message: 'yaml.load without SafeLoader can construct arbitrary objects; use yaml.safe_load.' },
+  { rule: 'open-without-with', severity: 'medium', re: /=\s*open\s*\(/, message: 'open() assigned without a with block leaks the handle on exceptions; use with open(...) as f.' },
   { rule: 'requests-no-timeout', severity: 'medium', re: /\brequests\.(?:get|post|put|patch|delete|head|request)\s*\((?![^)]*timeout\s*=)/, message: 'requests call without timeout can hang forever; pass timeout=(connect, read).' },
 ];
 
@@ -30,7 +31,14 @@ export function auditPythonCode(code) {
   const src = String(code ?? '');
   const details = [];
   const lines = src.split(/\r?\n/);
+  let asyncIndent = null;
   lines.forEach((line, i) => {
+    const indent = (line.match(/^\s*/) || [''])[0].length;
+    if (/^\s*async\s+def\s+/.test(line)) asyncIndent = indent;
+    else if (asyncIndent !== null && line.trim() && indent <= asyncIndent && !/^\s*(async\s+)?def\s+/.test(line)) asyncIndent = null;
+    if (asyncIndent !== null && indent > asyncIndent && /\b(time\.sleep|requests\.(?:get|post|put|patch|delete|head|request))\s*\(/.test(line.replace(/#.*$/, ''))) {
+      details.push({ rule: 'blocking-call-in-async', severity: 'high', line: i + 1, message: 'Blocking call inside async def stalls the event loop; use asyncio.sleep / an async client / run_in_executor.' });
+    }
     const codeOnly = line.replace(/#.*$/, '');
     for (const r of PY_RULES) {
       if (r.re.test(codeOnly)) {
@@ -76,6 +84,8 @@ const AST_AUDIT = [
   ' "wildcard-import": ("low", "Wildcard import pollutes the namespace and hides where names come from."),',
   ' "yaml-unsafe-load": ("high", "yaml.load without SafeLoader can construct arbitrary objects; use yaml.safe_load."),',
   ' "assert-used": ("low", "assert is stripped under python -O; do not use it for runtime validation."),',
+  ' "blocking-call-in-async": ("high", "Blocking call inside async def stalls the event loop; use asyncio.sleep / an async client / run_in_executor."),',
+  ' "open-without-with": ("medium", "open() assigned without a with block leaks the handle on exceptions; use with open(...) as f."),',
   ' "requests-no-timeout": ("medium", "requests call without timeout can hang forever; pass timeout=(connect, read)."),',
   '}',
   'def dotted(node):',
@@ -89,10 +99,17 @@ const AST_AUDIT = [
   '    def add(rule, line):',
   '        sev, msg = RULES[rule]',
   '        out.append({"rule": rule, "severity": sev, "line": line, "message": msg, "via": "ast"})',
+  '    with_calls = {id(item.context_expr) for n in ast.walk(tree) if isinstance(n, ast.With) for item in n.items}',
+  '    for fn in ast.walk(tree):',
+  '        if isinstance(fn, ast.AsyncFunctionDef):',
+  '            for n in ast.walk(fn):',
+  '                if isinstance(n, ast.Call) and dotted(n.func) in ("time.sleep",) or (isinstance(n, ast.Call) and dotted(n.func).split(".")[0] == "requests"):',
+  '                    add("blocking-call-in-async", n.lineno)',
   '    for node in ast.walk(tree):',
   '        if isinstance(node, ast.Call):',
   '            name = dotted(node.func)',
   '            if name in ("eval", "exec"): add("eval-exec", node.lineno)',
+  '            if name == "open" and id(node) not in with_calls: add("open-without-with", node.lineno)',
   '            elif name in ("pickle.load", "pickle.loads"): add("pickle-load", node.lineno)',
   '            elif name == "os.system": add("shell-true", node.lineno)',
   '            elif name == "yaml.load":',

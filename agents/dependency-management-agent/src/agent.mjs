@@ -44,6 +44,12 @@ export function auditPackageDependencies(pkg = {}) {
       advisories.push(`Pinning risk: "${name}" is fetched from a URL/git ref without a pinned commit ("${v}").`);
     }
   }
+  for (const hook of ['preinstall', 'install', 'postinstall', 'prepare']) {
+    const cmd = pkg.scripts?.[hook];
+    if (typeof cmd === 'string' && /(curl|wget|Invoke-WebRequest|powershell|\bsh\b|\bbash\b|node\s+-e)/.test(cmd)) {
+      advisories.push(`Lifecycle script risk: "${hook}" runs shell/network code on every install ("${cmd.slice(0, 80)}"); consumers execute it automatically.`);
+    }
+  }
   const license = typeof pkg.license === 'string' && pkg.license.trim() ? pkg.license.trim() : null;
   if (!license) {
     advisories.push('Missing "license" field in package.json; consumers cannot tell how this package may be used.');

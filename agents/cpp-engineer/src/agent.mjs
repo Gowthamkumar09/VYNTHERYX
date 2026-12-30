@@ -7,6 +7,7 @@ const CPP_RULES = [
   { rule: 'unsafe-c-string', severity: 'high', re: /\b(strcpy|strcat|sprintf|gets)\s*\(/, message: 'Unbounded C string function in C++; use std::string / std::snprintf.' },
   { rule: 'c-style-cast', severity: 'low', re: /\(\s*(?:int|char|float|double|long|void\s*\*)\s*\)\s*[A-Za-z_(]/, message: 'C-style cast bypasses type checks; use static_cast/reinterpret_cast explicitly.' },
   { rule: 'bits-header', severity: 'low', re: /#include\s*<bits\/stdc\+\+\.h>/, message: '#include <bits/stdc++.h> is non-portable and slows builds; include what you use.' },
+  { rule: 'manual-lock-unlock', severity: 'medium', re: /\.lock\s*\(\s*\)/, message: 'Manual lock() without RAII: an exception/early return deadlocks; use std::lock_guard/std::unique_lock.', wholeFileAbsent: /lock_guard|unique_lock|scoped_lock/ },
   { rule: 'system-call', severity: 'medium', re: /\bsystem\s*\(/, message: 'system() runs a shell command; prefer direct library/process APIs.' },
 ];
 
@@ -35,7 +36,7 @@ export function auditCppSource(code, file = 'main.cpp') {
 
   const lines = stripped.split(/\r?\n/);
   lines.forEach((line, i) => {
-    for (const r of CPP_RULES) if (r.re.test(line)) add(r.rule, r.severity, i + 1, r.message);
+    for (const r of CPP_RULES) { if (r.wholeFileAbsent && r.wholeFileAbsent.test(stripped)) continue; if (r.re.test(line)) add(r.rule, r.severity, i + 1, r.message); }
   });
 
   // Raw owning allocation: `new` with no matching delete and no smart
@@ -83,6 +84,9 @@ export function auditCppSource(code, file = 'main.cpp') {
           `${fn.name}(): ${news} raw new allocation(s) vs ${deletes} delete(s) in the same function; check ownership.`);
       }
     }
+  }
+  if (/for\s*\([\s\S]*?\)\s*\{[^}]*\.erase\s*\(\s*\w+\s*\)/.test(stripped) && !/it\s*=\s*\w+\.erase\s*\(/.test(stripped)) {
+    add('iterator-invalidation', 'high', 1, 'erase(it) inside a loop without using the returned iterator (it = c.erase(it)) invalidates it; incrementing/using it afterwards is undefined behaviour.');
   }
   details.sort((a, b) => a.line - b.line);
   const warnings = details.map((d) => d.message);

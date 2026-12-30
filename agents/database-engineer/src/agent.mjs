@@ -80,6 +80,12 @@ export function auditSqlMigration(sql) {
         `UPDATE ${upd[1]} has no WHERE clause; it rewrites every row.`);
     }
   }
+  if (/\bBEGIN\b/i.test(codeOnly) && !/\b(COMMIT|ROLLBACK)\b/i.test(codeOnly)) {
+    add('uncommitted-transaction', 'high', null, null, 'BEGIN without COMMIT/ROLLBACK in this migration; the transaction is left open and locks are held.');
+  }
+  for (const m of codeOnly.matchAll(/\bALTER\s+TABLE\s+["'`[]?([\w.]+)["'`\]]?\s+DROP\s+COLUMN\s+["'`[]?(\w+)/gi)) {
+    add('drop-column', 'high', m[1], m[2], `ALTER TABLE ${m[1]} DROP COLUMN ${m[2]} permanently destroys that column data; require a backup/rollback plan.`);
+  }
   const tables = parseTables(text);
   const tableSummaries = [];
   for (const table of tables) {
