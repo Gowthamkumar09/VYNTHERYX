@@ -93,7 +93,9 @@ test('labelled sources are assessed separately, not pooled', async () => {
   // 3 sweep samples are below the minimum: that source refuses a verdict
   // even though the other source has plenty.
   assert.equal(res.sources[1].verdict, 'insufficient-data');
-  assert.equal(res.verdict, 'insufficient-data');
+  // Thin source is reported per-source but must not poison the overall
+  // verdict when another source measured fine (route-latency sources).
+  assert.equal(res.verdict, 'measured');
   // No latenciesMs given: top-level telemetry aggregates the sources.
   assert.equal(res.telemetry.count, 9);
 });

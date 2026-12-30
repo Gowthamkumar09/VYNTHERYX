@@ -95,7 +95,9 @@ function assessSource(label, samples, { minSamples, budget }) {
   };
 }
 
-const VERDICT_PRECEDENCE = ['over-budget', 'insufficient-data', 'measured', 'within-budget'];
+// A thin source must not poison the verdict when other sources measured
+// fine: insufficient-data wins only when nothing could be measured.
+const VERDICT_PRECEDENCE = ['over-budget', 'measured', 'within-budget', 'insufficient-data'];
 
 /**
  * Analyse labelled sample sources, e.g.

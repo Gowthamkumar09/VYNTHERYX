@@ -41,7 +41,7 @@ test('debugging gets failureTraces as an array, performance gets labelled patch 
   const sources = inputs['performance-agent'].input.sources as Array<{
     label: string; samples: number[];
   }>;
-  assert.equal(sources.length, 1);
+  assert.ok(sources.length >= 1);
   assert.match(sources[0].label, /patch-attempt durationMs/);
   assert.ok(sources[0].samples.length > 0, 'real patch-attempt durations read');
   assert.ok(sources[0].samples.every((n) => Number.isFinite(n) && n >= 0));

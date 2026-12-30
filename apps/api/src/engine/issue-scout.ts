@@ -26,10 +26,14 @@ export interface ScoutedIssue {
   bodyChars: number;
   score: number;
   reasons: string[];
+  language: string;
+  /** Language agent this work routes to (c/java/cpp engineers get real work). */
+  assignedAgent: string;
 }
 
 export interface SolveProposal {
   issueUrl: string;
+  assignedAgent?: string;
   status: 'draft-awaiting-operator-approval';
   summary: string;
   rootCauseHypotheses: string[];
@@ -50,6 +54,27 @@ export interface ScoutState {
 
 export const SCOUT_QUERY =
   'is:issue is:open label:"good first issue" language:TypeScript comments:<15';
+
+/**
+ * Scout languages: TypeScript (core strength) plus C / Java / C++ so the
+ * c-engineer, java-engineer and cpp-engineer agents get real external
+ * work instead of honest-idle empty scans. Same anti-spam filters apply.
+ */
+export const SCOUT_LANGUAGES = [
+  { language: 'TypeScript', assignedAgent: 'javascript-engineer' },
+  { language: 'C', assignedAgent: 'c-engineer' },
+  { language: 'Java', assignedAgent: 'java-engineer' },
+  { language: 'C++', assignedAgent: 'cpp-engineer' },
+] as const;
+
+export function scoutQueryFor(language: string): string {
+  return `is:issue is:open label:"good first issue" language:${language} comments:<15`;
+}
+
+export function agentForLanguage(language: string): string {
+  return SCOUT_LANGUAGES.find((l) => l.language === language)?.assignedAgent
+    ?? 'javascript-engineer';
+}
 
 const OWN_REPO = 'Gowthamkumar09/VYNTHERYX';
 
@@ -84,7 +109,7 @@ interface SearchItem {
 }
 
 /** Pure scoring/filtering so it is unit-testable without network. */
-export function scoreScoutItems(items: SearchItem[], now = Date.now()): ScoutedIssue[] {
+export function scoreScoutItems(items: SearchItem[], now = Date.now(), language = 'TypeScript'): ScoutedIssue[] {
   const out: ScoutedIssue[] = [];
   for (const item of items) {
     if (item.pull_request) continue;
@@ -109,6 +134,7 @@ export function scoreScoutItems(items: SearchItem[], now = Date.now()): ScoutedI
       repo, number: item.number, title: item.title, url: item.html_url,
       labels, comments: item.comments, updatedAt: item.updated_at,
       bodyChars, score: Math.min(100, score), reasons,
+      language, assignedAgent: agentForLanguage(language),
     });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, 10);
@@ -121,22 +147,36 @@ export async function runIssueScout(
 ): Promise<ScoutState> {
   const prev = loadScoutState(reportsDir);
   try {
-    const url = `https://api.github.com/search/issues?q=${encodeURIComponent(SCOUT_QUERY)}&sort=updated&order=desc&per_page=30`;
-    const res = await fetchFn(url, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'VYNTHERYX-Issue-Scout',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!res.ok) throw new Error(`GitHub search HTTP ${res.status}`);
-    const data = (await res.json()) as { items?: SearchItem[] };
+    const byUrl = new Map<string, ScoutedIssue>();
+    const errors: string[] = [];
+    // Sequential: unauthenticated GitHub Search is 10 req/min; 4 languages
+    // per 30-min always-on tick stays well inside it.
+    for (const { language } of SCOUT_LANGUAGES) {
+      const q = scoutQueryFor(language);
+      const url = `https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=20`;
+      const res = await fetchFn(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'VYNTHERYX-Issue-Scout',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!res.ok) { errors.push(`${language}: HTTP ${res.status}`); continue; }
+      const data = (await res.json()) as { items?: SearchItem[] };
+      for (const issue of scoreScoutItems(data.items ?? [], Date.now(), language)) {
+        if (!byUrl.has(issue.url)) byUrl.set(issue.url, issue);
+      }
+    }
+    if (byUrl.size === 0 && errors.length === SCOUT_LANGUAGES.length) {
+      throw new Error(`GitHub search failed for all languages (${errors.join('; ')})`);
+    }
+    const issues = [...byUrl.values()].sort((a, b) => b.score - a.score).slice(0, 16);
     const state: ScoutState = {
       lastRunAt: new Date().toISOString(),
-      query: SCOUT_QUERY,
-      issues: scoreScoutItems(data.items ?? []),
+      query: SCOUT_LANGUAGES.map((l) => scoutQueryFor(l.language)).join(' | '),
+      issues,
       proposals: prev.proposals,
-      error: null,
+      error: errors.length ? `partial: ${errors.join('; ')}` : null,
     };
     saveScoutState(reportsDir, state);
     return state;
@@ -188,6 +228,7 @@ export async function proposeSolution(
   const parsed = proposalSchema.parse(data);
   const proposal: SolveProposal = {
     issueUrl: issue.url,
+    assignedAgent: issue.assignedAgent,
     status: 'draft-awaiting-operator-approval',
     ...parsed,
     createdAt: new Date().toISOString(),

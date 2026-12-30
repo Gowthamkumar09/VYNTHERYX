@@ -24,6 +24,7 @@ import { BotPublisherEngine } from './engine/bot-publisher.js';
 import { BugIntelligenceEngine } from './engine/bug-repair.js';
 import { CognitiveEngine } from './engine/cognitive-engine.js';
 import { DailyEngineeringEngine } from './engine/daily-engineering.js';
+import { recordRouteLatency } from './engine/route-latency.js';
 import { DeployManagerEngine } from './engine/deploy-manager.js';
 import { GitHubControlEngine } from './engine/github-control.js';
 import { GithubEcosystemEngine } from './engine/github-ecosystem.js';
@@ -237,6 +238,17 @@ export async function buildApp(
         'host environment. Invent a long random value; never commit it.',
     );
   }
+
+  // Real route-latency telemetry for the performance agent (route
+  // template only — no raw URLs/query strings are ever stored).
+  app.addHook('onResponse', async (req, reply) => {
+    recordRouteLatency({
+      route: req.routeOptions?.url ?? req.url.split('?')[0],
+      method: req.method,
+      status: reply.statusCode,
+      elapsedMs: reply.elapsedTime,
+    }, runtime.config.reportsDir);
+  });
 
   const corsOrigins = new Set(runtime.config.corsOrigins);
   await app.register(cors, {

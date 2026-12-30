@@ -90,7 +90,8 @@ import {
   type DebateVote,
 } from './advanced.js';
 import { formatAllAgentsSection, runAllAgents } from './all-agents.js';
-import { runIssueScout } from './issue-scout.js';
+import { loadScoutState, runIssueScout } from './issue-scout.js';
+import { formatFailureTrace } from './failure-traces.js';
 import {
   claimQueuedMissions,
   missionAuditPath,
@@ -513,6 +514,8 @@ export class DailyEngineeringEngine {
     };
     const pendingWork: string[] = [];
     const failedOperations: string[] = [];
+    // Real stack traces for the debugging agent (messages alone are frameless).
+    const failureTraces: string[] = [];
     const reposUpdated = new Set<string>();
 
     let issuesDiscovered = 0;
@@ -798,6 +801,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         failedOperations.push(
           `AI analysis failed: ${analysisErr instanceof Error ? analysisErr.message : String(analysisErr)}`,
         );
+        failureTraces.push(formatFailureTrace('AI analysis failed', analysisErr));
         const fill = gateSelfProposals(
           fallbackSelfProposals(overview.mainRepo.fullName),
           {
@@ -964,6 +968,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             failedOperations.push(
               `Issue creation failed for "${task.title}": ${issErr instanceof Error ? issErr.message : String(issErr)}`,
             );
+            failureTraces.push(formatFailureTrace(`Issue creation failed for "${task.title}"`, issErr));
           }
         } else {
           this.store.updateDailyCommitItem(item.id, { stage: 'in_progress' });
@@ -1757,6 +1762,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           );
           log(`task ${taskIdx + 1} failed: ${msg.slice(0, 200)}`);
           failedOperations.push(`${task.title}: ${msg}`);
+          failureTraces.push(formatFailureTrace(task.title, err));
           this.store.updateDailyCommitItem(item.id, {
             stage: 'failed',
             error: msg,
@@ -1846,12 +1852,20 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         const commitMessages = await execFileAsync(
           'git', ['log', '-20', '--format=%s'], { cwd: this.config.rootDir },
         ).then((r) => r.stdout.split('\n').filter(Boolean)).catch(() => [] as string[]);
+        const scoutedWork = loadScoutState(this.config.reportsDir).issues.map((i) => ({
+          slug: i.assignedAgent ?? 'javascript-engineer',
+          title: i.title, url: i.url, language: i.language ?? 'TypeScript',
+        }));
         const sweep = await runAllAgents(this.config.rootDir, {
           candidateTitle: pendingWork[0] ?? '',
           commitMessages,
-          failureTraces: failedOperations,
+          failureTraces: failureTraces.length > 0 ? failureTraces : failedOperations,
           metricValues: finalMlHistory.map((r) => r.diffLines),
           openIssueCount: issuesDiscovered,
+          gateway: this.gateway.hasConfiguredProvider()
+            ? (this.gateway as unknown as CoreAgentGateway)
+            : null,
+          externalWork: scoutedWork,
         });
         allAgentsSection = formatAllAgentsSection(sweep);
         log(`all-agents sweep: ${sweep.filter((r) => r.ok).length}/${sweep.length} clean`);

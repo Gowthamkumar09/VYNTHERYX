@@ -17,3 +17,6 @@ __pycache__/
 applications/*/build/
 applications/*/out/
 reports/.daily-run.lock
+
+# measured route-latency telemetry (local, capped)
+reports/route-latency.jsonl

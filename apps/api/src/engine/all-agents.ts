@@ -1,6 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { CoreAgentGateway } from './core-agents.js';
+import {
+  formatLlmVerdict, LLM_REASONING_SLUGS, llmReasoningEnabled,
+  runLlmReasoningSweep, type LlmReasoningSlug,
+} from './llm-reasoning.js';
+import {
+  readPersistedRouteLatency, routeLatencySnapshot, routeLatencySources,
+} from './route-latency.js';
 
 /**
  * All-25 agent sweep: every registered modular agent runs on every daily
@@ -28,6 +36,10 @@ export interface AllAgentsContext {
   /** Real measured values, e.g. patch-attempt judge scores. */
   metricValues?: number[];
   openIssueCount?: number;
+  /** LLM gateway for generative/product/research reasoning (optional). */
+  gateway?: CoreAgentGateway | null;
+  /** Scouted external work routed to language agents (C/Java/C++). */
+  externalWork?: Array<{ slug: string; title: string; url: string; language: string }>;
 }
 
 export interface AgentSweepResult {
@@ -140,6 +152,15 @@ export function buildAgentInputs(
   const dbFile = firstWith(path.join(rootDir, 'data'), /\.db$/);
   const openIssues = ctx.openIssueCount ?? (ctx.issueTitles?.length ?? 0);
   const patchDurations = readPatchAttemptDurations(rootDir);
+  // Real measured API route latencies: in-memory ring when the sweep runs
+  // inside the API process, persisted JSONL when it runs as the daily CLI.
+  const liveRouteSamples = routeLatencySnapshot();
+  const routeSamples = liveRouteSamples.length > 0
+    ? liveRouteSamples
+    : readPersistedRouteLatency(path.join(rootDir, 'reports'));
+  const routeSources = routeLatencySources(routeSamples);
+  const externalFor = (slug: string) =>
+    (ctx.externalWork ?? []).filter((w) => w.slug === slug);
 
   const lang = (
     file: string | null, label: string,
@@ -159,10 +180,20 @@ export function buildAgentInputs(
       input: { spec: { name: String(pkg.name ?? 'vyntheryx'), routes } },
       inputSource: `${routes.length} routes parsed from apps/api/src`,
     },
-    'c-engineer': { input: { code: c.code }, inputSource: c.source },
+    'c-engineer': {
+      input: { code: c.code, externalWork: externalFor('c-engineer') },
+      inputSource: externalFor('c-engineer').length
+        ? `${c.source}; ${externalFor('c-engineer').length} scouted external C issue(s) routed here (approval-gated)`
+        : c.source,
+    },
     'cpp-engineer': {
-      input: { code: cpp.code, file: cppFile ? path.basename(cppFile) : 'none.cpp' },
-      inputSource: cpp.source,
+      input: {
+        code: cpp.code, file: cppFile ? path.basename(cppFile) : 'none.cpp',
+        externalWork: externalFor('cpp-engineer'),
+      },
+      inputSource: externalFor('cpp-engineer').length
+        ? `${cpp.source}; ${externalFor('cpp-engineer').length} scouted external C++ issue(s) routed here (approval-gated)`
+        : cpp.source,
     },
     'database-engineer': {
       input: { dbPath: dbFile ?? ':memory:', sql: sqlParts.join('\n') },
@@ -221,7 +252,12 @@ export function buildAgentInputs(
       },
       inputSource: `candidate vs ${appTitles.length} applications + ${(ctx.issueTitles ?? []).length} open issues`,
     },
-    'java-engineer': { input: { code: java.code }, inputSource: java.source },
+    'java-engineer': {
+      input: { code: java.code, externalWork: externalFor('java-engineer') },
+      inputSource: externalFor('java-engineer').length
+        ? `${java.source}; ${externalFor('java-engineer').length} scouted external Java issue(s) routed here (approval-gated)`
+        : java.source,
+    },
     'javascript-engineer': {
       input: { file: path.join(rootDir, 'agents', 'registry.mjs') },
       inputSource: 'syntax check agents/registry.mjs',
@@ -234,16 +270,25 @@ export function buildAgentInputs(
     'performance-agent': {
       input: {
         latenciesMs: [],
-        sources: patchDurations.present
-          ? [{
-            label: 'patch-attempt durationMs (reports/ml/patch-attempts.jsonl)',
-            samples: patchDurations.samples,
-          }]
-          : [],
+        sources: [
+          ...(patchDurations.present
+            ? [{
+              label: 'patch-attempt durationMs (reports/ml/patch-attempts.jsonl)',
+              samples: patchDurations.samples,
+            }]
+            : []),
+          ...routeSources,
+        ],
       },
-      inputSource: patchDurations.present
-        ? `${patchDurations.samples.length} patch-attempt durationMs from reports/ml/patch-attempts.jsonl + measured agent latencies this sweep`
-        : 'measured agent latencies this sweep (no reports/ml/patch-attempts.jsonl)',
+      inputSource: [
+        patchDurations.present
+          ? `${patchDurations.samples.length} patch-attempt durationMs`
+          : 'no patch-attempt durations file',
+        routeSamples.length > 0
+          ? `${routeSamples.length} measured API route latencies`
+          : 'no route latency samples yet (API not hit since boot)',
+        'measured agent latencies this sweep',
+      ].join(' + '),
     },
     'product-strategist': {
       input: {
@@ -343,6 +388,24 @@ export async function runAllAgents(
     const latencyMs = Date.now() - started;
     latencies.push(latencyMs);
     results.push({ slug, ok, latencyMs, inputSource: entry.inputSource, summary });
+  }
+  // LLM reasoning layer for the three formula-capped agents. Deterministic
+  // result is ground truth; no gateway / provider failure leaves it
+  // standing alone with an honest note — never an invented verdict.
+  if (ctx.gateway && llmReasoningEnabled()) {
+    const items = LLM_REASONING_SLUGS.map((slug: LlmReasoningSlug) => {
+      const r = results.find((x) => x.slug === slug);
+      return {
+        slug,
+        deterministicSummary: r?.summary ?? '',
+        context: `Candidate: ${ctx.candidateTitle ?? 'VYNTHERYX'}; open issues: ${ctx.openIssueCount ?? 0}; input: ${r?.inputSource ?? ''}`,
+      };
+    });
+    const verdicts = await runLlmReasoningSweep(ctx.gateway, items);
+    for (const v of verdicts) {
+      const r = results.find((x) => x.slug === v.slug);
+      if (r) r.summary = `${r.summary} | ${formatLlmVerdict(v)}`;
+    }
   }
   return results;
 }

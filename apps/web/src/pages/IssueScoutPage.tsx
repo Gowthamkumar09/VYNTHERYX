@@ -67,6 +67,11 @@ export function IssueScoutPage() {
               </span>
               <span className="text-xs text-slate-400">{issue.repo} #{issue.number}</span>
               <span className="text-xs text-slate-500">{issue.comments} comments</span>
+              {issue.language && (
+                <span className="rounded-full bg-sky-400/15 px-2 py-0.5 text-xs font-semibold text-sky-300">
+                  {issue.language} → {issue.assignedAgent}
+                </span>
+              )}
             </div>
             <a href={issue.url} target="_blank" rel="noreferrer" className="mt-2 block font-medium text-white hover:underline">
               {issue.title}
