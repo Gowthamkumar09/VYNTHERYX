@@ -931,6 +931,14 @@ export const api = {
       note: string;
     }>('/api/v1/advanced/status'),
   observability: () => request<{ report: any }>('/api/v1/advanced/observability'),
+  issueScout: () => request<{ scout: any }>('/api/v1/advanced/scout'),
+  runIssueScout: () =>
+    request<{ scout: any }>('/api/v1/advanced/scout/run', { method: 'POST', body: {} }),
+  proposeSolution: (url: string) =>
+    request<{ proposal: any }>('/api/v1/advanced/scout/propose', {
+      method: 'POST',
+      body: { url },
+    }),
   missionPlan: (goal: string) =>
     request<{
       mission: any;

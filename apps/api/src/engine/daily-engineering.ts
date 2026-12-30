@@ -90,6 +90,7 @@ import {
   type DebateVote,
 } from './advanced.js';
 import { formatAllAgentsSection, runAllAgents } from './all-agents.js';
+import { runIssueScout } from './issue-scout.js';
 import {
   claimQueuedMissions,
   missionAuditPath,
@@ -1854,6 +1855,10 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         });
         allAgentsSection = formatAllAgentsSection(sweep);
         log(`all-agents sweep: ${sweep.filter((r) => r.ok).length}/${sweep.length} clean`);
+        const scout = await runIssueScout(this.config.reportsDir, fetch, token ?? undefined);
+        allAgentsSection += scout.error
+          ? `\n\nIssue Scout: search failed (${scout.error}); no external issues scouted this run.`
+          : `\n\nIssue Scout: ${scout.issues.length} external issue(s) scored (top: ${scout.issues[0] ? `${scout.issues[0].repo}#${scout.issues[0].number} ${scout.issues[0].score}/100` : 'none'}). Proposals are approval-gated drafts; no auto PRs.`;
       } catch (err) {
         allAgentsSection = `All-agents sweep failed: ${err instanceof Error ? err.message : String(err)}`;
       }

@@ -9,6 +9,7 @@ export type NavSection =
   | 'missions'
   | 'mission_control'
   | 'observability'
+  | 'issue_scout'
   | 'automation'
   | 'bugs'
   | 'github'

@@ -24,6 +24,11 @@ import type { PatchFile } from '../engine/patch-guardrails.js';
 import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fineTuneDataset, listPlugins, nextLevelStatus, observabilityReport, recordTrace, runMultiRoundDebate, sandboxPlan, triageIssue, visualQaPlan } from '../engine/next-level.js';
 import { loadAttempts } from '../engine/patch-ml.js';
 import {
+  loadScoutState,
+  proposeSolution,
+  runIssueScout,
+} from '../engine/issue-scout.js';
+import {
   approveMission,
   attachMissionIssue,
   createMission,
@@ -54,6 +59,42 @@ export function registerAdvancedRoutes(
     missions: missionCounts(rt.config.reportsDir),
     note: 'Controls are operator-only; visitors see this status only.',
   }));
+
+  // Issue Scout: public read of scouted public issues + draft proposals.
+  // Running scout/solver is operator-only (POST control). Nothing here
+  // writes to GitHub; proposals await operator approval, human submits.
+  app.get('/api/v1/advanced/scout', async () => ({
+    scout: loadScoutState(rt.config.reportsDir),
+  }));
+
+  app.post('/api/v1/advanced/scout/run', async () => ({
+    scout: await runIssueScout(rt.config.reportsDir, fetch, rt.config.githubToken),
+  }));
+
+  app.post('/api/v1/advanced/scout/propose', async (req, reply) => {
+    const body = (req.body || {}) as { url?: string };
+    const state = loadScoutState(rt.config.reportsDir);
+    const issue = state.issues.find((i) => i.url === body.url);
+    if (!issue) {
+      return reply.code(404).send({ error: 'Issue not in scout results; run scout first.' });
+    }
+    const apiUrl = `https://api.github.com/repos/${issue.repo}/issues/${issue.number}`;
+    const res = await fetch(apiUrl, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'VYNTHERYX-Issue-Scout',
+        ...(rt.config.githubToken
+          ? { Authorization: `Bearer ${rt.config.githubToken}` }
+          : {}),
+      },
+    });
+    if (!res.ok) return reply.code(502).send({ error: `GitHub issue fetch HTTP ${res.status}` });
+    const data = (await res.json()) as { body?: string };
+    const proposal = await proposeSolution(
+      rt.config.reportsDir, issue, data.body ?? '', rt.gateway,
+    );
+    return { proposal };
+  });
 
   app.post('/api/v1/advanced/debate', async (req) => {
     const body = (req.body || {}) as {

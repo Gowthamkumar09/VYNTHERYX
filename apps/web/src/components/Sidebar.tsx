@@ -68,6 +68,7 @@ const NAV_GROUPS: Array<{
     group: 'GitHub & Growth',
     items: [
       { id: 'ecosystem', label: 'GitHub Ecosystem', icon: GitBranch },
+      { id: 'issue_scout', label: 'Issue Scout', icon: Target },
       { id: 'growth', label: 'Open-Source Growth', icon: Megaphone },
       { id: 'github', label: 'App Repo Control', icon: GitBranch },
     ],

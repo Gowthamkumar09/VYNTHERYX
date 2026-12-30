@@ -40,6 +40,9 @@ const MemoryPage = lazy(() =>
 const MissionControlPage = lazy(() =>
   import('./pages/MissionControlPage').then((m) => ({ default: m.MissionControlPage })),
 );
+const IssueScoutPage = lazy(() =>
+  import('./pages/IssueScoutPage').then((m) => ({ default: m.IssueScoutPage })),
+);
 const ObservabilityPage = lazy(() =>
   import('./pages/ObservabilityPage').then((m) => ({ default: m.ObservabilityPage })),
 );
@@ -419,6 +422,8 @@ export function App() {
             />
           ) : section === 'mission_control' ? (
             <MissionControlPage />
+          ) : section === 'issue_scout' ? (
+            <IssueScoutPage />
           ) : section === 'observability' ? (
             <ObservabilityPage />
           ) : section === 'ecosystem' ? (
