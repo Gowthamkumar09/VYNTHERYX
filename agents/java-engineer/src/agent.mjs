@@ -11,6 +11,6 @@ export function auditJavaSource(code, expectedClass) {
 }
 
 export async function runAgent(input = {}) {
-  const code = input.code || 'public class Main { public static void main(String[] args) {} }';
-  return { status: 'completed', audit: auditJavaSource(code, input.expectedClass || 'Main') };
+  const code = input.code || '';
+  return { status: 'completed', audit: auditJavaSource(code, input.expectedClass) };
 }

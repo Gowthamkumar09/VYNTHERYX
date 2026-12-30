@@ -94,8 +94,8 @@ export async function runAgent(input = {}) {
   const model = input.modelPath ? await loadModel(input.modelPath) : null;
   return {
     status: 'completed',
-    configAudit: auditExperimentConfig(input.config || { normalizedBeforeSplit: false, seed: 42 }),
-    summary: computeFeatureSummary(input.values || [0.2, 0.4, 0.6, 0.8]),
+    configAudit: auditExperimentConfig(input.config || {}),
+    summary: computeFeatureSummary(input.values || []),
     model,
   };
 }

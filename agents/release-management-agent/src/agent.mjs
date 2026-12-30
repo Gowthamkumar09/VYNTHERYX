@@ -16,5 +16,5 @@ export function computeNextSemver(currentVersion = '1.0.0', commits = []) {
 }
 
 export async function runAgent(input = {}) {
-  return { status: 'completed', ...computeNextSemver(input.currentVersion || '1.0.0', input.commits || ['feat: add global intelligence']) };
+  return { status: 'completed', ...computeNextSemver(input.currentVersion || '0.0.0', input.commits || []) };
 }

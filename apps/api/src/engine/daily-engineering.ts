@@ -89,6 +89,7 @@ import {
   type CodeChunk,
   type DebateVote,
 } from './advanced.js';
+import { formatAllAgentsSection, runAllAgents } from './all-agents.js';
 import {
   claimQueuedMissions,
   missionAuditPath,
@@ -1837,6 +1838,26 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           ? `Core agents: ${coreCalls} pre-review call(s) (${coreVerdicts.join(' · ')}); guidance fed into patch prompts (advisory; guardrails + tests decide).`
           : `Core agents: no pre-review calls this run (${coreAgentsEnabled() ? 'no provider, budget, or call cap' : 'disabled via VYNTHERYX_CORE_AGENTS=0'}).`;
 
+      // All-25 sweep: every modular agent runs on real repo data each
+      // daily run (advisory findings; never aborts the report).
+      let allAgentsSection = 'All-agents sweep did not run.';
+      try {
+        const commitMessages = await execFileAsync(
+          'git', ['log', '-20', '--format=%s'], { cwd: this.config.rootDir },
+        ).then((r) => r.stdout.split('\n').filter(Boolean)).catch(() => [] as string[]);
+        const sweep = await runAllAgents(this.config.rootDir, {
+          candidateTitle: pendingWork[0] ?? '',
+          commitMessages,
+          failureTraces: failedOperations,
+          metricValues: finalMlHistory.map((r) => r.diffLines),
+          openIssueCount: issuesDiscovered,
+        });
+        allAgentsSection = formatAllAgentsSection(sweep);
+        log(`all-agents sweep: ${sweep.filter((r) => r.ok).length}/${sweep.length} clean`);
+      } catch (err) {
+        allAgentsSection = `All-agents sweep failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+
       const summaryMd = [
         `# VYNTHERYX Daily Engineering Report — ${ist.dateIst}`,
         '',
@@ -1859,6 +1880,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           : '',
         `## Agent Evaluations\n${summariseEvals(agentEvals)}`,
         `## Core Agents\n${coreReportLine}`,
+        `## All 25 Agents (real-data sweep)\n${allAgentsSection}`,
         `## Advanced Features\nDebate/security scans: ${securityScans} patch(es) scanned; memory recalls: ${memoryRecalls}. ${debateLines.length ? debateLines.join(' · ') : 'No debate votes this run.'} Smart router, auto-tests, self-healing CI, PR reviewer, mission control, multi-repo and release drafts are available via /api/v1/advanced/* (operator-only writes; see docs/ADVANCED_FEATURES.md).`,
         `## ML Patch Predictor\n${mlReportLine}`,
         failedOperations.length > 0

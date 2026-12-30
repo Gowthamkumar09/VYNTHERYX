@@ -12,5 +12,5 @@ export function auditCiWorkflow(yaml) {
 }
 
 export async function runAgent(input = {}) {
-  return { status: 'completed', audit: auditCiWorkflow(input.yaml || 'on:\n  push:\njobs:\n  t:\n    steps:\n      - uses: actions/checkout@v4') };
+  return { status: 'completed', audit: auditCiWorkflow(input.yaml || '') };
 }

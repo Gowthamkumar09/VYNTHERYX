@@ -1,0 +1,293 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/**
+ * All-25 agent sweep: every registered modular agent runs on every daily
+ * run, fed REAL repository data (never the agents' sample defaults).
+ * A language agent with no matching source in the repo audits an empty
+ * scan and says so in `inputSource` — honest idle, not fake work.
+ * Findings are advisory: guardrails + tests still decide what ships.
+ */
+export const ALL_AGENT_SLUGS = [
+  'ai-ml-engineer', 'backend-agent', 'c-engineer', 'cpp-engineer',
+  'database-engineer', 'debugging-agent', 'dependency-management-agent',
+  'deployment-agent', 'devops-agent', 'documentation-agent',
+  'frontend-agent', 'generative-ai-engineer', 'github-agent',
+  'idea-intelligence-agent', 'java-engineer', 'javascript-engineer',
+  'performance-agent', 'product-strategist', 'python-engineer',
+  'quality-monitoring-agent', 'release-management-agent', 'research-agent',
+  'security-agent', 'software-architect', 'testing-agent',
+] as const;
+
+export interface AllAgentsContext {
+  issueTitles?: string[];
+  candidateTitle?: string;
+  commitMessages?: string[];
+  failureTraces?: string[];
+  /** Real measured values, e.g. patch-attempt judge scores. */
+  metricValues?: number[];
+  openIssueCount?: number;
+}
+
+export interface AgentSweepResult {
+  slug: string;
+  ok: boolean;
+  latencyMs: number;
+  inputSource: string;
+  summary: string;
+}
+
+const SKIP = new Set(['node_modules', '.git', 'dist', 'data', '__pycache__']);
+
+function readIf(file: string): string {
+  try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
+}
+
+function findFiles(root: string, ext: RegExp, limit = 4000): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    if (out.length >= limit || !fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (out.length >= limit) break;
+      if (SKIP.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (ext.test(e.name)) out.push(full);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+function firstWith(root: string, ext: RegExp): string | null {
+  return findFiles(root, ext, 1)[0] ?? null;
+}
+
+/** Real inputs per agent, each labelled with where the data came from. */
+export function buildAgentInputs(
+  rootDir: string,
+  ctx: AllAgentsContext = {},
+): Record<string, { input: Record<string, unknown>; inputSource: string }> {
+  const pkgRaw = readIf(path.join(rootDir, 'package.json'));
+  const pkg = pkgRaw ? (JSON.parse(pkgRaw) as Record<string, unknown>) : {};
+  const readme = readIf(path.join(rootDir, 'README.md'));
+  const dockerfile = readIf(path.join(rootDir, 'Dockerfile'));
+  const workflowDir = path.join(rootDir, '.github', 'workflows');
+  const workflowFile = fs.existsSync(workflowDir)
+    ? fs.readdirSync(workflowDir).filter((f) => /\.ya?ml$/.test(f)).sort()[0]
+    : undefined;
+  const workflow = workflowFile ? readIf(path.join(workflowDir, workflowFile)) : '';
+
+  // Real API routes declared in source.
+  const routes: Array<{ method: string; path: string }> = [];
+  for (const f of findFiles(path.join(rootDir, 'apps', 'api', 'src'), /\.ts$/)) {
+    for (const m of readIf(f).matchAll(/\.(get|post|put|patch|delete)\(\s*['"`]([^'"`]+)['"`]/g)) {
+      routes.push({ method: m[1].toUpperCase(), path: m[2] });
+    }
+  }
+  // Real SQL schema declared in source.
+  const sqlParts: string[] = [];
+  for (const f of findFiles(path.join(rootDir, 'apps', 'api', 'src'), /\.ts$/)) {
+    for (const m of readIf(f).matchAll(/CREATE TABLE[^;]+;/gi)) sqlParts.push(m[0]);
+  }
+  const appTitles = fs.existsSync(path.join(rootDir, 'applications'))
+    ? fs.readdirSync(path.join(rootDir, 'applications'))
+    : [];
+  const pyFile = firstWith(path.join(rootDir, 'applications'), /\.py$/);
+  const javaFile = firstWith(rootDir, /\.java$/);
+  const cFile = firstWith(rootDir, /\.(c|h)$/);
+  const cppFile = firstWith(rootDir, /\.(cpp|hpp|cc)$/);
+  const corePrompts = readIf(path.join(rootDir, 'apps', 'api', 'src', 'engine', 'core-agents.ts'));
+  const dbFile = firstWith(path.join(rootDir, 'data'), /\.db$/);
+  const openIssues = ctx.openIssueCount ?? (ctx.issueTitles?.length ?? 0);
+
+  const lang = (
+    file: string | null, label: string,
+  ): { code: string; source: string } => file
+    ? { code: readIf(file), source: `${label}: ${path.relative(rootDir, file)}` }
+    : { code: ' ', source: `${label}: no matching source files in repo (empty scan)` };
+  const java = lang(javaFile, 'java scan');
+  const c = lang(cFile, 'c scan');
+  const cpp = lang(cppFile, 'cpp scan');
+
+  return {
+    'ai-ml-engineer': {
+      input: { config: {}, values: ctx.metricValues ?? [] },
+      inputSource: `patch-attempt metric values (${(ctx.metricValues ?? []).length} real rows)`,
+    },
+    'backend-agent': {
+      input: { spec: { name: String(pkg.name ?? 'vyntheryx'), routes } },
+      inputSource: `${routes.length} routes parsed from apps/api/src`,
+    },
+    'c-engineer': { input: { code: c.code }, inputSource: c.source },
+    'cpp-engineer': {
+      input: { code: cpp.code, file: cppFile ? path.basename(cppFile) : 'none.cpp' },
+      inputSource: cpp.source,
+    },
+    'database-engineer': {
+      input: { dbPath: dbFile ?? ':memory:', sql: sqlParts.join('\n') },
+      inputSource: dbFile
+        ? `live db ${path.relative(rootDir, dbFile)} + ${sqlParts.length} CREATE TABLE statements`
+        : `in-memory integrity + ${sqlParts.length} CREATE TABLE statements from source`,
+    },
+    'debugging-agent': {
+      input: {
+        file: path.join(rootDir, 'agents', 'registry.mjs'),
+        stackTrace: (ctx.failureTraces ?? []).join('\n'),
+      },
+      inputSource: `syntax check agents/registry.mjs + ${(ctx.failureTraces ?? []).length} real failure traces`,
+    },
+    'dependency-management-agent': {
+      input: { pkg }, inputSource: 'root package.json',
+    },
+    'deployment-agent': {
+      input: { dockerfile }, inputSource: 'repo Dockerfile',
+    },
+    'devops-agent': {
+      input: { yaml: workflow },
+      inputSource: workflowFile ? `.github/workflows/${workflowFile}` : 'no workflow files found',
+    },
+    'documentation-agent': {
+      input: { readmePath: path.join(rootDir, 'README.md') },
+      inputSource: 'repo README.md',
+    },
+    'frontend-agent': {
+      input: { targetDir: path.join(rootDir, 'apps', 'web') },
+      inputSource: 'apps/web markup scan',
+    },
+    'generative-ai-engineer': {
+      input: {
+        systemInstruction: corePrompts.slice(0, 4000),
+        prompt: ctx.candidateTitle ?? '',
+        expectJson: true,
+        jsonSchema: { type: 'object' },
+      },
+      inputSource: 'core-agents.ts prompt source',
+    },
+    'github-agent': {
+      input: {
+        targetDir: rootDir,
+        commitMessage: (ctx.commitMessages ?? [])[0] ?? '',
+      },
+      inputSource: 'git branch/status of this checkout + latest commit message',
+    },
+    'idea-intelligence-agent': {
+      input: {
+        problem: ctx.candidateTitle ?? (ctx.issueTitles ?? [])[0] ?? ' ',
+        existingTitles: [...appTitles, ...(ctx.issueTitles ?? [])],
+      },
+      inputSource: `candidate vs ${appTitles.length} applications + ${(ctx.issueTitles ?? []).length} open issues`,
+    },
+    'java-engineer': { input: { code: java.code }, inputSource: java.source },
+    'javascript-engineer': {
+      input: { file: path.join(rootDir, 'agents', 'registry.mjs') },
+      inputSource: 'syntax check agents/registry.mjs',
+    },
+    // Latencies are injected by runAllAgents from agents measured this sweep.
+    'performance-agent': { input: { latenciesMs: [] }, inputSource: 'measured agent latencies this sweep' },
+    'product-strategist': {
+      input: {
+        impact: Math.min(100, openIssues * 10),
+        frequency: Math.min(100, appTitles.length * 4),
+        severity: Math.min(100, (ctx.failureTraces ?? []).length * 20),
+        feasibility: 80,
+        complexity: Math.min(100, routes.length),
+        securityRisk: 20,
+      },
+      inputSource: `derived from ${openIssues} open issues, ${appTitles.length} apps, ${routes.length} routes`,
+    },
+    'python-engineer': pyFile
+      ? { input: { file: pyFile }, inputSource: `python scan: ${path.relative(rootDir, pyFile)}` }
+      : { input: { code: ' ' }, inputSource: 'python scan: no .py files in applications (empty scan)' },
+    'quality-monitoring-agent': {
+      input: { targetDir: path.join(rootDir, 'apps') },
+      inputSource: 'secret scan over apps/',
+    },
+    'release-management-agent': {
+      input: {
+        currentVersion: String(pkg.version ?? '0.0.0'),
+        commits: ctx.commitMessages ?? [],
+      },
+      inputSource: `package.json version + ${(ctx.commitMessages ?? []).length} real commit messages`,
+    },
+    'research-agent': {
+      input: {
+        topic: ctx.candidateTitle ?? 'VYNTHERYX',
+        corpus: `${readme}\n${readIf(path.join(rootDir, 'CONTRIBUTING.md'))}`,
+      },
+      inputSource: 'README + CONTRIBUTING corpus',
+    },
+    'security-agent': {
+      input: { targetDir: path.join(rootDir, 'apps') },
+      inputSource: 'security scan over apps/',
+    },
+    'software-architect': {
+      input: { targetDir: path.join(rootDir, 'apps', 'api', 'src') },
+      inputSource: 'import graph of apps/api/src',
+    },
+    'testing-agent': {
+      input: { targetDir: path.join(rootDir, 'agents', '_shared') },
+      inputSource: 'executes agents/_shared test files',
+    },
+  };
+}
+
+function summarise(output: unknown): string {
+  const text = JSON.stringify(output ?? {});
+  return text.length > 220 ? `${text.slice(0, 220)}…` : text;
+}
+
+/**
+ * Invoke every one of the 25 agents exactly once. Never throws: a failing
+ * agent is recorded as a finding, not allowed to abort the daily run.
+ */
+export async function runAllAgents(
+  rootDir: string,
+  ctx: AllAgentsContext = {},
+  timeoutMs = 25_000,
+): Promise<AgentSweepResult[]> {
+  const inputs = buildAgentInputs(rootDir, ctx);
+  const results: AgentSweepResult[] = [];
+  const latencies: number[] = [];
+  for (const slug of ALL_AGENT_SLUGS) {
+    const entry = inputs[slug];
+    const started = Date.now();
+    let ok = false;
+    let summary = '';
+    try {
+      const entryPath = path.join(rootDir, 'agents', slug, 'src', 'agent.mjs');
+      const mod = (await import(pathToFileURL(entryPath).href)) as {
+        runAgent?: (i: Record<string, unknown>) => Promise<unknown>;
+      };
+      if (typeof mod.runAgent !== 'function') throw new Error('no runAgent export');
+      const input = slug === 'performance-agent'
+        ? { latenciesMs: [...latencies] }
+        : entry.input;
+      const output = await Promise.race([
+        mod.runAgent(input),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error(`timeout ${timeoutMs}ms`)), timeoutMs)),
+      ]) as { status?: string };
+      ok = output?.status !== 'failed';
+      summary = summarise(output);
+    } catch (err) {
+      summary = `error: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    const latencyMs = Date.now() - started;
+    latencies.push(latencyMs);
+    results.push({ slug, ok, latencyMs, inputSource: entry.inputSource, summary });
+  }
+  return results;
+}
+
+export function formatAllAgentsSection(results: AgentSweepResult[]): string {
+  const okCount = results.filter((r) => r.ok).length;
+  const lines = results.map(
+    (r) => `- ${r.ok ? '✅' : '⚠️'} **${r.slug}** (${r.latencyMs}ms, ${r.inputSource}): ${r.summary}`,
+  );
+  return [
+    `All 25 agents invoked on real repo data: ${okCount}/${results.length} completed clean.`,
+    ...lines,
+  ].join('\n');
+}

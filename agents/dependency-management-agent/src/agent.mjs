@@ -17,5 +17,5 @@ export function auditPackageDependencies(pkg = {}) {
 }
 
 export async function runAgent(input = {}) {
-  return { status: 'completed', audit: auditPackageDependencies(input.pkg || { dependencies: { zod: '^3.24.0' } }) };
+  return { status: 'completed', audit: auditPackageDependencies(input.pkg || {}) };
 }

@@ -9,6 +9,6 @@ export function computeTelemetryStats(samples) {
 }
 
 export async function runAgent(input = {}) {
-  const samples = Array.isArray(input.latenciesMs) ? input.latenciesMs : [12, 18, 25, 14, 42];
+  const samples = Array.isArray(input.latenciesMs) ? input.latenciesMs : [];
   return { status: 'completed', telemetry: computeTelemetryStats(samples) };
 }

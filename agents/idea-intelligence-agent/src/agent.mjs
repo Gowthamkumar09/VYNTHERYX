@@ -23,7 +23,7 @@ export function evaluateOpportunityNovelty(candidate, existingTitles = []) {
 }
 
 export async function runAgent(input = {}) {
-  const candidate = String(input.problem || input.title || 'Automated accessibility CI auditor');
+  const candidate = String(input.problem || input.title || '');
   const existing = Array.isArray(input.existingTitles) ? input.existingTitles : [];
   return { status: 'completed', candidate, ...evaluateOpportunityNovelty(candidate, existing) };
 }

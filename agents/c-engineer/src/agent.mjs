@@ -42,5 +42,5 @@ export async function runAgent(input = {}) {
     }
     return { status: 'completed', audit };
   }
-  return { status: 'completed', audit: auditCSource(input.code || '#include <stdio.h>\nint main(void) { return 0; }') };
+  return { status: 'completed', audit: auditCSource(input.code || '') };
 }

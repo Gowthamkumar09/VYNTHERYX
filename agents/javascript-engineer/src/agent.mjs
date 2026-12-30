@@ -19,5 +19,5 @@ export async function runAgent(input = {}) {
     await execFileAsync(process.execPath, ['--check', input.file], { timeout: 10000 });
     return { status: 'completed', file: input.file, syntaxOk: true };
   }
-  return { status: 'completed', packageAudit: validateNodePackageJson(input.pkg || { type: 'module', scripts: { test: 'node --test' } }) };
+  return { status: 'completed', packageAudit: validateNodePackageJson(input.pkg || {}) };
 }

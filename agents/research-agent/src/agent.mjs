@@ -24,7 +24,7 @@ export function extractKeywords(text, limit = 8) {
 }
 
 export async function runAgent(input = {}) {
-  const topic = String(input.topic || input.url || 'Distributed AI Systems');
+  const topic = String(input.topic || input.url || '');
   if (input.url) {
     const parsed = new URL(input.url);
     if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP/HTTPS allowed');

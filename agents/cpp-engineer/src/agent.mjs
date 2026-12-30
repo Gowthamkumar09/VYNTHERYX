@@ -16,7 +16,7 @@ export function auditCppSource(code, file = 'main.cpp') {
 }
 
 export async function runAgent(input = {}) {
-  return { status: 'completed', audit: auditCppSource(input.code || '#include <iostream>\nint main() { return 0; }', input.file || 'main.cpp') };
+  return { status: 'completed', audit: auditCppSource(input.code || '', input.file || 'main.cpp') };
 }
 
 /**

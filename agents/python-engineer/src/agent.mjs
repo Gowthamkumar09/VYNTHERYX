@@ -25,5 +25,5 @@ export async function runAgent(input = {}) {
       return { status: 'failed', audit, compiled: false, error: err.stderr || err.message };
     }
   }
-  return { status: 'completed', audit: auditPythonCode(input.code || 'def add(a: int, b: int) -> int:\n    return a + b\n') };
+  return { status: 'completed', audit: auditPythonCode(input.code || '') };
 }
