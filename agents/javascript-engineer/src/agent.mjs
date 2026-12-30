@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixJavaScript, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -252,7 +253,14 @@ export async function runAgent(input = {}) {
   }
   if (typeof input.source === 'string') {
     const scan = await scanJavaScriptFiles([{ path: input.filename || 'inline.mjs', content: input.source }]);
-    return { status: scan.syntaxFailures.length ? 'failed' : 'completed', scan };
+    const result = { status: scan.syntaxFailures.length ? 'failed' : 'completed', scan };
+    if (input.fix) {
+      const fix = autofixJavaScript(input.source);
+      const rescan = await scanJavaScriptFiles([{ path: input.filename || 'inline.mjs', content: fix.fixedSource }]);
+      result.fix = { ...fix, verification: verifyFix(
+        scan.results[0].findings, rescan.results[0].findings, fix.applied, rescan.results[0].syntaxOk) };
+    }
+    return result;
   }
   return { status: 'completed', packageAudit: validateNodePackageJson(input.pkg || {}) };
 }

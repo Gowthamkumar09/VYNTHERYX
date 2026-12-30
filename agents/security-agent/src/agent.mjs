@@ -3,6 +3,7 @@ import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixSecurityText, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const RULES = [
@@ -80,7 +81,12 @@ export function summarizeFindings(findings) {
 export async function runAgent(input = {}) {
   if (input.text) {
     const findings = auditSecurityText(input.text);
-    return { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings, bySeverity: summarizeFindings(findings) };
+    const result = { status: findings.some((f) => f.severity === 'critical') ? 'failed' : 'completed', findings, bySeverity: summarizeFindings(findings) };
+    if (input.fix) {
+      const fix = autofixSecurityText(input.text);
+      result.fix = { ...fix, verification: verifyFix(findings, auditSecurityText(fix.fixedSource), fix.applied) };
+    }
+    return result;
   }
   const targetDir = path.resolve(input.targetDir || process.cwd());
   const findings = [];

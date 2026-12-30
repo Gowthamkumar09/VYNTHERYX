@@ -224,6 +224,32 @@ for (const [slug, cases] of Object.entries(ROUND2)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 3: remediation — agents must FIX and prove it (re-scan clean,
+// syntax ok, no new findings), and refuse unsafe fixes honestly.
+const ROUND3 = {
+  'javascript-engineer': [
+    { name: 'autofix verified', input: { source: 'var x = 1;\nif (x == 1) run();\ntry { f(); } catch (e) {}\n', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('let x') && o.fix.fixedSource.includes('x === 1') },
+    { name: 'autofix refuses eval + null idiom', input: { source: 'eval(x);\nif (a == null) run();\n', fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 2 && o.fix.fixedSource.includes('a == null') },
+  ],
+  'python-engineer': [
+    { name: 'autofix verified', input: { code: 'def f(items=[]):\n    return items\n', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('items=None') },
+    { name: 'autofix refuses pickle', input: { code: 'import pickle\nd = pickle.loads(b)\n', fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.some((r) => r.rule === 'pickle-load') },
+  ],
+  'security-agent': [
+    { name: 'autofix verified', input: { text: 'const token = Math.random().toString(36);\nel.innerHTML = h;\n', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('crypto.randomUUID()') },
+    { name: 'autofix refuses leaked secret', input: { text: '// ghp_1234567890abcdefghij1234', fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.some((r) => r.rule === 'leaked-secret') },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND3)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

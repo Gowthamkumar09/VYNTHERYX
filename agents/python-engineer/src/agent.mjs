@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixPython, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -231,5 +232,12 @@ export async function runAgent(input = {}) {
     return { status: 'failed', audit, compiled: false, error: lastErr.stderr || lastErr.message };
   }
   const audit = await auditPythonCodeAst(input.code || '');
-  return { status: audit.syntaxError ? 'failed' : 'completed', audit };
+  const result = { status: audit.syntaxError ? 'failed' : 'completed', audit };
+  if (input.fix && input.code) {
+    const fix = autofixPython(input.code);
+    const reaudit = await auditPythonCodeAst(fix.fixedSource);
+    result.fix = { ...fix, verification: verifyFix(
+      audit.details, reaudit.details, fix.applied, !reaudit.syntaxError) };
+  }
+  return result;
 }
