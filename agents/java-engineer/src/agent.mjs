@@ -18,6 +18,8 @@ const JAVA_RULES = [
   { rule: 'interrupted-not-restored', severity: 'medium', re: /catch\s*\(\s*InterruptedException\s+\w+\s*\)/, message: 'InterruptedException caught without restoring the interrupt flag; call Thread.currentThread().interrupt() or rethrow.', wholeFileAbsent: /Thread\.currentThread\(\)\.interrupt\s*\(/ },
   { rule: 'resource-not-closed', severity: 'medium', re: /=\s*new\s+(?:FileInputStream|FileOutputStream|BufferedReader|BufferedWriter|Socket|Connection)\s*\(/, message: 'Resource opened outside try-with-resources and never closed in this file; use try-with-resources.', wholeFileAbsent: /\.close\s*\(\s*\)/ },
   { rule: 'equals-without-hashcode', severity: 'medium', re: /public\s+boolean\s+equals\s*\(/, message: 'equals() overridden — verify hashCode() is overridden too, or hash collections will misbehave.', wholeFileAbsent: /public\s+int\s+hashCode\s*\(/ },
+  { rule: 'bigdecimal-double', severity: 'high', raw: true, re: /new\s+BigDecimal\s*\(\s*\d+\.\d+\s*\)|new\s+BigDecimal\s*\(\s*[A-Za-z_]\w*\s*\)/, message: 'new BigDecimal(double) captures binary floating-point error; use new BigDecimal("...") or BigDecimal.valueOf().' },
+  { rule: 'optional-get-unchecked', severity: 'medium', re: /\b\w+\.get\s*\(\s*\)/, message: 'Optional.get() without isPresent/orElse throws NoSuchElementException when empty; use orElse/orElseThrow with intent.', wholeFileAbsent: /\.isPresent\s*\(|\.orElse|\.ifPresent\s*\(/ },
 ];
 
 /**

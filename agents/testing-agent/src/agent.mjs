@@ -30,7 +30,15 @@ export function auditTestSource(code, file = '') {
     if (/setTimeout\s*\([^,]+,\s*\d{4,}/.test(line)) findings.push({ rule: 'long-sleep-flake-risk', severity: 'medium', line: i + 1, file });
     if (/\bMath\.random\s*\(/.test(line)) findings.push({ rule: 'random-in-test', severity: 'medium', line: i + 1, file, message: 'Math.random() in a test makes failures irreproducible; seed it or use fixed fixtures.' });
     if (/\bfetch\s*\(\s*['"]https?:\/\/(?!localhost|127\.0\.0\.1)/.test(line)) findings.push({ rule: 'real-network-in-test', severity: 'high', line: i + 1, file, message: 'Test calls a real external URL; it will flake offline/rate-limited — stub the network.' });
+    if (/\b(?:sleep|delay|wait)\s*\(\s*\d+\s*\)|await\s+new\s+Promise\s*\([^)]*setTimeout/.test(line)) findings.push({ rule: 'sleep-in-test', severity: 'medium', line: i + 1, file, message: 'Fixed sleep in a test is slow and flaky; wait for the condition/event instead.' });
   });
+  // Shared mutable state mutated by tests with no reset hook: order
+  // dependence — tests pass alone, fail together (or vice versa).
+  const sharedDecl = text.match(/^(?:let|var)\s+(\w+)\s*=/m);
+  if (sharedDecl && tests > 1 && !/\b(?:beforeEach|before|afterEach|after)\s*\(/.test(text)) {
+    const mutations = (text.match(new RegExp(`\\b${sharedDecl[1]}\\s*(?:\\+\\+|--|[+\\-*/]?=(?!=)|\\.push\\s*\\()`, 'g')) || []).length;
+    if (mutations > 1) findings.push({ rule: 'shared-mutable-state', severity: 'medium', line: 1, file, message: `Module-level "${sharedDecl[1]}" is mutated across tests with no beforeEach/afterEach reset; tests become order-dependent.` });
+  }
   if (tests > 0 && assertions === 0) findings.push({ rule: 'no-assertions', severity: 'high', line: 1, file });
   // Helpers defined in this file that themselves assert (round 6 context):
   // a test calling expectUser() does assert, indirectly. A helper with no

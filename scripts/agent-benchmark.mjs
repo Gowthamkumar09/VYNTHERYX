@@ -534,6 +534,94 @@ for (const [slug, cases] of Object.entries(ROUND7)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 8: correctness / API-contract / data-integrity faults — floating
+// promises, unguarded JSON.parse, naive utcnow, subprocess without timeout,
+// BigDecimal(double), unchecked Optional.get, printf format string, dangling
+// reference / use-after-move, SELECT *, nullable unique keys, CORS wildcard
+// with credentials, cookie flags, open redirect, clickable div, password
+// autocomplete, sleep/shared-state in tests, pull_request_target head
+// checkout, branch-pinned actions, :latest / missing HEALTHCHECK, unpinned
+// git and file: production dependencies. Each fault has clean bait.
+const ROUND8 = {
+  'javascript-engineer': [
+    { name: 'floating promise', input: { source: 'async function saveUser(u) { await db.put(u); }\nsaveUser(user);\n' }, includes: ['floating-promise'] },
+    { name: 'awaited clean', input: { source: 'async function saveUser(u) { await db.put(u); }\nawait saveUser(user);\n' }, excludes: ['floating-promise'] },
+    { name: 'unguarded json parse', input: { source: 'const data = JSON.parse(req.body);\n' }, includes: ['unguarded-json-parse'] },
+    { name: 'guarded json parse clean', input: { source: 'try { const data = JSON.parse(req.body); use(data); } catch { reject(); }\n' }, excludes: ['unguarded-json-parse'] },
+  ],
+  'python-engineer': [
+    { name: 'naive utcnow', input: { code: 'from datetime import datetime\nnow = datetime.utcnow()\n' }, includes: ['naive-utcnow'] },
+    { name: 'aware now clean', input: { code: 'from datetime import datetime, timezone\nnow = datetime.now(timezone.utc)\n' }, excludes: ['naive-utcnow'] },
+    { name: 'subprocess no timeout', input: { code: 'import subprocess\nsubprocess.run(["ls"])\n' }, includes: ['subprocess-no-timeout'] },
+    { name: 'subprocess timeout clean', input: { code: 'import subprocess\nsubprocess.run(["ls"], timeout=5)\n' }, excludes: ['subprocess-no-timeout'] },
+  ],
+  'java-engineer': [
+    { name: 'bigdecimal double', input: { code: 'public class Main { void f(){ BigDecimal price = new BigDecimal(0.1); } }', expectedClass: 'Main' }, includes: ['bigdecimal-double'] },
+    { name: 'bigdecimal string clean', input: { code: 'public class Main { void f(){ BigDecimal price = new BigDecimal("0.1"); } }', expectedClass: 'Main' }, excludes: ['bigdecimal-double'] },
+    { name: 'optional get unchecked', input: { code: 'public class Main { void f(){ String v = opt.get(); use(v); } }', expectedClass: 'Main' }, includes: ['optional-get-unchecked'] },
+    { name: 'optional orelse clean', input: { code: 'public class Main { void f(){ String v = opt.orElse("x"); use(v); } }', expectedClass: 'Main' }, excludes: ['optional-get-unchecked'] },
+  ],
+  'c-engineer': [
+    { name: 'format string', input: { code: '#include <stdio.h>\nint main(){ char* userInput = read(); printf(userInput); return 0; }' }, includes: ['format-string'] },
+    { name: 'printf percent s clean', input: { code: '#include <stdio.h>\nint main(){ char* userInput = read(); printf("%s", userInput); return 0; }' }, excludes: ['format-string'] },
+    { name: 'malloc deref unchecked', input: { code: '#include <stdlib.h>\nint main(){ char* p = malloc(4); *p = 1; free(p); return 0; }' }, includes: ['malloc-unchecked'] },
+    { name: 'malloc checked clean', input: { code: '#include <stdlib.h>\nint main(){ char* p = malloc(4); if (!p) return 1; *p = 1; free(p); return 0; }' }, excludes: ['malloc-unchecked'] },
+  ],
+  'cpp-engineer': [
+    { name: 'return local reference', input: { code: 'std::string& name() {\n  std::string s = make();\n  return s;\n}\n' }, includes: ['return-local-reference'] },
+    { name: 'return by value clean', input: { code: 'std::string name() {\n  std::string s = make();\n  return s;\n}\n' }, excludes: ['return-local-reference'] },
+    { name: 'use after move', input: { code: 'void f(){ auto y = std::move(x); use(x.size()); }' }, includes: ['use-after-move'] },
+    { name: 'reassign after move clean', input: { code: 'void f(){ auto y = std::move(x); x = make(); use(x.size()); }' }, excludes: ['use-after-move'] },
+  ],
+  'database-engineer': [
+    { name: 'select star', input: { sql: 'SELECT * FROM users WHERE id = 1;' }, includes: ['select-star'] },
+    { name: 'select columns clean', input: { sql: 'SELECT id, email FROM users WHERE id = 1;' }, excludes: ['select-star'] },
+    { name: 'nullable unique key', input: { sql: 'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE);' }, includes: ['nullable-unique-key'] },
+    { name: 'not null unique clean', input: { sql: 'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);' }, excludes: ['nullable-unique-key'] },
+  ],
+  'security-agent': [
+    { name: 'cors wildcard credentials', input: { text: "app.use(cors({ origin: '*', credentials: true }));" }, includes: ['cors-wildcard-credentials'] },
+    { name: 'cors allowlist clean', input: { text: "app.use(cors({ origin: 'https://app.example.com', credentials: true }));" }, excludes: ['cors-wildcard-credentials'] },
+    { name: 'cookie missing flags', input: { text: "res.cookie('sid', value);" }, includes: ['cookie-missing-flags'] },
+    { name: 'cookie flags clean', input: { text: "res.cookie('sid', value, { httpOnly: true, secure: true, sameSite: 'lax' });" }, excludes: ['cookie-missing-flags'] },
+    { name: 'open redirect', input: { text: 'res.redirect(req.query.next);' }, includes: ['open-redirect'] },
+    { name: 'internal redirect clean', input: { text: "res.redirect('/dashboard');" }, excludes: ['open-redirect'] },
+  ],
+  'frontend-agent': [
+    { name: 'clickable div', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><div onclick="go()">Go</div></body></html>' }, includes: ['clickable-role'] },
+    { name: 'button clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><button type="button" onclick="go()">Go</button></body></html>' }, excludes: ['clickable-role'] },
+    { name: 'password no autocomplete', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><label for="p">Password</label><input id="p" type="password"></body></html>' }, includes: ['password-autocomplete'] },
+    { name: 'password autocomplete clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><label for="p">Password</label><input id="p" type="password" autocomplete="current-password"></body></html>' }, excludes: ['password-autocomplete'] },
+  ],
+  'testing-agent': [
+    { name: 'sleep in test', input: { code: "test('waits', async () => { await sleep(1000); assert.ok(ready()); });\n" }, includes: ['sleep-in-test'] },
+    { name: 'wait for condition clean', input: { code: "test('waits', async () => { await waitFor(() => ready()); assert.ok(ready()); });\n" }, excludes: ['sleep-in-test'] },
+    { name: 'shared mutable state', input: { code: "let count = 0;\ntest('a', () => { count++; assert.equal(count, 1); });\ntest('b', () => { count++; assert.equal(count, 2); });\n" }, includes: ['shared-mutable-state'] },
+    { name: 'shared state reset clean', input: { code: "let count = 0;\nbeforeEach(() => { count = 0; });\ntest('a', () => { count++; assert.equal(count, 1); });\ntest('b', () => { count++; assert.equal(count, 1); });\n" }, excludes: ['shared-mutable-state'] },
+  ],
+  'devops-agent': [
+    { name: 'pull request target head checkout', input: { yaml: 'name: CI\non: pull_request_target\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n' }, includes: ['pull_request_target checks out'] },
+    { name: 'pull request target no head clean', input: { yaml: 'name: CI\non: pull_request_target\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n' }, excludes: ['pull_request_target checks out'] },
+    { name: 'branch pinned action', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@main\n' }, includes: ['tracks a branch'] },
+    { name: 'version pinned clean', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n' }, excludes: ['tracks a branch'] },
+  ],
+  'deployment-agent': [
+    { name: 'latest base image', input: { dockerfile: 'FROM node:latest\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, includes: ['unpinned'] },
+    { name: 'pinned base clean', input: { dockerfile: 'FROM node:24-alpine\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, excludes: ['unpinned'] },
+    { name: 'missing healthcheck', input: { dockerfile: 'FROM node:24-alpine\nEXPOSE 3000\nUSER node\nCMD ["node","x.js"]\n' }, includes: ['HEALTHCHECK'] },
+    { name: 'healthcheck clean', input: { dockerfile: 'FROM node:24-alpine\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, excludes: ['Missing HEALTHCHECK'] },
+  ],
+  'dependency-management-agent': [
+    { name: 'git dep unpinned', input: { pkg: { name: 'x', license: 'MIT', dependencies: { lib: 'git+https://github.com/example/lib.git' } } }, includes: ['without a pinned commit'] },
+    { name: 'git dep pinned clean', input: { pkg: { name: 'x', license: 'MIT', dependencies: { lib: 'git+https://github.com/example/lib.git#0123456789abcdef0123456789abcdef01234567' } } }, excludes: ['without a pinned commit'] },
+    { name: 'file dep in production', input: { pkg: { name: 'x', license: 'MIT', dependencies: { lib: 'file:../lib' } } }, includes: ['Local file dependency'] },
+    { name: 'file dep in dev clean', input: { pkg: { name: 'x', license: 'MIT', devDependencies: { lib: 'file:../lib' } } }, excludes: ['Local file dependency'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND8)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

@@ -88,6 +88,31 @@ export function auditCppSource(code, file = 'main.cpp') {
   if (/for\s*\([\s\S]*?\)\s*\{[^}]*\.erase\s*\(\s*\w+\s*\)/.test(stripped) && !/it\s*=\s*\w+\.erase\s*\(/.test(stripped)) {
     add('iterator-invalidation', 'high', 1, 'erase(it) inside a loop without using the returned iterator (it = c.erase(it)) invalidates it; incrementing/using it afterwards is undefined behaviour.');
   }
+  // Dangling reference (round 8): function declared to return T& whose body
+  // returns a local variable by name — the reference outlives the local.
+  for (const m of stripped.matchAll(/\b[\w:<>]+\s*&\s*(\w+)\s*\([^)]*\)\s*\{([\s\S]*?)\n\}/g)) {
+    const locals = new Set([...m[2].matchAll(/(?:^|[;{\n])\s*(?:std::)?[\w:<>]+\s+(\w+)\s*(?:=|;|\()/g)].map((x) => x[1]));
+    const ret = m[2].match(/\breturn\s+(\w+)\s*;/);
+    if (ret && locals.has(ret[1]) && !/\bstatic\b/.test(m[2])) {
+      add('return-local-reference', 'critical', stripped.slice(0, m.index).split(/\r?\n/).length,
+        `${m[1]}() returns a reference to local "${ret[1]}"; it dangles after return — return by value or make it static with intent.`);
+    }
+  }
+  // Use-after-move: x used after std::move(x) with no reassignment between.
+  const moved = new Set();
+  for (const stmt of stripped.split(';')) {
+    const mv = stmt.match(/std::move\s*\(\s*(\w+)\s*\)/);
+    const assign = stmt.match(/(?:^|[\s{(,])(\w+)\s*=(?!=)/);
+    if (assign && moved.has(assign[1]) && !mv) moved.delete(assign[1]);
+    if (mv) { moved.add(mv[1]); continue; }
+    for (const name of moved) {
+      if (new RegExp(`\\b${name}\\s*(?:\\.|->|\\[)`).test(stmt)) {
+        add('use-after-move', 'high', 1,
+          `"${name}" is used after std::move(${name}) with no reassignment; its state is unspecified — reassign before use.`);
+        moved.delete(name);
+      }
+    }
+  }
   details.sort((a, b) => a.line - b.line);
   const warnings = details.map((d) => d.message);
   return { clean: warnings.length === 0, idle: false, warnings, details, functions: extractFunctions(stripped).map((f) => f.name), analysis: 'structural-tokenizer' };

@@ -61,6 +61,21 @@ export function scanJavaScriptSource(source, file = '<inline>') {
     const i = lines.findIndex((l) => /\bsetInterval\s*\(/.test(stripStringsAndComments(l)));
     findings.push({ file, line: i + 1, rule: 'interval-without-clear', severity: 'medium', message: 'setInterval with no clearInterval anywhere in the file leaks a timer and keeps the process alive.' });
   }
+  // Floating promise (round 8): a bare statement call to a function declared
+  // async in this file (or fetch) — no await/return/void/.catch — so a
+  // rejection is unhandled and completion is invisible to the caller.
+  const asyncFns = new Set([...text.matchAll(/\basync\s+function\s+(\w+)/g)].map((m) => m[1]));
+  asyncFns.add('fetch');
+  lines.forEach((raw, i) => {
+    const code = stripStringsAndComments(raw).trim();
+    const m = code.match(/^(\w+)\s*\(/);
+    if (m && asyncFns.has(m[1]) && !/\.catch\s*\(|\.then\s*\(/.test(code)) {
+      findings.push({ file, line: i + 1, rule: 'floating-promise', severity: 'high', message: `${m[1]}() returns a promise that is neither awaited, returned, voided nor .catch()-handled; rejections are unhandled.` });
+    }
+    if (/\bJSON\.parse\s*\(/.test(code) && !/\btry\s*\{/.test(text)) {
+      findings.push({ file, line: i + 1, rule: 'unguarded-json-parse', severity: 'medium', message: 'JSON.parse() with no try/catch in this file throws on malformed input; guard external input.' });
+    }
+  });
   findings.sort((a, b) => a.line - b.line);
   return findings;
 }
@@ -95,6 +110,8 @@ const AST_MESSAGES = {
   'async-foreach': 'forEach(async ...) does not await callbacks; rejections are unhandled — use for...of or Promise.all(map(...)).',
   'interval-without-clear': 'setInterval with no clearInterval anywhere in the file leaks a timer and keeps the process alive.',
   'async-promise-executor': 'async Promise executor: a throw inside becomes an unhandled rejection and resolve/reject are lost; use an async function instead.',
+  'floating-promise': 'Promise neither awaited, returned, voided nor .catch()-handled; rejections are unhandled.',
+  'unguarded-json-parse': 'JSON.parse() outside try/catch throws on malformed input; guard external input.',
 };
 
 export async function scanJavaScriptAst(source, file = '<inline>') {
@@ -114,11 +131,26 @@ export async function scanJavaScriptAst(source, file = '<inline>') {
   // or the chain expression is awaited/returned/assigned. We check ancestors
   // via a parent map built during the walk.
   const parents = new Map();
+  const asyncFns = new Set(['fetch']);
+  const collectAsync = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name
+      && node.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) asyncFns.add(node.name.text);
+    ts.forEachChild(node, collectAsync);
+  };
+  collectAsync(sf);
   const visit = (node, parent) => {
     if (parent) parents.set(node, parent);
     if (ts.isCallExpression(node)) {
       const expr = node.expression;
       if (ts.isIdentifier(expr) && expr.text === 'eval') add(node, 'eval', 'high');
+      if (ts.isIdentifier(expr) && asyncFns.has(expr.text)
+        && parent && ts.isExpressionStatement(parent)) add(node, 'floating-promise', 'high');
+      if (ts.isPropertyAccessExpression(expr) && ts.isIdentifier(expr.expression)
+        && expr.expression.text === 'JSON' && expr.name.text === 'parse') {
+        let cur = parent; let guarded = false;
+        while (cur) { if (ts.isTryStatement(cur)) { guarded = true; break; } cur = parents.get(cur); }
+        if (!guarded) add(node, 'unguarded-json-parse', 'medium');
+      }
       if (ts.isPropertyAccessExpression(expr) && ts.isIdentifier(expr.expression)
         && expr.expression.text === 'console' && ['log', 'debug'].includes(expr.name.text)) {
         add(node, 'console-log', 'low');

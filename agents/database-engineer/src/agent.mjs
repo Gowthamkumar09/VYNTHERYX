@@ -86,6 +86,10 @@ export function auditSqlMigration(sql) {
   for (const m of codeOnly.matchAll(/\bALTER\s+TABLE\s+["'`[]?([\w.]+)["'`\]]?\s+DROP\s+COLUMN\s+["'`[]?(\w+)/gi)) {
     add('drop-column', 'high', m[1], m[2], `ALTER TABLE ${m[1]} DROP COLUMN ${m[2]} permanently destroys that column data; require a backup/rollback plan.`);
   }
+  for (const m of codeOnly.matchAll(/\bSELECT\s+\*\s+FROM\s+["'`[]?([\w.]+)/gi)) {
+    add('select-star', 'medium', m[1], null,
+      `SELECT * FROM ${m[1]} couples code to column order/count and over-fetches; name the columns explicitly.`);
+  }
   const tables = parseTables(text);
   const tableSummaries = [];
   for (const table of tables) {
@@ -120,6 +124,10 @@ export function auditSqlMigration(sql) {
       if (col.references && !indexedColumns.has(`${table.name.toLowerCase()}.${name.toLowerCase()}`)) {
         add('fk-without-index', 'medium', table.name, name,
           `Foreign key present without supporting CREATE INDEX. (${table.name}.${name} -> ${col.references})`);
+      }
+      if (/\bUNIQUE\b/i.test(rest) && !col.notNull && !col.primaryKey) {
+        add('nullable-unique-key', 'medium', table.name, name,
+          `${table.name}.${name} is UNIQUE but nullable; most engines allow many NULLs, so uniqueness is not actually enforced — add NOT NULL.`);
       }
       if (/^(TEXT|VARCHAR|CHAR|STRING)/i.test(type)
         && /(^|_)(created|updated|deleted|date|time|timestamp|at|on)(_|$)/i.test(name)) {

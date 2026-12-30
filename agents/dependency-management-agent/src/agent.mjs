@@ -36,6 +36,9 @@ export function auditPackageDependencies(pkg = {}) {
     if (pkg.dependencies?.[name] && pkg.devDependencies?.[name]) {
       warnings.push(`Duplicate dependency "${name}" in both dependencies and devDependencies.`);
     }
+    if (kind === 'local' && pkg.dependencies?.[name]) {
+      warnings.push(`Local file dependency "${name}" ("${v}") in production dependencies; it will not exist for consumers/CI — publish it or move it to devDependencies.`);
+    }
     if (kind === 'open-range') {
       advisories.push(`Outdated-range risk: "${name}" uses open range "${v}", which can silently pull a new major version.`);
     } else if (kind === 'caret' && /^\^0\./.test(v)) {

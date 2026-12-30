@@ -56,6 +56,21 @@ const RULES = [
   { id: 'jwt-decode-no-verify', code: true, severity: 'critical', re: /\bjwt\.decode\s*\(|\bdecodeJwt\s*\(/, message: 'JWT decoded without signature verification; anyone can forge claims — use jwt.verify with the expected algorithm/issuer.' },
   { id: 'timing-unsafe-compare', code: true, severity: 'high', re: /\b(?:token|secret|password|signature|apiKey|otp)\w*\s*===|===\s*\w*(?:token|secret|password|signature|apiKey|otp)\w*/i, message: 'Secret compared with === leaks length/prefix via timing; use crypto.timingSafeEqual on equal-length buffers.' },
   {
+    id: 'cors-wildcard-credentials', code: true, severity: 'critical',
+    re: /(?:origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[:=,]\s*['"]\*['"])[^;]*(?:credentials\s*:\s*true|Access-Control-Allow-Credentials['"]?\s*[:=,]\s*['"]true['"])|(?:credentials\s*:\s*true)[^;]*(?:origin\s*:\s*['"]\*['"])/,
+    message: 'CORS wildcard origin combined with credentials: any site can make credentialed requests; allowlist explicit origins.',
+  },
+  {
+    id: 'cookie-missing-flags', code: true, severity: 'high',
+    re: /\bres\.cookie\s*\((?![^;]*(?:httpOnly\s*:\s*true))[^;]*\)|Set-Cookie['"]?\s*[:=,]\s*['"][^'"]*(?<!HttpOnly)[;'"]/,
+    message: 'Session cookie set without HttpOnly (and check Secure/SameSite); XSS can steal it — set httpOnly, secure, sameSite.',
+  },
+  {
+    id: 'open-redirect', code: true, severity: 'high',
+    re: /\bres\.redirect\s*\(\s*(?:req\.|request\.)(?:query|params|body)\b/,
+    message: 'Redirect target taken directly from request input (open redirect for phishing); allowlist internal paths.',
+  },
+  {
     id: 'tls-verify-disabled', code: true, severity: 'high',
     re: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/,
     message: 'TLS certificate verification disabled; fix the certificate chain instead.',

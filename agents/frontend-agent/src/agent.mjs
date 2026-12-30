@@ -65,9 +65,13 @@ export function auditFrontendMarkup(html, file = 'index.html') {
       && (/^(a|button|input|select|textarea)$/i.test(tag) || /\btabIndex\s*=\s*["'{]?\s*0/.test(attrs))) {
       add('aria-hidden-focusable', 'high', `aria-hidden="true" on focusable <${tag.toLowerCase()}> hides it from assistive tech but not the keyboard.`, m.index);
     }
-    if (/\bonClick\s*=/.test(attrs) && !/^(button|a|input|select|textarea)$/i.test(tag)
+    if (/\bon[Cc]lick\s*=/.test(attrs) && !/^(button|a|input|select|textarea)$/i.test(tag)
       && !/\brole\s*=/.test(attrs)) {
-      add('clickable-role', 'medium', `<${tag.toLowerCase()}> has onClick but no interactive role/keyboard handling; use a <button>.`, m.index);
+      add('clickable-role', 'medium', `<${tag.toLowerCase()}> has a click handler but no interactive role/keyboard handling; use a <button>.`, m.index);
+    }
+    if (/^input$/i.test(tag) && (attr(attrs, 'type') || '').toLowerCase() === 'password'
+      && !/\bautoComplete\s*=|\bautocomplete\s*=/.test(attrs)) {
+      add('password-autocomplete', 'medium', 'Password field missing autocomplete (current-password/new-password); password managers and browsers cannot fill or save it correctly.', m.index);
     }
   }
 

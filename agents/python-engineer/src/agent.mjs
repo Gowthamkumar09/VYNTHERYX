@@ -19,6 +19,8 @@ const PY_RULES = [
   { rule: 'yaml-unsafe-load', severity: 'high', re: /yaml\.load\s*\((?![^)]*SafeLoader)/, message: 'yaml.load without SafeLoader can construct arbitrary objects; use yaml.safe_load.' },
   { rule: 'open-without-with', severity: 'medium', re: /=\s*open\s*\(/, message: 'open() assigned without a with block leaks the handle on exceptions; use with open(...) as f.' },
   { rule: 'requests-no-timeout', severity: 'medium', re: /\brequests\.(?:get|post|put|patch|delete|head|request)\s*\((?![^)]*timeout\s*=)/, message: 'requests call without timeout can hang forever; pass timeout=(connect, read).' },
+  { rule: 'naive-utcnow', severity: 'medium', re: /\bdatetime\.utcnow\s*\(|\butcnow\s*\(/, message: 'datetime.utcnow() returns a naive timestamp (deprecated); use datetime.now(timezone.utc).' },
+  { rule: 'subprocess-no-timeout', severity: 'medium', re: /\bsubprocess\.(?:run|call|check_output|check_call)\s*\((?![^)]*timeout\s*=)/, message: 'subprocess call without timeout can hang forever on a stuck child; pass timeout=.' },
 ];
 
 /**
@@ -87,6 +89,8 @@ const AST_AUDIT = [
   ' "blocking-call-in-async": ("high", "Blocking call inside async def stalls the event loop; use asyncio.sleep / an async client / run_in_executor."),',
   ' "open-without-with": ("medium", "open() assigned without a with block leaks the handle on exceptions; use with open(...) as f."),',
   ' "requests-no-timeout": ("medium", "requests call without timeout can hang forever; pass timeout=(connect, read)."),',
+  ' "naive-utcnow": ("medium", "datetime.utcnow() returns a naive timestamp (deprecated); use datetime.now(timezone.utc)."),',
+  ' "subprocess-no-timeout": ("medium", "subprocess call without timeout can hang forever on a stuck child; pass timeout=."),',
   '}',
   'def dotted(node):',
   '    parts = []',
@@ -118,6 +122,9 @@ const AST_AUDIT = [
   '                if "Loader" not in kw and not any("SafeLoader" in a for a in args): add("yaml-unsafe-load", node.lineno)',
   '            if name.split(".")[0] == "requests" and name.split(".")[-1] in ("get","post","put","patch","delete","head","request"):',
   '                if "timeout" not in {k.arg for k in node.keywords}: add("requests-no-timeout", node.lineno)',
+  '            if name in ("datetime.utcnow", "utcnow"): add("naive-utcnow", node.lineno)',
+  '            if name.split(".")[0] == "subprocess" and name.split(".")[-1] in ("run","call","check_output","check_call"):',
+  '                if "timeout" not in {k.arg for k in node.keywords}: add("subprocess-no-timeout", node.lineno)',
   '            for k in node.keywords:',
   '                if k.arg == "shell" and isinstance(k.value, ast.Constant) and k.value.value is True: add("shell-true", node.lineno)',
   '                if k.arg == "verify" and isinstance(k.value, ast.Constant) and k.value.value is False: add("tls-verify-false", node.lineno)',
