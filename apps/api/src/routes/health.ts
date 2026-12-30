@@ -13,7 +13,7 @@ export function registerHealthRoutes(
     return {
       status: 'ok',
       service: 'vyntheryx-api',
-      version: '1.0.0',
+      version: '2.0.0',
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
       environment: rt.config.nodeEnv,
