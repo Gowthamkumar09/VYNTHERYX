@@ -61,6 +61,114 @@ const RULES = [
 ];
 
 /**
+ * Intra-file taint tracking (round 6, cross-function context): request
+ * input assigned to a variable, propagated through assignments/templates,
+ * then reaching a dangerous sink — including through a local helper
+ * function whose parameter flows into a sink. Sanitizers (Number(),
+ * parseInt(), path.basename(), sanitize/escape/validate calls) clear
+ * taint; reassignment to a clean value clears it too. This is a
+ * line-oriented approximation, labelled as such in the finding.
+ */
+const TAINT_SOURCE = /\b(?:req|request)\.(?:query|params|body|headers|cookies)\b|\bprocess\.argv\b/;
+const SANITIZER = /\b(?:Number|parseInt|parseFloat|Boolean|encodeURIComponent)\s*\(|\bpath\.basename\s*\(|\b(?:sanitize|escape|validate|allowlist)\w*\s*\(|\w*Schema\.parse\s*\(|\.safeParse\s*\(/i;
+const TAINT_SINK = /\b(?:exec|execSync|spawn|spawnSync|eval)\s*\(|\bnew\s+Function\s*\(|\b(?:readFile|readFileSync|createReadStream|sendFile|createWriteStream|writeFile|writeFileSync)\s*\(|\.query\s*\(|\b(?:db|client|pool|conn|connection|knex|prisma)\.(?:execute|raw)\s*\(|\.innerHTML\s*\+?=/;
+
+/** Blank string/template literal text (keeping ${} interpolations) so
+ *  code-as-text mentioning process.argv is not mistaken for a source. */
+function stripLiteralText(line) {
+  return line
+    .replace(/'(?:\\.|[^'\\])*'/g, "''")
+    .replace(/"(?:\\.|[^"\\])*"/g, '""')
+    .replace(/`(?:\\.|[^`\\$]|\$(?!\{))*`/g, (m) => {
+      const interps = [...m.matchAll(/\$\{([^}]*)\}/g)].map((x) => x[1]);
+      return interps.length ? `\`${interps.map((x) => '${' + x + '}').join('')}\`` : '``';
+    });
+}
+
+/** The sink call itself (balanced parens), not the whole line — a tainted
+ *  variable elsewhere on the line is not flowing into this sink. */
+function sinkSegment(line) {
+  const m = line.match(TAINT_SINK);
+  if (!m) return '';
+  let depth = 0;
+  for (let i = m.index; i < line.length; i += 1) {
+    if (line[i] === '(') depth += 1;
+    else if (line[i] === ')') { depth -= 1; if (depth === 0) return line.slice(m.index, i + 1); }
+  }
+  return line.slice(m.index);
+}
+
+export function auditTaintFlow(text) {
+  const findings = [];
+  const lines = String(text ?? '').split(/\r?\n/);
+  const tainted = new Map(); // var -> source line
+  const helpers = new Map(); // fn name -> { params, sinkParams:Set }
+  // Pass 1: local helpers whose parameter reaches a sink in their body.
+  const declRe = /function\s+(\w+)\s*\(([^)]*)\)\s*\{([\s\S]*?)\n\}/g;
+  for (const m of String(text ?? '').matchAll(declRe)) {
+    const params = m[2].split(',').map((p) => p.trim().split('=')[0].trim()).filter(Boolean);
+    const sinkParams = new Set(params.filter((p) =>
+      m[3].split(/\r?\n/).some((l) => TAINT_SINK.test(l) && new RegExp(`\\b${p}\\b`).test(l))));
+    if (sinkParams.size) helpers.set(m[1], { params, sinkParams });
+  }
+  const isTaintedExpr = (expr) => TAINT_SOURCE.test(expr)
+    || [...tainted.keys()].some((v) => new RegExp(`\\b${v}\\b`).test(expr));
+  lines.forEach((rawLine, i) => {
+    if (/^\s*(\/\/|#|\*|\/\*)/.test(rawLine)) return;
+    const line = stripLiteralText(rawLine);
+    // Path-traversal guard: a startsWith(base + path.sep) check on a
+    // tainted path clears it (the escape case is rejected before use).
+    if (/\.startsWith\([^)]*path\.sep/.test(line)) {
+      for (const v of [...tainted.keys()]) {
+        if (new RegExp(`\\b${v}\\b`).test(line)) tainted.delete(v);
+      }
+    }
+    // Destructuring from a source: const { file, cmd } = req.query;
+    const destructure = line.match(/(?:const|let|var)\s*\{([^}]+)\}\s*=\s*(.+)/);
+    if (destructure && TAINT_SOURCE.test(destructure[2])) {
+      for (const part of destructure[1].split(',')) {
+        const name = part.split(':').pop().trim().split('=')[0].trim();
+        if (/^\w+$/.test(name)) tainted.set(name, i + 1);
+      }
+      return;
+    }
+    const assign = line.match(/(?:const|let|var)?\s*(\w+)\s*(?<![=!<>+\-*/%&|^])=(?!=)\s*(.+)/);
+    // Sink check before assignment update so `x = exec(tainted)` still flags.
+    if (TAINT_SINK.test(line)) {
+      const segment = sinkSegment(line);
+      const hit = [...tainted.entries()].find(([v]) => new RegExp(`\\b${v}\\b`).test(segment));
+      if (hit && !SANITIZER.test(segment)) {
+        findings.push({
+          rule: 'taint-to-sink', severity: 'critical', line: i + 1,
+          message: `Request input assigned at line ${hit[1]} reaches a dangerous sink at line ${i + 1} without sanitization (taint tracking); validate/allowlist it or use a safe API.`,
+        });
+      }
+    }
+    // Helper call with a tainted argument flowing into its sink parameter.
+    for (const [name, helper] of helpers) {
+      const call = line.match(new RegExp(`\\b${name}\\s*\\(([^)]*)\\)`));
+      if (!call || new RegExp(`function\\s+${name}\\b`).test(line)) continue;
+      const args = call[1].split(',').map((a) => a.trim());
+      helper.params.forEach((param, idx) => {
+        if (helper.sinkParams.has(param) && args[idx] && isTaintedExpr(args[idx]) && !SANITIZER.test(args[idx])) {
+          findings.push({
+            rule: 'taint-to-sink', severity: 'critical', line: i + 1,
+            message: `Request input passed to ${name}() at line ${i + 1} flows into a dangerous sink inside ${name} (cross-function taint); sanitize before the call.`,
+          });
+        }
+      });
+    }
+    if (assign && !/^(?:if|while|for|return)$/.test(assign[1])) {
+      const [, name, expr] = assign;
+      if (SANITIZER.test(expr)) tainted.delete(name);
+      else if (isTaintedExpr(expr)) tainted.set(name, tainted.get(name) ?? i + 1);
+      else if (/^(?:const|let|var)\b/.test(line.trim()) || tainted.has(name)) tainted.delete(name);
+    }
+  });
+  return findings;
+}
+
+/**
  * Line-oriented static scan. Every match is reported with its 1-based line
  * number and severity. Rules run in declaration order (credential leaks
  * first), so findings[0] is the most severe class present.
@@ -79,6 +187,7 @@ export function auditSecurityText(text) {
       }
     });
   }
+  findings.push(...auditTaintFlow(text));
   return findings;
 }
 

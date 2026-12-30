@@ -15,7 +15,24 @@ function pinningLevel(ref) {
   return 'branch';
 }
 
-export function auditCiWorkflow(yamlInput) {
+/**
+ * Script files a workflow invokes directly (node/bash/sh/python <path>,
+ * ./<path>.sh). Build outputs under dist/ are generated in-workflow and
+ * excluded — flagging them would be a false positive.
+ */
+export function workflowScriptRefs(yamlInput) {
+  const yaml = String(yamlInput || '');
+  const refs = new Set();
+  for (const m of yaml.matchAll(/\b(?:node|bash|sh|python3?)\s+(\.?\/)?([\w./-]+\.(?:mjs|cjs|js|sh|py|ts))\b/g)) {
+    refs.add(m[2].replace(/^\.\//, ''));
+  }
+  for (const m of yaml.matchAll(/(?:^|\s)\.\/([\w./-]+\.sh)\b/gm)) {
+    refs.add(m[1]);
+  }
+  return [...refs].filter((r) => !r.includes('/dist/') && !r.startsWith('dist/'));
+}
+
+export function auditCiWorkflow(yamlInput, knownFiles = null) {
   const yaml = String(yamlInput || '');
   const issues = [];
   const warnings = [];
@@ -66,6 +83,16 @@ export function auditCiWorkflow(yamlInput) {
     issues.push('pull_request_target checks out the PR head ref; untrusted code would run with a privileged token.');
   }
 
+  // Missing script file (round 6 context): only judged when the caller
+  // supplies the repo's known files — without that evidence, no claim.
+  const scriptRefs = workflowScriptRefs(yaml);
+  const missingScripts = Array.isArray(knownFiles)
+    ? scriptRefs.filter((r) => !knownFiles.includes(r))
+    : [];
+  for (const ref of missingScripts) {
+    issues.push(`Workflow runs missing script file "${ref}" (not in the repository); the step will fail with file-not-found.`);
+  }
+
   return {
     valid: issues.length === 0,
     issues,
@@ -79,16 +106,18 @@ export function auditCiWorkflow(yamlInput) {
       hasConcurrency,
       timeoutMinutes: timeouts,
       actions,
+      scriptRefs,
+      missingScripts,
     },
   };
 }
 
 // Cross-workflow view: the same cron in several workflows is a duplication
 // hint (they start together and contend for the same quota/runner pool).
-export function auditCiWorkflows(workflows = []) {
+export function auditCiWorkflows(workflows = [], knownFiles = null) {
   const audits = workflows.map((w) => ({
     name: w.name || w.path || '<unnamed>',
-    ...auditCiWorkflow(w.yaml ?? w.content ?? ''),
+    ...auditCiWorkflow(w.yaml ?? w.content ?? '', knownFiles),
   }));
   const cronOwners = new Map();
   for (const audit of audits) {
@@ -106,7 +135,7 @@ export function auditCiWorkflows(workflows = []) {
 
 export async function runAgent(input = {}) {
   if (Array.isArray(input.workflows) && input.workflows.length) {
-    const result = { status: 'completed', ...auditCiWorkflows(input.workflows) };
+    const result = { status: 'completed', ...auditCiWorkflows(input.workflows, input.knownFiles ?? null) };
     if (input.fix) {
       const warnFindings = (a) => [...a.issues, ...a.warnings].map((message) => ({
         rule: /permissions/i.test(message) ? 'missing-permissions'
@@ -122,7 +151,7 @@ export async function runAgent(input = {}) {
     }
     return result;
   }
-  const audit = auditCiWorkflow(input.yaml || '');
+  const audit = auditCiWorkflow(input.yaml || '', input.knownFiles ?? null);
   const result = { status: 'completed', audit };
   if (input.fix && input.yaml) {
     const fix = autofixCiWorkflow(input.yaml);

@@ -103,15 +103,28 @@ export function llmReasoningMaxCalls(env: NodeJS.ProcessEnv = process.env): numb
 export function selectLlmCohort(
   nowMs: number,
   maxCalls = llmReasoningMaxCalls(),
+  prioritySlugs: readonly string[] = [],
 ): LlmReasoningSlug[] {
   const cap = Math.max(0, Math.min(LLM_COHORT_ORDER.length, Math.floor(maxCalls)));
   if (cap === 0) return [];
+  // Sweep-history consumer: agents that regressed in recorded sweep
+  // history get LLM judgement first next sweep (mechanical response to
+  // measured regression, not a guess). Unknown slugs are ignored, the
+  // quota cap is still honoured, rotation fills the remaining slots.
+  const cohort: LlmReasoningSlug[] = [];
+  for (const slug of prioritySlugs) {
+    if (cohort.length >= cap) break;
+    if ((LLM_COHORT_ORDER as readonly string[]).includes(slug)
+      && !cohort.includes(slug as LlmReasoningSlug)) {
+      cohort.push(slug as LlmReasoningSlug);
+    }
+  }
   const cohorts = Math.ceil(LLM_COHORT_ORDER.length / cap);
   const bucket = Math.floor(nowMs / (6 * 60 * 60 * 1000));
   const start = (((bucket % cohorts) + cohorts) % cohorts) * cap;
-  const cohort: LlmReasoningSlug[] = [];
-  for (let i = 0; i < cap; i++) {
-    cohort.push(LLM_COHORT_ORDER[(start + i) % LLM_COHORT_ORDER.length]);
+  for (let i = 0; cohort.length < cap && i < LLM_COHORT_ORDER.length; i++) {
+    const slug = LLM_COHORT_ORDER[(start + i) % LLM_COHORT_ORDER.length];
+    if (!cohort.includes(slug)) cohort.push(slug);
   }
   return cohort;
 }

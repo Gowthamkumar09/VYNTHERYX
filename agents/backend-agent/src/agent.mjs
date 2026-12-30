@@ -42,8 +42,14 @@ const VERB_SEGMENT = /^(get|create|update|delete|remove|add|edit|fetch|list|retr
  * REST naming problems (verbs in paths, camelCase/underscore segments).
  * Findings are advisory warnings — they never change spec validity alone.
  */
-export function auditRoutes(routes = []) {
+export function auditRoutes(routes = [], context = {}) {
   const list = Array.isArray(routes) ? routes : [];
+  // Inherited auth (round 6 context): a global auth middleware / default
+  // auth flag on the spec covers every route unless the route explicitly
+  // opts out with public: true. A global logger does not count.
+  const inheritedAuth = context.auth === true || context.defaultAuth === true
+    || /auth|guard|session|permission|admin/i.test(
+      [].concat(context.globalMiddleware || [], context.middleware || []).join(' '));
   const findings = [];
   const seen = new Map();
   const duplicates = [];
@@ -60,8 +66,12 @@ export function auditRoutes(routes = []) {
     } else seen.set(key, normPath);
 
     const authHint = r?.auth === true || r?.authenticated === true || r?.requiresAuth === true
-      || /auth|guard|session|permission|admin/i.test([].concat(r?.middleware || [], r?.handler || '').join(' '));
-    if (MUTATING.has(method) && !authHint && !PUBLIC_PATH.test(normPath)) {
+      || /auth|guard|session|permission|admin/i.test([].concat(r?.middleware || [], r?.handler || '').join(' '))
+      || (inheritedAuth && r?.public !== true);
+    if (MUTATING.has(method) && r?.public === true && !PUBLIC_PATH.test(normPath)) {
+      findings.push({ rule: 'public-mutating-route', severity: 'high', method, path: normPath, message: `${method} ${normPath} is explicitly public and mutates state${inheritedAuth ? ', opting out of the inherited global auth' : ''}; confirm anonymous writes are intended.` });
+    }
+    if (MUTATING.has(method) && !authHint && r?.public !== true && !PUBLIC_PATH.test(normPath)) {
       unauthenticatedMutations.push({ method, path: normPath });
       findings.push({ rule: 'mutating-route-no-auth', severity: 'high', method, path: normPath, message: `${method} ${normPath} mutates state with no auth hint (auth flag/middleware); confirm it is intentionally public.` });
     }
@@ -113,7 +123,7 @@ export function validateServiceSpec(spec = {}) {
   const routes = Array.isArray(spec.routes) ? spec.routes : [];
   const isHealth = (r) => { const p = String(r?.path || '').split('?')[0].replace(/\/$/, ''); return p === '/health' || p.endsWith('/health'); };
   if (!routes.some(isHealth)) errors.push('Service must declare a /health route (versioned suffix like /api/v1/health counts)');
-  const routeAudit = auditRoutes(routes);
+  const routeAudit = auditRoutes(routes, spec);
   return { valid: errors.length === 0, errors, warnings: routeAudit.findings.map((f) => f.message), routeAudit };
 }
 

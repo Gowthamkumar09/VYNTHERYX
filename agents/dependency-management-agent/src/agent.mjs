@@ -62,6 +62,31 @@ export function auditPackageDependencies(pkg = {}) {
   };
 }
 
+/**
+ * Do two semver specifiers share at least one version? (round 6 context)
+ * Exact/caret/tilde ranges are compared as [low, high) intervals; caret
+ * on 0.x caps at the next minor. Unparseable/open specifiers return null
+ * (unknown — never claimed as a conflict).
+ */
+export function versionRangesOverlap(a, b) {
+  const interval = (spec) => {
+    const m = String(spec || '').trim().match(/^([\^~]?)(\d+)\.(\d+)\.(\d+)/);
+    if (!m) return null;
+    const prefix = m[1];
+    const [major, minor, patch] = [Number(m[2]), Number(m[3]), Number(m[4])];
+    const low = [major, minor, patch];
+    let high;
+    if (prefix === '^') high = major > 0 ? [major + 1, 0, 0] : [0, minor + 1, 0];
+    else if (prefix === '~') high = [major, minor + 1, 0];
+    else high = [major, minor, patch + 1];
+    return { low, high };
+  };
+  const cmp = (x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+  const ia = interval(a); const ib = interval(b);
+  if (!ia || !ib) return null;
+  return cmp(ia.low, ib.high) < 0 && cmp(ib.low, ia.high) < 0;
+}
+
 export function auditWorkspaceDependencies(pkgs = []) {
   const warnings = [];
   const advisories = [];
@@ -69,6 +94,7 @@ export function auditWorkspaceDependencies(pkgs = []) {
   let totalDependencies = 0;
   const versions = new Map();
   const declaredIn = new Map();
+  const specsByDep = new Map(); // dep -> [{ spec, where }]
   for (const entry of pkgs) {
     const name = entry.name || entry.pkg?.name || 'package.json';
     const audit = auditPackageDependencies(entry.pkg || {});
@@ -76,13 +102,31 @@ export function auditWorkspaceDependencies(pkgs = []) {
     for (const w of audit.warnings) warnings.push(`[${name}] ${w}`);
     for (const a of audit.advisories) advisories.push(`[${name}] ${a}`);
     for (const k of Object.keys(pinning)) pinning[k] += audit.pinning[k] || 0;
-    const all = { ...(entry.pkg?.dependencies || {}), ...(entry.pkg?.devDependencies || {}) };
+    const all = {
+      ...(entry.pkg?.dependencies || {}), ...(entry.pkg?.devDependencies || {}),
+      ...(entry.pkg?.peerDependencies || {}),
+    };
     for (const [dep, ver] of Object.entries(all)) {
       if (!declaredIn.has(dep)) declaredIn.set(dep, []);
       declaredIn.get(dep).push(name);
+      if (!specsByDep.has(dep)) specsByDep.set(dep, []);
+      specsByDep.get(dep).push({ spec: String(ver), where: name });
       if (versions.has(dep) && versions.get(dep) !== String(ver)) {
         warnings.push(`Version mismatch for \"${dep}\": ${versions.get(dep)} vs ${ver} in ${name}.`);
       } else versions.set(dep, String(ver));
+    }
+  }
+  // Disjoint ranges across workspaces (round 6): ^17 vs ^18 can never
+  // resolve to one copy; ^18.2 vs ^18.3 overlaps and is compatible.
+  const versionConflicts = [];
+  for (const [dep, specs] of specsByDep) {
+    for (let i = 0; i < specs.length; i += 1) {
+      for (let j = i + 1; j < specs.length; j += 1) {
+        if (versionRangesOverlap(specs[i].spec, specs[j].spec) === false) {
+          versionConflicts.push({ dependency: dep, specs: [specs[i], specs[j]] });
+          warnings.push(`Version conflict for "${dep}": ${specs[i].spec} (${specs[i].where}) and ${specs[j].spec} (${specs[j].where}) share no version; installs will duplicate or fail peer resolution.`);
+        }
+      }
     }
   }
   const duplicateDependencies = [...declaredIn.entries()]
@@ -96,6 +140,7 @@ export function auditWorkspaceDependencies(pkgs = []) {
     advisories,
     pinning,
     duplicateDependencies,
+    versionConflicts,
   };
 }
 

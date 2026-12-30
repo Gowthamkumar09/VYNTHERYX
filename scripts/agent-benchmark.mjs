@@ -408,6 +408,67 @@ for (const [slug, cases] of Object.entries(ROUND5)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 6: cross-file / context faults single-snippet cases cannot catch —
+// taint through variables and helper functions, inherited auth, assertions
+// inside helpers, dangling label/aria references, disjoint version ranges
+// across workspaces, workflow scripts that do not exist. Each fault has
+// bait that must stay quiet.
+const ROUND6 = {
+  'security-agent': [
+    { name: 'taint variable to exec', input: { text: 'const cmd = req.query.cmd;\nexec(cmd);' }, includes: ['taint-to-sink'] },
+    { name: 'taint destructured propagated', input: { text: 'const { file } = req.query;\nconst target = file;\nfs.readFile(target, cb);' }, includes: ['taint-to-sink'] },
+    { name: 'taint cross-function helper', input: { text: 'function run(x) {\n  exec(x);\n}\nrun(req.query.cmd);' }, includes: ['taint-to-sink', 'cross-function'] },
+    { name: 'taint sanitized clean', input: { text: 'const id = Number(req.query.id);\nexecFile("ls", [String(id)]);' }, excludes: ['taint-to-sink'] },
+    { name: 'taint reassigned clean', input: { text: 'let cmd = req.query.cmd;\ncmd = "ls";\nexec(cmd);' }, excludes: ['taint-to-sink'] },
+    { name: 'helper literal arg clean', input: { text: 'function run(x) {\n  exec(x);\n}\nrun("ls");' }, excludes: ['taint-to-sink'] },
+    { name: 'taint code-as-text bait', input: { text: 'const cliCode = `const input = process.argv[2];`;\nfs.writeFileSync(path, cliCode);' }, excludes: ['taint-to-sink'] },
+    { name: 'taint guarded path clean', input: { text: 'const { file } = req.query;\nconst full = path.resolve(root, file);\nif (!full.startsWith(root + path.sep)) return;\nfs.readFileSync(full);' }, excludes: ['taint-to-sink'] },
+    { name: 'taint schema-validated clean', input: { text: 'const parsed = RunSchema.parse(req.body);\nengine.execute(parsed);' }, excludes: ['taint-to-sink'] },
+  ],
+  'backend-agent': [
+    { name: 'inherited global auth covers mutation', input: { spec: { name: 'svc', globalMiddleware: ['authGuard'], routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'POST', path: '/api/v1/users' }] } }, excludes: ['mutating-route-no-auth'] },
+    { name: 'global logger is not auth', input: { spec: { name: 'svc', globalMiddleware: ['requestLogger'], routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'POST', path: '/api/v1/users' }] } }, includes: ['mutating-route-no-auth'] },
+    { name: 'public opt-out of inherited auth', input: { spec: { name: 'svc', globalMiddleware: ['authGuard'], routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'POST', path: '/api/v1/webhooks', public: true }] } }, includes: ['public-mutating-route'] },
+  ],
+  'testing-agent': [
+    { name: 'assertion via helper counts', input: { code: "function expectUser(u) {\n  assert.equal(u.name, 'x');\n}\ntest('user', () => { expectUser(getUser()); });\ntest('other', () => { assert.equal(1 + 1, 2); });\n" }, excludes: ['assertion-free-test'] },
+    { name: 'assertion-free helper still flags', input: { code: "function touch(u) {\n  return u.name;\n}\ntest('user', () => { touch(getUser()); });\ntest('other', () => { assert.equal(1 + 1, 2); });\n" }, includes: ['assertion-free-test'] },
+  ],
+  'frontend-agent': [
+    { name: 'label for missing target', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><label for="email">Email</label><input id="mail" type="email"></body></html>' }, includes: ['label-for-missing-target'] },
+    { name: 'label for existing clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><label for="email">Email</label><input id="email" type="email"></body></html>' }, excludes: ['label-for-missing-target', 'form-label'] },
+    { name: 'aria-labelledby missing target', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><div aria-labelledby="title-x">hi</div></body></html>' }, includes: ['aria-reference-missing-target'] },
+  ],
+  'dependency-management-agent': [
+    { name: 'disjoint ranges conflict', input: { pkgs: [
+      { name: 'apps/a/package.json', pkg: { name: 'a', license: 'MIT', dependencies: { react: '^17.0.2' } } },
+      { name: 'apps/b/package.json', pkg: { name: 'b', license: 'MIT', dependencies: { react: '^18.2.0' } } },
+    ] }, includes: ['version conflict'] },
+    { name: 'overlapping ranges compatible', input: { pkgs: [
+      { name: 'apps/a/package.json', pkg: { name: 'a', license: 'MIT', dependencies: { react: '^18.2.0' } } },
+      { name: 'apps/b/package.json', pkg: { name: 'b', license: 'MIT', dependencies: { react: '^18.3.1' } } },
+    ] }, excludes: ['version conflict'] },
+    { name: 'peer range conflict', input: { pkgs: [
+      { name: 'apps/a/package.json', pkg: { name: 'a', license: 'MIT', dependencies: { react: '^19.0.0' } } },
+      { name: 'packages/lib/package.json', pkg: { name: 'lib', license: 'MIT', peerDependencies: { react: '^18.0.0' } } },
+    ] }, includes: ['version conflict'] },
+  ],
+  'devops-agent': [
+    { name: 'missing workflow script', input: { workflows: [
+      { name: 'ci.yml', content: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: node scripts/missing.mjs\n' },
+    ], knownFiles: ['scripts/build.mjs'] }, includes: ['missing script'] },
+    { name: 'existing workflow script clean', input: { workflows: [
+      { name: 'ci.yml', content: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: node scripts/build.mjs\n' },
+    ], knownFiles: ['scripts/build.mjs'] }, excludes: ['missing script'] },
+    { name: 'no known files no claim', input: { workflows: [
+      { name: 'ci.yml', content: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: node scripts/missing.mjs\n' },
+    ] }, excludes: ['missing script'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND6)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

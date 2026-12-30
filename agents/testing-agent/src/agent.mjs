@@ -30,13 +30,21 @@ export function auditTestSource(code, file = '') {
     if (/setTimeout\s*\([^,]+,\s*\d{4,}/.test(line)) findings.push({ rule: 'long-sleep-flake-risk', severity: 'medium', line: i + 1, file });
   });
   if (tests > 0 && assertions === 0) findings.push({ rule: 'no-assertions', severity: 'high', line: 1, file });
+  // Helpers defined in this file that themselves assert (round 6 context):
+  // a test calling expectUser() does assert, indirectly. A helper with no
+  // assertion does not count — calling it is still fake coverage.
+  const assertingHelpers = new Set();
+  for (const m of text.matchAll(/(?:function\s+(\w+)\s*\([^)]*\)|(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>)\s*\{([\s\S]*?)\n\}/g)) {
+    if (/\bassert\.|\bexpect\s*\(/.test(m[3])) assertingHelpers.add(m[1] || m[2]);
+  }
   // Per-test: a test whose own body (up to the next test) asserts nothing
   // passes by merely not throwing — fake coverage even if siblings assert.
   if (tests > 1 || assertions > 0) {
     const starts = [...text.matchAll(/\b(?:test|it)\s*\(\s*['"`]([^'"`]{0,80})/g)];
     starts.forEach((m, idx) => {
       const body = text.slice(m.index, idx + 1 < starts.length ? starts[idx + 1].index : text.length);
-      if (!/\bassert\.|\bexpect\s*\(|\bshould\b/.test(body)) {
+      const viaHelper = [...assertingHelpers].some((h) => new RegExp(`\\b${h}\\s*\\(`).test(body));
+      if (!/\bassert\.|\bexpect\s*\(|\bshould\b/.test(body) && !viaHelper) {
         findings.push({
           rule: 'assertion-free-test', severity: 'high',
           line: text.slice(0, m.index).split('\n').length, file,

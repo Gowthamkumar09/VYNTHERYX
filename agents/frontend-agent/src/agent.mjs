@@ -106,6 +106,25 @@ export function auditFrontendMarkup(html, file = 'index.html') {
       add('target-blank-rel', 'medium', 'target="_blank" link without rel="noopener".', m.index);
     }
   }
+
+  // Dangling references (round 6 context): a label/aria attribute pointing
+  // at an id that does not exist in this document labels nothing. Only
+  // static string ids are judged; dynamic JSX expressions are skipped.
+  const knownIds = new Set(
+    [...src.matchAll(/\bid\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]),
+  );
+  for (const m of src.matchAll(/<label\b[^>]*(?:\bfor|\bhtmlFor)\s*=\s*["']([^"']+)["']/gi)) {
+    if (!knownIds.has(m[1])) {
+      add('label-for-missing-target', 'high', `<label for="${m[1]}"> points at an id that does not exist in this document; the control is unlabelled.`, m.index);
+    }
+  }
+  for (const m of src.matchAll(/\baria-(labelledby|describedby|controls)\s*=\s*["']([^"']+)["']/gi)) {
+    for (const ref of m[2].split(/\s+/).filter(Boolean)) {
+      if (!knownIds.has(ref)) {
+        add('aria-reference-missing-target', 'medium', `aria-${m[1]}="${ref}" points at an id that does not exist in this document.`, m.index);
+      }
+    }
+  }
   return findings;
 }
 

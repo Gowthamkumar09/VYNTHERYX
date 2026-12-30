@@ -1857,7 +1857,11 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           slug: i.assignedAgent ?? 'javascript-engineer',
           title: i.title, url: i.url, language: i.language ?? 'TypeScript',
         }));
+        // Sweep-history consumer: agents regressed in recorded history
+        // get LLM-cohort priority this sweep (measured, min-run gated).
+        const historyBefore = sweepHistorySummary(this.config.reportsDir);
         const sweep = await runAllAgents(this.config.rootDir, {
+          llmPrioritySlugs: historyBefore.regressed,
           candidateTitle: pendingWork[0] ?? '',
           commitMessages,
           failureTraces: failureTraces.length > 0 ? failureTraces : failedOperations,
@@ -1871,9 +1875,14 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         allAgentsSection = formatAllAgentsSection(sweep);
         recordSweep(this.config.reportsDir, sweep);
         const history = sweepHistorySummary(this.config.reportsDir);
+        const withRuns = (slugs: string[]) => slugs
+          .map((s) => `${s} (${history.trends.find((t) => t.slug === s)?.runs ?? 0} runs)`)
+          .join(', ');
         allAgentsSection += `\n\nSweep history: ${history.runs} recorded run(s)`
-          + (history.regressed.length ? `; REGRESSED: ${history.regressed.join(', ')}` : '; no regressions')
-          + (history.recovered.length ? `; recovered: ${history.recovered.join(', ')}` : '') + '.';
+          + (history.regressed.length
+            ? `; REGRESSED: ${withRuns(history.regressed)} (LLM-cohort priority next sweep)`
+            : '; no regressions')
+          + (history.recovered.length ? `; recovered: ${withRuns(history.recovered)}` : '') + '.';
         log(`all-agents sweep: ${sweep.filter((r) => r.ok).length}/${sweep.length} clean`);
         const scout = await runIssueScout(this.config.reportsDir, fetch, token ?? undefined);
         allAgentsSection += scout.error

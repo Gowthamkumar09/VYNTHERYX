@@ -43,6 +43,8 @@ export interface AllAgentsContext {
   llmSlugs?: LlmReasoningSlug[];
   llmNowMs?: number;
   llmMaxCalls?: number;
+  /** Regressed agents from sweep history: LLM cohort priority next sweep. */
+  llmPrioritySlugs?: string[];
   /** Scouted external work routed to language agents (C/Java/C++). */
   externalWork?: Array<{ slug: string; title: string; url: string; language: string }>;
 }
@@ -251,7 +253,15 @@ export function buildAgentInputs(
       input: { dockerfile }, inputSource: 'repo Dockerfile',
     },
     'devops-agent': {
-      input: { workflows, yaml: workflows[0]?.yaml ?? '' },
+      input: {
+        workflows,
+        yaml: workflows[0]?.yaml ?? '',
+        // Real repo files so workflow script references can be checked
+        // for existence (missing-script detection needs this evidence).
+        knownFiles: ['scripts', 'agents', 'apps']
+          .flatMap((d) => findFiles(path.join(rootDir, d), /\.(mjs|cjs|js|sh|py|ts)$/, 2000))
+          .map((f) => path.relative(rootDir, f).split(path.sep).join('/')),
+      },
       inputSource: workflows.length
         ? `${workflows.length} workflow files cross-audited (${workflowFiles.join(', ')})`
         : 'no workflow files found',
@@ -450,7 +460,8 @@ export async function runAllAgents(
   // (empty-scan) and failed agents are guardrailed in llm-reasoning.
   if (ctx.gateway && llmReasoningEnabled()) {
     const maxCalls = ctx.llmMaxCalls ?? llmReasoningMaxCalls();
-    const cohort = (ctx.llmSlugs ?? selectLlmCohort(ctx.llmNowMs ?? Date.now(), maxCalls))
+    const cohort = (ctx.llmSlugs
+      ?? selectLlmCohort(ctx.llmNowMs ?? Date.now(), maxCalls, ctx.llmPrioritySlugs ?? []))
       .slice(0, Math.max(0, maxCalls));
     const evidenceFor = (slug: string): EvidenceQuality => {
       const r = results.find((x) => x.slug === slug);
