@@ -25,6 +25,7 @@ const PY_RULES = [
   { rule: 'money-as-float', severity: 'high', re: /\b(?:price|amount|balance|total)\s*=\s*float\s*\(/, message: 'Money as float accumulates binary rounding error; use Decimal for currency.' },
   { rule: 'range-len-loop', severity: 'low', re: /for\s+\w+\s+in\s+range\s*\(\s*len\s*\(/, message: 'for i in range(len(x)) is unpythonic and error-prone; iterate directly or use enumerate().' },
   { rule: 'mutable-class-attribute', severity: 'medium', re: /^ {4}\w+\s*=\s*(?:\[\s*\]|\{\s*\})\s*$/, message: 'Mutable class attribute is shared by every instance; initialise it in __init__.' },
+  { rule: 'global-statement', severity: 'medium', re: /^\s*global\s+\w/, message: 'global mutation hides state flow and breaks reentrancy; pass/return values or use a class.' },
 ];
 
 /**

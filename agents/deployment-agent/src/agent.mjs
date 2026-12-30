@@ -118,6 +118,8 @@ export function auditDockerfile(content) {
 
   if (instructions.some((i) => i.instruction === 'RUN' && /apt-get\s+install/.test(i.args) && !/rm\s+-rf\s+\/var\/lib\/apt\/lists/.test(i.args))) warnings.push('apt-get install without removing /var/lib/apt/lists bloats the image layer; clean the lists in the same RUN.');
 
+  if (instructions.some((i) => i.instruction === 'ENV' && /NODE_ENV[= ]development/.test(i.args))) warnings.push('NODE_ENV=development baked into the image disables production optimisations and may enable debug output; set production.');
+
   return {
     ready: issues.length === 0,
     issues,

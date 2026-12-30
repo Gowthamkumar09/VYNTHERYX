@@ -13,6 +13,7 @@ const CPP_RULES = [
   { rule: 'stoi-unguarded', severity: 'medium', re: /std::stoi\s*\(/, message: 'std::stoi throws on malformed input; guard with try/catch or use std::from_chars.', wholeFileAbsent: /\btry\s*\{/ },
   { rule: 'pass-by-value', severity: 'low', re: /\(\s*(?:std::string|std::vector<[^>]+>)\s+\w+\s*[,)]/, message: 'Large object passed by value copies it; take const T& unless you need ownership.' },
   { rule: 'virtual-without-override', severity: 'medium', re: /\bvirtual\s+[\w:<>&*\s]+\w+\s*\([^)]*\)\s*;/, message: 'virtual function in a derived class without override; a signature typo silently creates a new function instead of overriding.', wholeFileAbsent: /\boverride\b/ },
+  { rule: 'thread-detach', severity: 'high', re: /\.detach\s*\(\s*\)/, message: 'detach()ed thread can outlive the objects it captures (use-after-free) and errors vanish; join or use std::jthread.' },
 ];
 
 /**

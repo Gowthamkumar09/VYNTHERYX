@@ -810,6 +810,53 @@ for (const [slug, cases] of Object.entries(ROUND12)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 13: concurrency / shared state faults. Each fault has clean bait that must stay quiet.
+const ROUND13 = {
+  'javascript-engineer': [
+    { name: 'exported-mutable-binding', input: { source: 'export let counter = 0;' }, includes: ['exported-mutable-binding'] },
+    { name: 'exported-mutable-binding clean', input: { source: 'export const MAX = 10;' }, excludes: ['exported-mutable-binding'] },
+  ],
+  'python-engineer': [
+    { name: 'global-statement', input: { code: 'count = 0\ndef inc():\n    global count\n    count += 1\n' }, includes: ['global-statement'] },
+    { name: 'global-statement clean', input: { code: 'def inc(count):\n    return count + 1\n' }, excludes: ['global-statement'] },
+  ],
+  'java-engineer': [
+    { name: 'static-mutable-collection', input: { code: 'public class Main { private static HashMap cache = new HashMap(); }', expectedClass: 'Main' }, includes: ['static-mutable-collection'] },
+    { name: 'static-mutable-collection clean', input: { code: 'public class Main { private static final ConcurrentHashMap cache = new ConcurrentHashMap(); }', expectedClass: 'Main' }, excludes: ['static-mutable-collection'] },
+  ],
+  'c-engineer': [
+    { name: 'static-buffer', input: { code: 'char* name(){ static char buf[64]; fill(buf); return buf; } int main(){ return name()[0]; }' }, includes: ['static-buffer'] },
+    { name: 'static-buffer clean', input: { code: 'void name(char* buf, int n){ fill(buf, n); } int main(){ char buf[64]; name(buf, 64); return buf[0]; }' }, excludes: ['static-buffer'] },
+  ],
+  'cpp-engineer': [
+    { name: 'thread-detach', input: { code: 'void f(){ std::thread t(work); t.detach(); }' }, includes: ['thread-detach'] },
+    { name: 'thread-detach clean', input: { code: 'void f(){ std::thread t(work); t.join(); }' }, excludes: ['thread-detach'] },
+  ],
+  'security-agent': [
+    { name: 'hardcoded-session-secret', input: { text: "app.use(session({ secret: 'keyboard-cat' }));" }, includes: ['hardcoded-session-secret'] },
+    { name: 'hardcoded-session-secret clean', input: { text: 'app.use(session({ secret: process.env.SESSION_SECRET }));' }, excludes: ['hardcoded-session-secret'] },
+  ],
+  'backend-agent': [
+    { name: 'delete-no-idempotency', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'DELETE', path: '/api/v1/users/:id', auth: true }] } }, includes: ['delete-no-idempotency'] },
+    { name: 'delete-no-idempotency clean', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'DELETE', path: '/api/v1/users/:id', auth: true, idempotent: true }] } }, excludes: ['delete-no-idempotency'] },
+  ],
+  'database-engineer': [
+    { name: 'missing-audit-timestamp', input: { sql: 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email VARCHAR(255) NOT NULL);' }, includes: ['missing-audit-timestamp'] },
+    { name: 'missing-audit-timestamp clean', input: { sql: 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email VARCHAR(255) NOT NULL, created_at TIMESTAMP NOT NULL);' }, excludes: ['missing-audit-timestamp'] },
+  ],
+  'testing-agent': [
+    { name: 'fake-timer-not-restored', input: { code: "test('x', () => { vi.useFakeTimers(); tick(); assert.ok(done()); });\n" }, includes: ['fake-timer-not-restored'] },
+    { name: 'fake-timer-not-restored clean', input: { code: "test('x', () => { vi.useFakeTimers(); tick(); assert.ok(done()); vi.useRealTimers(); });\n" }, excludes: ['fake-timer-not-restored'] },
+  ],
+  'deployment-agent': [
+    { name: 'development-env-in-image', input: { dockerfile: 'FROM node:24-alpine\nENV NODE_ENV=development\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, includes: ['NODE_ENV=development baked'] },
+    { name: 'development-env-in-image clean', input: { dockerfile: 'FROM node:24-alpine\nENV NODE_ENV=production\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, excludes: ['NODE_ENV=development baked'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND13)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

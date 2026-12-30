@@ -33,6 +33,7 @@ export function auditTestSource(code, file = '') {
     if (/\b(?:sleep|delay|wait)\s*\(\s*\d+\s*\)|await\s+new\s+Promise\s*\([^)]*setTimeout/.test(line)) findings.push({ rule: 'sleep-in-test', severity: 'medium', line: i + 1, file, message: 'Fixed sleep in a test is slow and flaky; wait for the condition/event instead.' });
     if (/\bconsole\.(log|debug)\s*\(/.test(line)) findings.push({ rule: 'console-in-test', severity: 'low', line: i + 1, file, message: 'console.log in a test is noise, not an assertion; assert the value instead.' });
     if (/\.toMatchSnapshot\s*\(|\.toMatchInlineSnapshot\s*\(/.test(line)) findings.push({ rule: 'snapshot-test', severity: 'low', line: i + 1, file, message: 'Snapshot assertions pass by re-recording; assert the meaningful fields explicitly.' });
+    if (/useFakeTimers\s*\(/.test(text) && !/useRealTimers\s*\(/.test(text)) findings.push({ rule: 'fake-timer-not-restored', severity: 'medium', line: 1, file, message: 'Fake timers installed but never restored; later tests inherit frozen time.' });
   });
   // Shared mutable state mutated by tests with no reset hook: order
   // dependence — tests pass alone, fail together (or vice versa).

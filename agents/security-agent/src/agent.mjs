@@ -78,6 +78,7 @@ const RULES = [
   { id: 'login-no-rate-limit', code: true, severity: 'high', re: /app\.post\(\s*['\"]\/login['\"](?![^;]*rateLimit)/, message: 'Login endpoint with no rate limiting invites credential stuffing; add a rate limiter / lockout.' },
   { id: 'xml-external-entity', code: true, severity: 'critical', re: /\bnoent\s*:\s*true|\bresolveEntities\s*:\s*true/, message: 'XML parser resolves external entities (XXE: file disclosure/SSRF); disable DTD/entity resolution.' },
   { id: 'http-url-literal', code: true, severity: 'medium', re: /http:\/\/(?!localhost|127\\.0\\.0\\.1)/, message: 'Plain http:// URL in source sends data unencrypted; use https://.' },
+  { id: 'hardcoded-session-secret', code: true, severity: 'critical', re: /\bsecret\s*:\s*['\"][^'\"]{4,}['\"]/, message: 'Hardcoded session secret in source; anyone with the repo can forge sessions. Load it from the environment.' },
 ];
 
 /**

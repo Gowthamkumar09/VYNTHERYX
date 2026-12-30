@@ -93,6 +93,7 @@ export function auditSqlMigration(sql) {
   for (const m of codeOnly.matchAll(/\bVARCHAR(?!\s*\()/gi)) add('varchar-no-length', 'medium', null, null, 'VARCHAR without a length is engine-dependent (1 char in some, error in others); declare VARCHAR(n).');
   for (const stmt of codeOnly.split(';')) { if (/\bSELECT\b/i.test(stmt) && /\bFROM\b/i.test(stmt) && !/\bWHERE\b/i.test(stmt) && !/\bLIMIT\b/i.test(stmt) && !/\bCOUNT\s*\(/i.test(stmt)) add('unbounded-select', 'medium', null, null, 'SELECT with no WHERE and no LIMIT reads the whole table; paginate or filter.'); }
   for (const m of codeOnly.matchAll(/\b(price|amount|balance|total)\s+(FLOAT|REAL|DOUBLE)\b/gi)) add('float-money-column', 'high', null, m[1], `${m[1]} stored as ${m[2].toUpperCase()} accumulates binary rounding error; use DECIMAL(12,2) for money.`);
+  if (/CREATE\s+TABLE/i.test(codeOnly) && !/created_at/i.test(codeOnly)) add('missing-audit-timestamp', 'low', null, null, 'Table has no created_at audit timestamp; row provenance/debugging will be guesswork.');
   const tables = parseTables(text);
   const tableSummaries = [];
   for (const table of tables) {
