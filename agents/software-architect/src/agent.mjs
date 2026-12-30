@@ -3,7 +3,7 @@ import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
+import { architectRemediation } from '../../_shared/remediation.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 /**
@@ -119,6 +119,6 @@ export async function runAgent(input = {}) {
     hubs: architecture.hubs,
     modules: architecture.modules,
   };
-  if (input.fix) result.fix = autofixRefusalOnly('software-architect', cycles);
+  if (input.fix) result.fix = architectRemediation({ cycles, godFiles: architecture.godFiles, modules: architecture.modules });
   return result;
 }

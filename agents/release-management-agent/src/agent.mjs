@@ -1,5 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
+import { releaseRemediation } from '../../_shared/remediation.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 // Conventional Commits parsing, breaking-change detection and a changelog
@@ -129,6 +129,6 @@ export async function runAgent(input = {}) {
     ...semver,
     changelog: draftChangelog(commits, { version: semver.nextVersion, date: input.date || null }),
   };
-  if (input.fix) result.fix = autofixRefusalOnly('release-management-agent');
+  if (input.fix) result.fix = releaseRemediation(result);
   return result;
 }

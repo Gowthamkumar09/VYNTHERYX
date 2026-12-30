@@ -322,32 +322,36 @@ const ROUND4 = {
       check: (o) => o.fix?.verification?.verified === true && o.fix.fixedFiles[0].content.endsWith('\n') },
   ],
   'research-agent': [
-    { name: 'autofix refuses invented sources', input: { topic: 'quantum error correction', corpus: 'Cats sleep.', fix: true },
-      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+    { name: 'remediation brief refuses gap-fill', input: { topic: 'quantum error correction', corpus: 'Cats sleep all day long here now. Dogs bark at night outside the house.', fix: true },
+      check: (o) => o.fix.verified === true && o.fix.artifact.kind === 'research-brief' && o.fix.refused.some((r) => r.rule === 'research-gap-fill') && o.fix.artifact.markdown.includes('Cats sleep') },
   ],
   'product-strategist': [
-    { name: 'autofix refuses invented evidence', input: { impact: 90, feasibility: 90, fix: true },
-      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+    { name: 'remediation memo refuses invented evidence', input: { impact: 90, feasibility: 90, fix: true },
+      check: (o) => o.fix.verified === true && o.fix.artifact.kind === 'decision-memo' && o.fix.refused.some((r) => r.rule === 'product-evidence') },
   ],
   'idea-intelligence-agent': [
-    { name: 'autofix refuses fake novelty', input: { title: 'AI code review bot', existingTitles: ['AI code review bot'], fix: true },
-      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+    { name: 'remediation merge plan refuses fake novelty', input: { title: 'AI code review bot', existingTitles: ['AI code review bot'], fix: true },
+      check: (o) => o.fix.verified === true && o.fix.artifact.kind === 'idea-merge-plan' && o.fix.refused.some((r) => r.rule === 'idea-reword') },
   ],
   'performance-agent': [
-    { name: 'autofix refuses blind optimisation', input: { latenciesMs: [900, 950, 1000, 1100, 1200, 1300], budgetMs: 500, fix: true },
-      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+    { name: 'remediation budget plan with required cut', input: { latenciesMs: [900, 950, 1000, 1100, 1200, 1300], budgetMs: 500, fix: true },
+      check: (o) => o.fix.verified === true && o.fix.artifact.markdown.includes('reduction') },
+    { name: 'remediation refuses thin samples + regression check', input: { sources: [{ label: 'api', samples: [100, 110, 120, 130, 140, 150] }], baseline: { sources: [{ label: 'api', samples: [50, 55, 60, 65, 70, 75] }] }, fix: true },
+      check: (o) => o.fix.artifact.markdown.includes('REGRESSION') },
   ],
   'debugging-agent': [
-    { name: 'autofix refuses patch from trace alone', input: { failureTraces: ['TypeError: x is not a function\n    at run (/app/a.js:1:1)'], fix: true },
+    { name: 'remediation playbook anchored to frame', input: { failureTraces: ['TypeError: x is not a function\n    at run (/app/a.js:1:1)'], fix: true },
+      check: (o) => o.fix.verified === true && o.fix.artifact.markdown.includes('/app/a.js:1') },
+    { name: 'remediation refuses frameless trace', input: { failureTraces: ['something broke'], fix: true },
       check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
   ],
   'release-management-agent': [
-    { name: 'autofix refuses invented commit types', input: { currentVersion: '1.2.3', commits: ['stuff'], fix: true },
-      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+    { name: 'remediation checklist refuses invented commit types', input: { currentVersion: '1.2.3', commits: ['stuff'], fix: true },
+      check: (o) => o.fix.verified === true && o.fix.artifact.kind === 'release-checklist' && o.fix.refused.some((r) => r.rule === 'release-retype') },
   ],
   'software-architect': [
-    { name: 'autofix refuses blind cycle break', input: { targetDir: cycleDir, fix: true },
-      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+    { name: 'remediation cycle-break plan, no blind rewrite', input: { targetDir: cycleDir, fix: true },
+      check: (o) => o.fix.verified === true && o.fix.artifact.markdown.includes('break') && o.fix.refused.some((r) => r.rule === 'arch-blind-rewrite') },
   ],
 };
 for (const [slug, cases] of Object.entries(ROUND4)) {

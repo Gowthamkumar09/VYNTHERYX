@@ -1,7 +1,7 @@
 import net from 'node:net';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
-import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
+import { researchRemediation } from '../../_shared/remediation.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 export function isPrivateHost(hostname) {
@@ -130,6 +130,6 @@ export async function runAgent(input = {}) {
     uncertainties.push(`Corpus does not cover topic term(s): ${analysis.coverageGaps.join(', ')}`);
   }
   const result = { status: 'completed', topic, keywords: extractKeywords(input.corpus || topic), analysis, uncertainties };
-  if (input.fix) result.fix = autofixRefusalOnly('research-agent', uncertainties);
+  if (input.fix) result.fix = researchRemediation(analysis, topic);
   return result;
 }
