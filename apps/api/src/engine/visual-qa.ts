@@ -366,17 +366,77 @@ function auditShellFile(file: VisualQaFile, violations: VisualQaViolation[]): vo
 }
 
 /**
+ * Dead CSS: bot 0979e1e (2026-12-30) shipped a .vyntheryx-luxury rule
+ * in apps/web/src/App.css as a #50 redesign slice, but nothing imports
+ * App.css (main.tsx imports only index.css) and no element uses the
+ * class, so the website did not change at all while the patch scored
+ * 100/100. A stylesheet with rules must be imported by a web source
+ * file, and a non-global stylesheet's classes must be used somewhere
+ * in the same patch/tree. Comment-only placeholders are fine.
+ */
+function auditDeadCss(
+  files: VisualQaFile[],
+  violations: VisualQaViolation[],
+  wholeTree: boolean,
+): void {
+  const webFiles = files.filter((f) => isWebSource(norm(f.relativePath)));
+  const nonCss = webFiles.filter(
+    (f) => !norm(f.relativePath).endsWith('.css'),
+  );
+  for (const file of webFiles) {
+    const rel = norm(file.relativePath);
+    if (!rel.endsWith('.css')) continue;
+    const content = (file.content ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+    if (!content.includes('{')) continue;
+    const base = rel.split('/').pop() ?? rel;
+    const isGlobal = rel === 'apps/web/src/index.css';
+    // In a patch, index.css is already imported by main.tsx in the
+    // existing tree; in a whole-tree audit that import must be present.
+    const imported = nonCss.some((f) => (f.content ?? '').includes(base));
+    if (!imported && (wholeTree || !isGlobal)) {
+      violation(
+        violations,
+        'visual-dead-css',
+        rel,
+        `${rel} contains CSS rules but no web source file imports ${base}, so it never reaches the browser and the website is unchanged. Import it from the component that uses it (and use its classes) in the same patch, or put global rules in apps/web/src/index.css.`,
+      );
+      continue;
+    }
+    if (!isGlobal) {
+      const classes = [
+        ...content.matchAll(/\.([A-Za-z_-][\w-]*)(?=[\s,:{.#\[]|$)/gm),
+      ].map((m) => m[1]);
+      const used = classes.some((c) =>
+        nonCss.some((f) => (f.content ?? '').includes(c)),
+      );
+      if (classes.length > 0 && !used) {
+        violation(
+          violations,
+          'visual-dead-css',
+          rel,
+          `${rel} defines classes (${[...new Set(classes)].join(', ')}) that no web source file uses, so the website is unchanged. Apply the class in the same patch or remove the dead rules.`,
+        );
+      }
+    }
+  }
+}
+
+/**
  * Audit a patch's web files before it is written. Only the files in the
  * patch are judged, but shell files carry their full content in a patch,
  * so gutting the shell is caught here.
  */
-export function auditWebPatch(files: VisualQaFile[]): VisualQaResult {
+export function auditWebPatch(
+  files: VisualQaFile[],
+  wholeTree = false,
+): VisualQaResult {
   const violations: VisualQaViolation[] = [];
   const webFiles = files.filter((f) => isWebSource(norm(f.relativePath)));
   for (const file of webFiles) {
     auditWebFile(file, violations);
     auditShellFile(file, violations);
   }
+  auditDeadCss(files, violations, wholeTree);
   return {
     ok: violations.length === 0,
     violations,
@@ -415,7 +475,7 @@ export function auditWebSource(files: VisualQaFile[]): VisualQaResult {
       );
     }
   }
-  const patch = auditWebPatch(files);
+  const patch = auditWebPatch(files, true);
   violations.push(...patch.violations);
 
   const app = byPath.get('apps/web/src/App.tsx')?.content ?? '';

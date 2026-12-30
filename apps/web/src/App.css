@@ -1,1 +1,9 @@
-.vyntheryx-luxury { background: radial-gradient(circle at top, #0d1117 0%, #010409 100%); color: #f0f6fc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; min-height: 100vh; padding: 2rem; box-sizing: border-box; } @media (max-width: 768px) { .vyntheryx-luxury { padding: 1rem; } }
+/*
+ * Intentionally no rules here. The web app's global styles live in
+ * index.css (the only stylesheet main.tsx imports). Bot commit
+ * 0979e1e added an unimported .vyntheryx-luxury rule here as a #50
+ * redesign slice; nothing imported this file and no element used
+ * the class, so the site never changed. Visual QA now rejects dead
+ * CSS (visual-dead-css): import the stylesheet and use its classes
+ * in the same patch, or put global rules in index.css.
+ */

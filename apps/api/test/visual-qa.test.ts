@@ -163,4 +163,41 @@ describe('visual QA gate (da61a3d regression)', () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.violations, null, 2));
   });
+
+  it('rejects dead CSS that nothing imports or uses (0979e1e regression)', () => {
+    // Bot shipped .vyntheryx-luxury in App.css as a #50 slice; main.tsx
+    // imports only index.css and no element used the class, so the
+    // site never changed while the patch scored 100/100.
+    const dead = auditWebPatch([
+      {
+        relativePath: 'apps/web/src/App.css',
+        content: '.vyntheryx-luxury { color: #fff; }',
+      },
+    ]);
+    assert.equal(dead.ok, false);
+    assert.ok(dead.violations.some((v) => v.rule === 'visual-dead-css'));
+    const wired = auditWebPatch([
+      {
+        relativePath: 'apps/web/src/App.css',
+        content: '.vyntheryx-luxury { color: #fff; }',
+      },
+      {
+        relativePath: 'apps/web/src/components/Hero.tsx',
+        content:
+          "import '../App.css'; export const Hero = () => <section className=\"vyntheryx-luxury\" />;",
+      },
+    ]);
+    assert.equal(
+      wired.violations.some((v) => v.rule === 'visual-dead-css'),
+      false,
+      JSON.stringify(wired.violations),
+    );
+    const commentOnly = auditWebPatch([
+      {
+        relativePath: 'apps/web/src/App.css',
+        content: '/* global styles live in index.css */',
+      },
+    ]);
+    assert.equal(commentOnly.ok, true);
+  });
 });
