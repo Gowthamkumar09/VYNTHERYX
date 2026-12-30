@@ -23,7 +23,7 @@ export function ProviderSetupBanner({
           </p>
         </div>
       </div>
-      <button
+      <button type="button"
         onClick={onOpenProviders}
         className="inline-flex items-center gap-1.5 shrink-0 px-3.5 py-2 rounded-lg bg-amber-400 text-slate-950 font-semibold text-xs hover:bg-amber-300 transition cursor-pointer"
       >

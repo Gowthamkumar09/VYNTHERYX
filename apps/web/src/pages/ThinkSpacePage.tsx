@@ -345,7 +345,7 @@ export function ThinkSpacePage({
               </option>
             ))}
           </select>
-          <button
+          <button type="button"
             onClick={() => setShowNewSpace((v) => !v)}
             className="px-2.5 py-1.5 rounded-lg border border-slate-700/80 text-xs text-slate-300 hover:text-white cursor-pointer"
           >
@@ -371,7 +371,7 @@ export function ThinkSpacePage({
         )}
 
         <div className="flex items-center rounded-xl bg-[#07090F] border border-slate-800 p-0.5 ml-auto sm:ml-2">
-          <button
+          <button type="button"
             onClick={() => setViewTab('lab')}
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${
               viewTab === 'lab'
@@ -382,7 +382,7 @@ export function ThinkSpacePage({
             <FlaskConical className="w-3.5 h-3.5" />
             8-Role Innovation Lab
           </button>
-          <button
+          <button type="button"
             onClick={() => setViewTab('canvas')}
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium cursor-pointer ${
               viewTab === 'canvas'
@@ -397,14 +397,14 @@ export function ThinkSpacePage({
 
         {viewTab === 'canvas' && (
           <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-            <button
+            <button type="button"
               onClick={() => void handleAddNode('hypothesis')}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-200 text-xs cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Node
             </button>
-            <button
+            <button type="button"
               disabled={selectedIds.length === 0}
               onClick={() => setConnectFromId(selectedIds[0] ?? null)}
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer disabled:opacity-40 ${
@@ -431,7 +431,7 @@ export function ThinkSpacePage({
                 <option value="depends_on">depends_on</option>
               </select>
             )}
-            <button
+            <button type="button"
               disabled={selectedIds.length === 0 || aiLoading !== null}
               onClick={() => void handleAiAction('expand')}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 text-xs disabled:opacity-40 cursor-pointer"
@@ -439,21 +439,21 @@ export function ThinkSpacePage({
               {aiLoading === 'expand' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitBranch className="w-3.5 h-3.5" />}
               Expand
             </button>
-            <button
+            <button type="button"
               disabled={selectedIds.length === 0 || aiLoading !== null}
               onClick={() => void handleAiAction('alternatives')}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 text-xs disabled:opacity-40 cursor-pointer"
             >
               Alternatives
             </button>
-            <button
+            <button type="button"
               disabled={selectedIds.length === 0 || aiLoading !== null}
               onClick={() => void handleAiAction('critique')}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs disabled:opacity-40 cursor-pointer"
             >
               Critique
             </button>
-            <button
+            <button type="button"
               disabled={selectedIds.length === 0 || aiLoading !== null}
               onClick={() => void handleAiAction('synthesize')}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-500/20 border border-violet-500/40 text-violet-200 text-xs disabled:opacity-40 cursor-pointer"
@@ -461,7 +461,7 @@ export function ThinkSpacePage({
               <Sparkles className="w-3.5 h-3.5" />
               Synthesize
             </button>
-            <button
+            <button type="button"
               disabled={nodes.length === 0}
               onClick={() => {
                 const picked =
@@ -561,7 +561,7 @@ export function ThinkSpacePage({
           {labSessions.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               {labSessions.map((ls) => (
-                <button
+                <button type="button"
                   key={ls.id}
                   onClick={() => setActiveLab(ls)}
                   className={`px-3 py-1.5 rounded-xl text-xs border cursor-pointer ${
@@ -646,7 +646,7 @@ export function ThinkSpacePage({
                         ? `Converted to App ID: ${activeLab.convertedAppId}`
                         : 'Ready to convert into an executable application'}
                     </span>
-                    <button
+                    <button type="button"
                       onClick={() =>
                         onConvertIdeaToProject(
                           `${activeLab.idea}\n\nRecommended Architecture & Scope:\n${activeLab.finalRecommendation}\n\nRoadmap:\n${activeLab.implementationRoadmap.join('\n')}`,
@@ -745,7 +745,7 @@ export function ThinkSpacePage({
             onPointerUp={handlePointerUp}
           >
             <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1 rounded-xl border border-slate-800 bg-[#0C1018]/90 px-2 py-1 backdrop-blur">
-              <button
+              <button type="button"
                 onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.1).toFixed(2))))}
                 className="p-1 text-slate-400 hover:text-white cursor-pointer"
               >
@@ -754,13 +754,13 @@ export function ThinkSpacePage({
               <span className="font-mono text-[11px] text-slate-300 px-1.5">
                 {Math.round(zoom * 100)}%
               </span>
-              <button
+              <button type="button"
                 onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))}
                 className="p-1 text-slate-400 hover:text-white cursor-pointer"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
-              <button
+              <button type="button"
                 onClick={() => {
                   setZoom(1);
                   setPan({ x: 0, y: 0 });
@@ -877,7 +877,7 @@ export function ThinkSpacePage({
                 <div className="text-xs font-semibold text-white">
                   {selectedIds.length} Nodes Selected
                 </div>
-                <button
+                <button type="button"
                   onClick={() => void handleDeleteSelected()}
                   className="inline-flex items-center gap-1.5 text-xs text-rose-300 cursor-pointer"
                 >
@@ -891,7 +891,7 @@ export function ThinkSpacePage({
                   <span className="text-[11px] font-mono uppercase text-slate-400">
                     Node Inspector
                   </span>
-                  <button
+                  <button type="button"
                     onClick={() => void handleDeleteSelected()}
                     className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
                   >

@@ -28,7 +28,7 @@ export function auditFrontendMarkup(html, file = 'index.html') {
       add('img-alt-empty', 'low', 'Image has empty alt without role="presentation"; confirm it is purely decorative.', m.index);
     }
   }
-  if (/<html(?![^>]*\blang=)/i.test(src)) {
+  if (/<html(?=[\s>])(?![^>]*\blang=)/i.test(src)) {
     add('html-lang', 'low', 'Root <html> element missing lang attribute.');
   }
 

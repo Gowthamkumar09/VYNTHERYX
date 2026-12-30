@@ -45,7 +45,7 @@ export function IssueScoutPage() {
           )}
           {state?.error && <p className="text-xs text-amber-300 mt-1">Scout error: {state.error}</p>}
         </div>
-        <button
+        <button type="button"
           onClick={run}
           disabled={busy === 'scout'}
           className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
@@ -73,11 +73,11 @@ export function IssueScoutPage() {
                 </span>
               )}
             </div>
-            <a href={issue.url} target="_blank" rel="noreferrer" className="mt-2 block font-medium text-white hover:underline">
+            <a href={issue.url} target="_blank" rel="noreferrer noopener noreferrer" className="mt-2 block font-medium text-white hover:underline">
               {issue.title}
             </a>
             <p className="mt-1 text-xs text-slate-400">{(issue.reasons ?? []).join(' · ')}</p>
-            <button
+            <button type="button"
               onClick={() => propose(issue.url)}
               disabled={busy === issue.url}
               className="mt-3 rounded-full border border-slate-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
@@ -95,7 +95,7 @@ export function IssueScoutPage() {
           <h2 className="text-sm font-semibold text-white">Solver proposals (awaiting your approval)</h2>
           {state.proposals.map((p: any) => (
             <article key={p.issueUrl} className="rounded-2xl border border-amber-400/30 bg-slate-900/60 p-4">
-              <a href={p.issueUrl} target="_blank" rel="noreferrer" className="text-sm font-medium text-amber-200 hover:underline">
+              <a href={p.issueUrl} target="_blank" rel="noreferrer noopener noreferrer" className="text-sm font-medium text-amber-200 hover:underline">
                 {p.issueUrl}
               </a>
               <p className="mt-2 text-sm text-slate-200">{p.summary}</p>

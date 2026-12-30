@@ -450,7 +450,7 @@ export function AppFactoryLibraryPage({
               <p className="text-xs text-slate-500">
                 Use Create Application or trigger the Automation Center to generate your first tested application.
               </p>
-              <button
+              <button type="button"
                 onClick={() => onNavigate('create_app')}
                 className="mt-2 px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
               >
@@ -477,7 +477,7 @@ export function AppFactoryLibraryPage({
                       applications/{app.slug} · <span className="text-cyan-300">{app.language || 'nodejs'}</span> · {app.category}
                     </div>
                   </div>
-                  <button
+                  <button type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       void handleDelete(app.id);
@@ -509,7 +509,7 @@ export function AppFactoryLibraryPage({
                     <a
                       href={app.previewUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noreferrer noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
                       className="text-cyan-400 hover:underline inline-flex items-center gap-1 ml-auto"
                     >
@@ -543,7 +543,7 @@ export function AppFactoryLibraryPage({
                 </div>
 
                 {selectedApp.deploymentStatus === 'running_local' ? (
-                  <button
+                  <button type="button"
                     disabled={busyAppId === selectedApp.id}
                     onClick={() => void handleStop(selectedApp.id)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-200 text-xs font-medium cursor-pointer"
@@ -552,7 +552,7 @@ export function AppFactoryLibraryPage({
                     Stop Preview
                   </button>
                 ) : (
-                  <button
+                  <button type="button"
                     disabled={busyAppId === selectedApp.id}
                     onClick={() => void handleStart(selectedApp.id)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 text-xs font-medium cursor-pointer"
@@ -562,7 +562,7 @@ export function AppFactoryLibraryPage({
                   </button>
                 )}
 
-                <button
+                <button type="button"
                   disabled={busyAppId === selectedApp.id}
                   onClick={() => void handleScan(selectedApp.id)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 text-xs hover:border-amber-500/50 cursor-pointer"
@@ -571,7 +571,7 @@ export function AppFactoryLibraryPage({
                   Bug Scan
                 </button>
 
-                <button
+                <button type="button"
                   disabled={busyAppId === selectedApp.id}
                   onClick={() => void handleCommit(selectedApp.id)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 text-xs hover:border-cyan-500/50 cursor-pointer"
@@ -580,7 +580,7 @@ export function AppFactoryLibraryPage({
                   Commit
                 </button>
 
-                <button
+                <button type="button"
                   disabled={busyAppId === selectedApp.id}
                   onClick={() => void handleDeploy(selectedApp.id)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 text-xs hover:border-violet-500/50 cursor-pointer"
@@ -600,7 +600,7 @@ export function AppFactoryLibraryPage({
                     ['preview', 'Live Preview', ExternalLink],
                   ] as const
                 ).map(([id, label, Icon]) => (
-                  <button
+                  <button type="button"
                     key={id}
                     onClick={() => setInspectorTab(id)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs cursor-pointer ${
@@ -625,7 +625,7 @@ export function AppFactoryLibraryPage({
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                     <div className="md:col-span-4 space-y-1 border-r border-slate-800 pr-2">
                       {files.map((f) => (
-                        <button
+                        <button type="button"
                           key={f.path}
                           onClick={() => void selectFile(f.path)}
                           className={`w-full text-left px-2.5 py-1.5 rounded-lg font-mono text-[11px] truncate cursor-pointer ${
@@ -681,7 +681,7 @@ export function AppFactoryLibraryPage({
                           <a
                             href={selectedApp.previewUrl}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noreferrer noopener noreferrer"
                             className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
                           >
                             Open Tab
@@ -697,7 +697,7 @@ export function AppFactoryLibraryPage({
                     ) : (
                       <div className="p-8 text-center text-xs text-slate-400 space-y-2">
                         <div>Application runtime is currently stopped.</div>
-                        <button
+                        <button type="button"
                           onClick={() => void handleStart(selectedApp.id)}
                           className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold cursor-pointer"
                         >

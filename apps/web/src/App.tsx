@@ -241,7 +241,7 @@ export function App() {
 
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <header className="lg:hidden h-14 px-4 border-b border-slate-800/80 bg-[#0A0E17] flex items-center justify-between shrink-0">
-          <button
+          <button type="button"
             onClick={() => setMobileNavOpen(true)}
             className="p-2 -ml-2 rounded-lg text-slate-300 hover:text-white"
             aria-label="Open menu"

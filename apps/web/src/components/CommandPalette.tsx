@@ -88,7 +88,7 @@ export function CommandPalette({
             placeholder="Jump to any VYNTHERYX subsystem..."
             className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
-          <button
+          <button type="button"
             onClick={onClose}
             className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400"
           >
@@ -99,7 +99,7 @@ export function CommandPalette({
           {filtered.map((cmd) => {
             const Icon = cmd.icon;
             return (
-              <button
+              <button type="button"
                 key={cmd.id}
                 onClick={() => {
                   onNavigate(cmd.id);

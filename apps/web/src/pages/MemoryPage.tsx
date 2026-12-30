@@ -167,7 +167,7 @@ export function MemoryPage({ workspaceId }: { workspaceId: string }) {
                       </span>
                     )}
                   </div>
-                  <button
+                  <button type="button"
                     onClick={() => void handleDelete(item.id)}
                     className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
                   >

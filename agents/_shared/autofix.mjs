@@ -252,7 +252,7 @@ export function autofixFrontendMarkup(html, file = 'index.html') {
   if (/<(input|select|textarea)\b/i.test(src)) {
     refused.push({ rule: 'form-label', reason: 'Label text is user-facing copy; a human must name the field. Placeholder is not a label.' });
   }
-  src = src.replace(/<html(?![^>]*\blang=)([^>]*)>/i, (m, rest) => {
+  src = src.replace(/<html(?=[\s>])(?![^>]*\blang=)([^>]*)>/i, (m, rest) => {
     applied.push({ rule: 'html-lang', before: m, after: `<html lang="en"${rest}>` });
     return `<html lang="en"${rest}>`;
   });

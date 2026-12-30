@@ -144,7 +144,7 @@ export function GithubEcosystemPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <button type="button"
             disabled={busyAction !== null}
             onClick={() =>
               void runAction('sync', async () => {
@@ -160,7 +160,7 @@ export function GithubEcosystemPage({
             Sync GitHub
           </button>
 
-          <button
+          <button type="button"
             disabled={busyAction !== null}
             onClick={() => setShowIssueModal(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 text-xs text-slate-200 hover:border-violet-500/50 cursor-pointer"
@@ -169,7 +169,7 @@ export function GithubEcosystemPage({
             New Issue
           </button>
 
-          <button
+          <button type="button"
             disabled={busyAction !== null}
             onClick={() =>
               void runAction('topics', async () => {
@@ -184,7 +184,7 @@ export function GithubEcosystemPage({
             Apply Topics
           </button>
 
-          <button
+          <button type="button"
             disabled={busyAction !== null}
             onClick={() =>
               void runAction('consolidate', async () => {
@@ -204,7 +204,7 @@ export function GithubEcosystemPage({
             Consolidate & Archive Legacy Bots
           </button>
 
-          <button
+          <button type="button"
             disabled={busyAction !== null}
             onClick={() =>
               void runAction('daily', async () => {
@@ -262,7 +262,7 @@ export function GithubEcosystemPage({
                 <a
                   href={ov?.mainRepo.htmlUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noreferrer noopener noreferrer"
                   className="font-display text-base font-bold text-white hover:text-cyan-300 inline-flex items-center gap-1.5"
                 >
                   {ov?.mainRepo.fullName}
@@ -279,7 +279,7 @@ export function GithubEcosystemPage({
                     <a
                       href={ov.mainRepo.latestCommitUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noreferrer noopener noreferrer"
                       className="text-cyan-300 hover:underline"
                     >
                       {ov.mainRepo.latestCommitSha}
@@ -320,7 +320,7 @@ export function GithubEcosystemPage({
                     <a
                       href={ov.mainRepo.latestWorkflow.htmlUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noreferrer noopener noreferrer"
                       className="text-emerald-300 hover:underline"
                     >
                       {ov.mainRepo.latestWorkflow.name} (
@@ -404,7 +404,7 @@ export function GithubEcosystemPage({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">AI Provider</span>
-                  <button
+                  <button type="button"
                     onClick={() => onNavigate('settings')}
                     className="cursor-pointer"
                   >
@@ -449,7 +449,7 @@ export function GithubEcosystemPage({
                       <a
                         href={bot.htmlUrl}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noreferrer noopener noreferrer"
                         className="font-semibold text-xs text-cyan-300 hover:underline inline-flex items-center gap-1"
                       >
                         {bot.repoName}
@@ -503,7 +503,7 @@ export function GithubEcosystemPage({
                         <a
                           href={iss.htmlUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noreferrer noopener noreferrer"
                           className="font-medium text-slate-100 hover:text-cyan-300 truncate"
                         >
                           #{iss.issueNumber} {iss.title}
@@ -542,7 +542,7 @@ export function GithubEcosystemPage({
                         <a
                           href={c.url}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noreferrer noopener noreferrer"
                           className="text-cyan-300 hover:underline shrink-0"
                         >
                           {c.sha}
@@ -567,7 +567,7 @@ export function GithubEcosystemPage({
                       <a
                         href={pr.url}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noreferrer noopener noreferrer"
                         className="text-violet-300 hover:underline truncate"
                       >
                         PR #{pr.number}: {pr.title}
@@ -674,7 +674,7 @@ export function GithubEcosystemPage({
                             <a
                               href={it.issueUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noreferrer noopener noreferrer"
                               className="text-violet-300 hover:underline"
                             >
                               Issue #{it.issueNumber}
@@ -684,7 +684,7 @@ export function GithubEcosystemPage({
                             <a
                               href={it.commitUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noreferrer noopener noreferrer"
                               className="text-emerald-300 hover:underline"
                             >
                               {it.commitSha}

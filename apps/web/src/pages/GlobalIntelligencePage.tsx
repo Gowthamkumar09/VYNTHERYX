@@ -125,7 +125,7 @@ export function GlobalIntelligencePage({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button
+          <button type="button"
             disabled={busy !== null}
             onClick={() => void handleDiagnosticAction('discover')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-700 bg-[#0C1018] text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer disabled:opacity-40"
@@ -137,7 +137,7 @@ export function GlobalIntelligencePage({
             )}
             Run Discovery Pass
           </button>
-          <button
+          <button type="button"
             disabled={busy !== null}
             onClick={() => void handleDiagnosticAction('execute')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-slate-950 text-xs font-semibold hover:brightness-110 cursor-pointer disabled:opacity-40"
@@ -324,7 +324,7 @@ export function GlobalIntelligencePage({
                     <a
                       href={prob.sourceUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noreferrer noopener noreferrer"
                       className="text-cyan-400 hover:underline inline-flex items-center gap-1"
                     >
                       {prob.sourceName}
@@ -343,7 +343,7 @@ export function GlobalIntelligencePage({
                     <span className="font-mono text-slate-500">Decision Rationale:</span>
                     <div className="text-slate-300 mt-0.5">{prob.decisionRationale}</div>
                     {prob.linkedAppId && (
-                      <button
+                      <button type="button"
                         onClick={() => onNavigate('library')}
                         className="mt-1 text-emerald-400 font-mono hover:underline cursor-pointer"
                       >

@@ -137,3 +137,12 @@ test('JS: regex literals are never rewritten or flagged as eval', () => {
   assert.equal(applied.length, 1);
   assert.equal(refused.length, 0);
 });
+
+test('frontend: <HTMLDivElement> generic is not the <html> root element', async () => {
+  const { autofixFrontendMarkup } = await import('../autofix.mjs');
+  const src = 'const r = useRef<HTMLDivElement | null>(null);\n<button onClick={go}>Go</button>\n';
+  const { fixedSource, applied } = autofixFrontendMarkup(src, 'Page.tsx');
+  assert.ok(fixedSource.includes('useRef<HTMLDivElement | null>'));
+  assert.ok(!applied.some((a) => a.rule === 'html-lang'));
+  assert.ok(fixedSource.includes('<button type="button"'));
+});

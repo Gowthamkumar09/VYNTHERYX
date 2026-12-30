@@ -111,7 +111,7 @@ export function Sidebar({
     <div className="flex flex-col h-full w-64 bg-[#0A0E17] border-r border-slate-800/80 select-none">
       <div className="relative h-14 px-4 flex items-center justify-center border-b border-slate-800/80 shrink-0">
         <VyntheryxLogo size={36} />
-        <button
+        <button type="button"
           onClick={onCloseMobile}
           className="lg:hidden absolute right-3 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60"
           aria-label="Close navigation"
@@ -125,7 +125,7 @@ export function Sidebar({
           <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
             Workspace
           </span>
-          <button
+          <button type="button"
             onClick={onCreateWorkspace}
             className="inline-flex items-center gap-1 text-[10px] font-mono text-cyan-400 hover:text-cyan-300 cursor-pointer"
           >
@@ -160,7 +160,7 @@ export function Sidebar({
                 const Icon = item.icon;
                 const active = activeSection === item.id;
                 return (
-                  <button
+                  <button type="button"
                     key={item.id}
                     onClick={() => {
                       onSelectSection(item.id);
@@ -195,7 +195,7 @@ export function Sidebar({
       </nav>
 
       <div className="p-3 border-t border-slate-800/80 space-y-2 shrink-0">
-        <button
+        <button type="button"
           onClick={onOpenCommandPalette}
           className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 text-xs text-slate-400 hover:text-slate-200 hover:border-slate-700 transition cursor-pointer"
         >

@@ -250,7 +250,7 @@ export function WorkforceMissionsPage({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
+            <button type="button"
               disabled={verifyingModules}
               onClick={async () => {
                 setVerifyingModules(true);
@@ -276,14 +276,14 @@ export function WorkforceMissionsPage({
                 ? `Verified ${verifySummary.passed}/${verifySummary.total} Agents`
                 : `Run All ${modularAgents.length || agents.length} Agent Tests`}
             </button>
-            <button
+            <button type="button"
               onClick={() => setShowAgentModal(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               New Custom Agent
             </button>
-            <button
+            <button type="button"
               onClick={() => onNavigate('missions')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-700 text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer"
             >
@@ -319,7 +319,7 @@ export function WorkforceMissionsPage({
                     </div>
                   </div>
                   {!a.isBuiltin && (
-                    <button
+                    <button type="button"
                       onClick={() => void handleDeleteAgent(a.id)}
                       className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
                     >
@@ -479,7 +479,7 @@ export function WorkforceMissionsPage({
             </div>
           ) : (
             runs.map((r) => (
-              <button
+              <button type="button"
                 key={r.id}
                 onClick={() => {
                   setActiveRun(r);

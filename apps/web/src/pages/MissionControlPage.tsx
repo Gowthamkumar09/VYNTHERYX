@@ -147,7 +147,7 @@ export function MissionControlPage() {
             placeholder="e.g. Improve dashboard security and tests"
             className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-cyan-500/60"
           />
-          <button
+          <button type="button"
             onClick={plan}
             disabled={busy || !goal.trim()}
             className="rounded-xl bg-cyan-500/90 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-sm font-semibold px-4 py-2 cursor-pointer"
@@ -166,14 +166,14 @@ export function MissionControlPage() {
         {notice && <p className="text-sm text-emerald-300">{notice}</p>}
         {currentId && tasks.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            <button
+            <button type="button"
               onClick={() => act(currentId, 'approve')}
               disabled={busy}
               className="rounded-xl bg-emerald-500/90 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-sm font-semibold px-4 py-2 cursor-pointer"
             >
               Approve &amp; Queue
             </button>
-            <button
+            <button type="button"
               onClick={() => act(currentId, 'reject')}
               disabled={busy}
               className="rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-sm font-semibold px-4 py-2 cursor-pointer"
@@ -214,7 +214,7 @@ export function MissionControlPage() {
       <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-white">Execution queue</h2>
-          <button
+          <button type="button"
             onClick={() => void refreshMissions()}
             className="rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer"
           >
@@ -243,7 +243,7 @@ export function MissionControlPage() {
                 <a
                   href={mission.issue.url}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noreferrer noopener noreferrer"
                   className="text-[11px] text-cyan-300 underline"
                 >
                   GitHub issue #{mission.issue.number}
@@ -254,20 +254,20 @@ export function MissionControlPage() {
             <div className="flex flex-wrap gap-2">
               {mission.status === 'planned' && (
                 <>
-                  <button onClick={() => act(mission.id, 'approve')} disabled={busy} className="rounded-lg bg-emerald-500/90 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Approve &amp; Queue</button>
-                  <button onClick={() => act(mission.id, 'reject')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Reject</button>
+                  <button type="button" onClick={() => act(mission.id, 'approve')} disabled={busy} className="rounded-lg bg-emerald-500/90 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Approve &amp; Queue</button>
+                  <button type="button" onClick={() => act(mission.id, 'reject')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Reject</button>
                 </>
               )}
               {(mission.status === 'queued' || mission.status === 'approved') && (
                 <>
                   {!mission.issue && (
-                    <button onClick={() => act(mission.id, 'retry')} disabled={busy} className="rounded-lg bg-amber-500/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Retry GitHub bridge</button>
+                    <button type="button" onClick={() => act(mission.id, 'retry')} disabled={busy} className="rounded-lg bg-amber-500/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Retry GitHub bridge</button>
                   )}
-                  <button onClick={() => act(mission.id, 'cancel')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Cancel</button>
+                  <button type="button" onClick={() => act(mission.id, 'cancel')} disabled={busy} className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold px-3 py-1.5 cursor-pointer">Cancel</button>
                 </>
               )}
               {mission.status === 'failed' && (
-                <button onClick={() => act(mission.id, 'retry')} disabled={busy} className="rounded-lg bg-amber-500/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Retry queue</button>
+                <button type="button" onClick={() => act(mission.id, 'retry')} disabled={busy} className="rounded-lg bg-amber-500/90 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-semibold px-3 py-1.5 cursor-pointer">Retry queue</button>
               )}
             </div>
           </div>

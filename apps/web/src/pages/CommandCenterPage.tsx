@@ -213,14 +213,14 @@ export function CommandCenterPage({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
+            <button type="button"
               onClick={() => onNavigate('automation')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/35 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/30 cursor-pointer"
             >
               Open Automation Center
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
-            <button
+            <button type="button"
               onClick={() => onNavigate('global_intel')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
             >
@@ -256,7 +256,7 @@ export function CommandCenterPage({
               badge: 'Gowthamkumar09/VYNTHERYX',
             },
           ].map((tile) => (
-            <button
+            <button type="button"
               key={tile.id}
               onClick={() => onNavigate(tile.id)}
               className="group min-w-0 overflow-hidden text-left rounded-2xl border border-slate-800 bg-[#0C1018] p-5 hover:border-cyan-500/40 transition cursor-pointer flex flex-col justify-between gap-3"
@@ -288,7 +288,7 @@ export function CommandCenterPage({
                 Recent Engineering Reports
               </h2>
             </div>
-            <button
+            <button type="button"
               onClick={() => onNavigate('history')}
               className="text-[11px] font-mono text-cyan-400 hover:underline cursor-pointer"
             >

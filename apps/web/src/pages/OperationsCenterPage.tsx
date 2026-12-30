@@ -200,7 +200,7 @@ export function OperationsCenterPage({
                 Executes autonomously every day at 06:00 AM IST (Asia/Kolkata) with SQLite locking, duplicate prevention, and persisted engineering reports.
               </p>
             </div>
-            <button
+            <button type="button"
               disabled={triggering}
               onClick={() => void handleTriggerScheduler()}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 text-slate-950 text-xs font-semibold hover:brightness-110 disabled:opacity-50 cursor-pointer"
@@ -313,7 +313,7 @@ export function OperationsCenterPage({
                         )}
                       </div>
                       {(j.status === 'failed' || j.status === 'dead_letter') && (
-                        <button
+                        <button type="button"
                           onClick={async () => {
                             await api.retryQueueJob(j.id);
                             await loadData();
@@ -386,7 +386,7 @@ export function OperationsCenterPage({
                 Detects build, syntax, test, and runtime defects, repairs on isolated branches, runs regression verification, and rolls back unverified patches.
               </p>
             </div>
-            <button
+            <button type="button"
               disabled={busyId === 'scan_all' || apps.length === 0}
               onClick={() => void handleScanAll()}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-semibold hover:bg-amber-300 disabled:opacity-40 cursor-pointer"
@@ -435,7 +435,7 @@ export function OperationsCenterPage({
                     </div>
 
                     {bug.status !== 'resolved' && (
-                      <button
+                      <button type="button"
                         disabled={busyId === bug.id}
                         onClick={() => void handleRepairBug(bug.id)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
@@ -489,14 +489,14 @@ export function OperationsCenterPage({
             </div>
             <div className="flex items-center gap-2">
               {!ghStatus.localGitInitialized && (
-                <button
+                <button type="button"
                   onClick={() => void handleInitGit()}
                   className="px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
                 >
                   Initialize Local Git
                 </button>
               )}
-              <button
+              <button type="button"
                 onClick={() => void loadData()}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 text-xs text-slate-200 cursor-pointer"
               >
@@ -588,7 +588,7 @@ export function OperationsCenterPage({
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button
+                      <button type="button"
                         disabled={
                           busyId === app.id ||
                           app.buildStatus !== 'passed' ||
@@ -600,7 +600,7 @@ export function OperationsCenterPage({
                         <GitCommit className="w-3.5 h-3.5 text-cyan-400" />
                         Commit Local
                       </button>
-                      <button
+                      <button type="button"
                         disabled={
                           busyId === app.id ||
                           app.buildStatus !== 'passed' ||
@@ -668,7 +668,7 @@ export function OperationsCenterPage({
                 </div>
               ) : (
                 reports.map((rep) => (
-                  <button
+                  <button type="button"
                     key={rep.id}
                     onClick={() => setSelectedReport(rep)}
                     className={`w-full text-left rounded-2xl border p-3.5 cursor-pointer ${

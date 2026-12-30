@@ -264,7 +264,7 @@ export function CognitiveEnginePage({
           <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
             AI Sessions
           </span>
-          <button
+          <button type="button"
             onClick={() => {
               setActiveSessionId(null);
               setSteps([]);
@@ -298,7 +298,7 @@ export function CognitiveEnginePage({
                     {s.mode || 'auto'} · {s.status}
                   </div>
                 </div>
-                <button
+                <button type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     void handleDeleteSession(s.id);
@@ -453,7 +453,7 @@ export function CognitiveEnginePage({
                       : 'border-slate-800/90 bg-[#0C1018]'
                   }`}
                 >
-                  <button
+                  <button type="button"
                     onClick={() => toggleStep(step)}
                     className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
                   >

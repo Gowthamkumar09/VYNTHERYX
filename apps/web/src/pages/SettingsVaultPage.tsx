@@ -374,7 +374,7 @@ export function SettingsVaultPage({
                     {p.lastTestStatus && (
                       <StatusBadge status={p.lastTestStatus} size="xs" />
                     )}
-                    <button
+                    <button type="button"
                       onClick={() => void handleTest(p.id)}
                       disabled={testingId === p.id}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-xs text-slate-200 cursor-pointer"
@@ -387,7 +387,7 @@ export function SettingsVaultPage({
                       Test Live
                     </button>
                     {p.source === 'database' && !p.isDefault && (
-                      <button
+                      <button type="button"
                         onClick={() =>
                           void api
                             .updateProvider(p.id, { isDefault: true })
@@ -399,7 +399,7 @@ export function SettingsVaultPage({
                       </button>
                     )}
                     {p.source === 'database' && (
-                      <button
+                      <button type="button"
                         onClick={() =>
                           void api.deleteProvider(p.id).then(onRefresh)
                         }

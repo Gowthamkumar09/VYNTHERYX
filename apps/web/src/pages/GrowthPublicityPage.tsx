@@ -239,7 +239,7 @@ export function GrowthPublicityPage({
             ['analytics', 'Growth Analytics', BarChart3],
           ] as const
         ).map(([id, label, Icon]) => (
-          <button
+          <button type="button"
             key={id}
             onClick={() => setSubTab(id)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs cursor-pointer transition ${
@@ -263,7 +263,7 @@ export function GrowthPublicityPage({
           <p className="text-xs text-slate-500">
             The Growth & Publicity Engine operates on real applications in your Application Library.
           </p>
-          <button
+          <button type="button"
             onClick={() => onNavigate('create_app')}
             className="mt-2 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold cursor-pointer"
           >
@@ -274,7 +274,7 @@ export function GrowthPublicityPage({
         <>
           {/* Quick Action Strip for Selected App */}
           <div className="flex flex-wrap gap-2">
-            <button
+            <button type="button"
               disabled={busyAction !== null}
               onClick={() =>
                 void runAction('optimize', () =>
@@ -291,7 +291,7 @@ export function GrowthPublicityPage({
               Audit README & Optimize SEO
             </button>
 
-            <button
+            <button type="button"
               disabled={busyAction !== null}
               onClick={() =>
                 void runAction('campaign', () =>
@@ -308,7 +308,7 @@ export function GrowthPublicityPage({
               Generate 7-Channel Launch Campaign
             </button>
 
-            <button
+            <button type="button"
               disabled={busyAction !== null}
               onClick={() =>
                 void runAction('studio', () =>
@@ -325,7 +325,7 @@ export function GrowthPublicityPage({
               Generate SVG Banners & Demo Script
             </button>
 
-            <button
+            <button type="button"
               disabled={busyAction !== null}
               onClick={() =>
                 void runAction('analytics', () =>
@@ -472,7 +472,7 @@ export function GrowthPublicityPage({
                             Target: {new Date(c.scheduledFor).toLocaleDateString()}
                           </span>
                         )}
-                        <button
+                        <button type="button"
                           onClick={() =>
                             void runAction(`approve_${c.id}`, () =>
                               api.updateGrowthCampaignStatus(c.id, 'approved'),
@@ -483,7 +483,7 @@ export function GrowthPublicityPage({
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Approve
                         </button>
-                        <button
+                        <button type="button"
                           onClick={() =>
                             void runAction(`reject_${c.id}`, () =>
                               api.updateGrowthCampaignStatus(c.id, 'rejected'),
@@ -534,7 +534,7 @@ export function GrowthPublicityPage({
                           {asset.assetType} · {asset.mimeType}
                         </div>
                       </div>
-                      <button
+                      <button type="button"
                         onClick={() => downloadAsset(asset)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-200 hover:border-cyan-500/50 cursor-pointer"
                       >
