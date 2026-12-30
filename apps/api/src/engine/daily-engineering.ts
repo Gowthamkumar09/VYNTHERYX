@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -18,6 +19,8 @@ import {
   formatGuardrailViolations,
   isWebsiteDesignTask,
   SMALL_SLICE_PROMPT_CONTRACT,
+  type BuildArtifactEvidence,
+  type CompletionEvidence,
 } from './patch-guardrails.js';
 import { acquireRunLock, appendDailyReport } from './run-lock.js';
 import {
@@ -256,6 +259,33 @@ export function readWebSourceFiles(repoPath: string): VisualQaFile[] {
   };
   walk(srcDir);
   return files;
+}
+
+/**
+ * Hash real build outputs after `npm run build`. Empty/missing outputs
+ * yield no artifact, so closure is mechanically refused (final-no).
+ */
+export function collectBuildArtifacts(
+  repoPath: string,
+): BuildArtifactEvidence[] {
+  const candidates = [
+    'apps/web/dist/index.html',
+    'apps/api/dist/index.js',
+    'packages/shared/dist/index.js',
+  ];
+  const out: BuildArtifactEvidence[] = [];
+  for (const rel of candidates) {
+    const full = path.join(repoPath, rel);
+    if (!fs.existsSync(full)) continue;
+    const buf = fs.readFileSync(full);
+    if (buf.length === 0) continue;
+    out.push({
+      path: rel,
+      bytes: buf.length,
+      sha256: createHash('sha256').update(buf).digest('hex'),
+    });
+  }
+  return out;
 }
 
 /**
@@ -1125,6 +1155,9 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           > & { data: ProposedPatch };
           let changedRelPaths: string[] = [];
           let verifyOut = '';
+          let buildArtifacts: BuildArtifactEvidence[] = [];
+          let typecheckPassed = false;
+          let testsPassedEvidence = false;
           let repairFeedback = '';
           let skipTask = false;
           for (let attempt = 0; attempt < 2; attempt++) {
@@ -1487,17 +1520,26 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
               targetRepoInfo.path,
               60000,
             );
+            typecheckPassed = true;
             const tr = await runNpmCommand(['test'], targetRepoInfo.path, 90000);
-            let webBuildOut = '';
-            if (webTouched) {
-              const wb = await runNpmCommand(
-                ['run', 'build', '--workspace=@vyntheryx/web'],
-                targetRepoInfo.path,
-                120000,
+            testsPassedEvidence = true;
+            // Build ALWAYS (not only web patches): closure requires a
+            // real hashed build artifact, so a patch that breaks the
+            // build can neither ship as done nor close its issue.
+            const wb = await runNpmCommand(
+              ['run', 'build'],
+              targetRepoInfo.path,
+              180000,
+            );
+            buildArtifacts = collectBuildArtifacts(targetRepoInfo.path);
+            if (buildArtifacts.length === 0) {
+              throw new Error(
+                'Build produced no dist artifact (apps/web/dist/index.html, apps/api/dist/index.js, packages/shared/dist/index.js); refusing fake-done.',
               );
-              webBuildOut = wb.stdout;
             }
-            verifyOut = `${visualQaLine}\n${tc.stdout}\n${tr.stdout}\n${webBuildOut}`.trim();
+            const artifactLine = `Build artifacts: ${buildArtifacts.map((a) => `${a.path} ${a.bytes}B sha256:${a.sha256}`).join('; ')}`;
+            log(`task ${taskIdx + 1} ${artifactLine}`);
+            verifyOut = `${visualQaLine}\n${tc.stdout}\n${tr.stdout}\n${wb.stdout}\n${artifactLine}`.trim();
           } else {
             const tr = await execFileAsync(
               process.execPath,
@@ -1505,6 +1547,8 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
               { cwd: targetRepoInfo.path, timeout: 20000 },
             );
             verifyOut = tr.stdout.trim();
+            testsPassedEvidence = true;
+            buildArtifacts = collectBuildArtifacts(targetRepoInfo.path);
           }
           testsPassed++;
           this.store.updateDailyCommitItem(item.id, {
@@ -1598,12 +1642,36 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
                   : '',
               };
             });
+            const websiteTask = isWebsiteDesignTask({
+              title: task.title,
+              problem: task.problem,
+              expectedBehavior: task.expectedBehavior,
+              acceptanceCriteria: task.acceptanceCriteria,
+              category: task.category,
+            });
+            const humanScreenshotApproved =
+              websiteTask && issueNumber
+                ? await this.ecosystem.hasVerifiedHumanScreenshotApproval({
+                    workspaceId,
+                    repoFullName: task.repoFullName,
+                    issueNumber,
+                  })
+                : false;
+            const completionEvidence: CompletionEvidence = {
+              diffExists: changedRelPaths.length > 0,
+              testsPassed: testsPassedEvidence,
+              typecheckPassed,
+              buildArtifacts,
+              commitVerifiedOnGithub: commitRes.verifiedOnGithub,
+            };
             const closure = checkIssueClosureGuardrails(closureFiles, {
               title: task.title,
               problem: task.problem,
               expectedBehavior: task.expectedBehavior,
               acceptanceCriteria: task.acceptanceCriteria,
               category: task.category,
+              humanScreenshotApproved,
+              completionEvidence,
             });
             if (issueNumber && commitRes.verifiedOnGithub && !closure.ok) {
               const reason = `Issue #${issueNumber} kept open (anti fake-done): ${formatGuardrailViolations(closure)}`;
@@ -1611,13 +1679,21 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
               pendingWork.push(reason);
             }
             if (issueNumber && commitRes.verifiedOnGithub && closure.ok) {
-              await this.ecosystem.closeVerifiedIssue({
+              const closed = await this.ecosystem.closeVerifiedIssue({
                 workspaceId,
                 repoFullName: task.repoFullName,
                 issueNumber,
                 commitSha: commitRes.commitSha.slice(0, 8),
                 verificationSummary: verifyOut,
+                completionEvidence,
+                website: websiteTask,
+                humanScreenshotApproved,
               });
+              if (!closed) {
+                const reason = `Issue #${issueNumber} kept open: close refused by mechanical evidence gate.`;
+                log(`task ${taskIdx + 1} ${reason}`);
+                pendingWork.push(reason);
+              }
             }
             logAttempt(
               commitRes.verifiedOnGithub ? 1 : 0,

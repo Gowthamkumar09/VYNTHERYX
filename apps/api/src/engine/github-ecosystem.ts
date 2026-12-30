@@ -20,6 +20,12 @@ import {
   assertRelativePath,
   redactSecrets,
 } from '../security/validation.js';
+import {
+  checkCompletionEvidence,
+  formatGuardrailViolations,
+  SCREENSHOT_APPROVAL_RE,
+  type CompletionEvidence,
+} from './patch-guardrails.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -402,19 +408,87 @@ export class GithubEcosystemEngine {
     return { issue: record, created: true };
   }
 
+  /**
+   * True only when a verified human (OWNER/MEMBER/COLLABORATOR, never a
+   * bot account) commented the screenshot-approval marker. Marker text in
+   * the issue body does not count: the bot authors mission issues.
+   */
+  async hasVerifiedHumanScreenshotApproval(params: {
+    workspaceId: string;
+    repoFullName: string;
+    issueNumber: number;
+  }): Promise<boolean> {
+    const token = this.getToken(params.workspaceId);
+    if (!token) return false;
+    const fullName = assertGithubFullName(params.repoFullName).fullName;
+    const res = await fetch(
+      `https://api.github.com/repos/${fullName}/issues/${params.issueNumber}/comments?per_page=100`,
+      { headers: this.headers(token) },
+    );
+    if (!res.ok) return false;
+    const comments = (await res.json()) as Array<{
+      body?: string;
+      author_association?: string;
+      user?: { login?: string; type?: string };
+    }>;
+    return comments.some(
+      (c) =>
+        SCREENSHOT_APPROVAL_RE.test(c.body ?? '') &&
+        ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(
+          c.author_association ?? '',
+        ) &&
+        c.user?.type !== 'Bot' &&
+        !/\[bot\]$/.test(c.user?.login ?? ''),
+    );
+  }
+
   async closeVerifiedIssue(params: {
     workspaceId: string;
     repoFullName: string;
     issueNumber: number;
     commitSha: string;
     verificationSummary: string;
-  }): Promise<void> {
+    completionEvidence?: CompletionEvidence;
+    website?: boolean;
+    humanScreenshotApproved?: boolean;
+  }): Promise<boolean> {
+    // Mechanical final-no at the only close path: no evidence (or, for
+    // website missions, no verified human screenshot approval) = no
+    // close, whatever any agent/judge said.
+    const evidenceViolations = checkCompletionEvidence(
+      params.completionEvidence,
+      { website: params.website === true },
+    );
+    if (params.website && params.humanScreenshotApproved !== true) {
+      evidenceViolations.push({
+        rule: 'website-mission-no-screenshot-approval',
+        path: '(evidence)',
+        message:
+          'Website issue cannot close without verified human screenshot approval.',
+      });
+    }
+    if (evidenceViolations.length > 0) {
+      this.store.appendExecutionEvent({
+        workspaceId: params.workspaceId,
+        sourceType: 'github',
+        sourceId: params.repoFullName,
+        eventType: 'github.issue.close_refused',
+        payload: {
+          issueNumber: params.issueNumber,
+          reason: formatGuardrailViolations({
+            ok: false,
+            violations: evidenceViolations,
+          }),
+        },
+      });
+      return false;
+    }
     params = {
       ...params,
       repoFullName: assertGithubFullName(params.repoFullName).fullName,
     };
     const token = this.getToken(params.workspaceId);
-    if (!token) return;
+    if (!token) return false;
     const headers = this.headers(token);
 
     await fetch(
@@ -455,6 +529,7 @@ export class GithubEcosystemEngine {
         linkedCommitSha: params.commitSha,
       });
     }
+    return true;
   }
 
   /**

@@ -97,6 +97,11 @@ test('anti fake-done: real web diff ships, closes only after human screenshot ap
     checkIssueClosureGuardrails(realPatch, {
       ...websiteMission,
       humanScreenshotApproved: true,
+      completionEvidence: {
+        diffExists: true, testsPassed: true, typecheckPassed: true,
+        buildArtifacts: [{ path: 'apps/web/dist/index.html', bytes: 100, sha256: 'b'.repeat(64) }],
+        commitVerifiedOnGithub: true,
+      },
     }).ok,
     true,
   );
@@ -112,7 +117,7 @@ test('anti fake-done: testing tasks may be test-only if test is real', () => {
   ];
   const ctx = { title: 'Add guardrail tests', category: 'testing' };
   assert.equal(checkPatchGuardrails(realTest, ctx).ok, true);
-  assert.equal(checkIssueClosureGuardrails(realTest, ctx).ok, true);
+  assert.equal(checkIssueClosureGuardrails(realTest, { ...ctx, completionEvidence: { diffExists: true, testsPassed: true, typecheckPassed: true, buildArtifacts: [{ path: 'apps/api/dist/index.js', bytes: 100, sha256: 'c'.repeat(64) }], commitVerifiedOnGithub: true } }).ok, true);
   assert.equal(checkPatchGuardrails(fakePatch, ctx).ok, false);
 });
 

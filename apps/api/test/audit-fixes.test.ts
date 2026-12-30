@@ -35,9 +35,21 @@ describe('audit fixes 2026-12-27', () => {
         (v) => v.rule === 'website-mission-no-screenshot-approval',
       ),
     );
-    const approved = checkIssueClosureGuardrails(webPatch, {
+    // Marker text in criteria is bot-authorable and must NOT count;
+    // only verified-human boolean approval does.
+    const planted = checkIssueClosureGuardrails(webPatch, {
       ...webCtx,
       acceptanceCriteria: ['[x] Screenshot checked', 'screenshot-approved: yes'],
+    });
+    assert.equal(
+      planted.violations.some(
+        (v) => v.rule === 'website-mission-no-screenshot-approval',
+      ),
+      true,
+    );
+    const approved = checkIssueClosureGuardrails(webPatch, {
+      ...webCtx,
+      humanScreenshotApproved: true,
     });
     assert.equal(
       approved.violations.some(

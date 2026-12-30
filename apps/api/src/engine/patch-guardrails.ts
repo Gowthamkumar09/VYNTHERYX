@@ -36,8 +36,97 @@ export interface PatchGuardrailContext {
   category?: string;
   /** Previous file contents by relative path, for deletion-ratio guard. */
   previousFiles?: Record<string, string>;
-  /** Human screenshot approval marker for website missions. */
+  /**
+   * Human screenshot approval for website missions. ONLY set this from a
+   * verified human (owner/member/collaborator) issue comment; marker text
+   * inside the issue body/criteria is bot-authorable and never counts.
+   */
   humanScreenshotApproved?: boolean;
+  /** Mechanically produced completion evidence (see below). */
+  completionEvidence?: CompletionEvidence;
+  /** Advisory only: an agent/judge approval can never satisfy evidence. */
+  agentApproved?: boolean;
+  judgeScore?: number | null;
+}
+
+/** One real build output file, hashed by the engine after building. */
+export interface BuildArtifactEvidence {
+  /** Repo-relative path, e.g. apps/web/dist/index.html */
+  path: string;
+  bytes: number;
+  /** Lowercase hex sha256 of the file contents. */
+  sha256: string;
+}
+
+/**
+ * Mechanical completion evidence. Final-no authority: if any required
+ * item is missing/false, closure is refused. No agent, judge score or
+ * reviewer opinion can override a missing item; for website missions a
+ * verified human screenshot approval is additionally required.
+ */
+export interface CompletionEvidence {
+  /** A real, non-empty diff exists in the closing commit. */
+  diffExists: boolean;
+  testsPassed: boolean;
+  typecheckPassed: boolean;
+  buildArtifacts: BuildArtifactEvidence[];
+  /** Closing commit verified to exist on GitHub. */
+  commitVerifiedOnGithub: boolean;
+}
+
+const BUILD_ARTIFACT_RE =
+  /^(apps\/(web|api)|packages\/[^/]+|applications\/[^/]+)\/(dist|build)\/.+\.(html|js|mjs|cjs|css)$/;
+
+export function isValidBuildArtifact(a: BuildArtifactEvidence): boolean {
+  return (
+    BUILD_ARTIFACT_RE.test(a.path.replace(/\\/g, '/')) &&
+    Number.isFinite(a.bytes) &&
+    a.bytes > 0 &&
+    /^[0-9a-f]{64}$/.test(a.sha256)
+  );
+}
+
+/** Evidence violations; empty array means mechanically complete. */
+export function checkCompletionEvidence(
+  evidence: CompletionEvidence | undefined,
+  opts: { website: boolean },
+): GuardrailViolation[] {
+  const v: GuardrailViolation[] = [];
+  const add = (rule: string, message: string) =>
+    v.push({ rule, path: '(evidence)', message });
+  if (!evidence) {
+    add(
+      'completion-no-evidence',
+      'No mechanical completion evidence supplied; issue cannot close. Required: real diff, passing tests, passing typecheck, a hashed build artifact, and a GitHub-verified commit. Agent/judge approval is not evidence.',
+    );
+    return v;
+  }
+  if (!evidence.diffExists)
+    add('completion-no-diff', 'No real diff in the closing commit; nothing was done.');
+  if (!evidence.testsPassed)
+    add('completion-no-tests', 'Executed tests did not pass (or never ran); issue cannot close.');
+  if (!evidence.typecheckPassed)
+    add('completion-no-typecheck', 'Typecheck did not pass (or never ran); issue cannot close.');
+  const artifacts = (evidence.buildArtifacts ?? []).filter(isValidBuildArtifact);
+  if (artifacts.length === 0)
+    add(
+      'completion-no-build-artifact',
+      'No valid build artifact (dist/build output file with bytes>0 and sha256). Build must actually run and produce output before closure.',
+    );
+  else if (
+    opts.website &&
+    !artifacts.some((a) => a.path.replace(/\\/g, '/').startsWith('apps/web/dist/'))
+  )
+    add(
+      'completion-no-web-build-artifact',
+      'Website mission needs an apps/web/dist/ build artifact; an API-only build does not prove the website built.',
+    );
+  if (!evidence.commitVerifiedOnGithub)
+    add(
+      'completion-commit-unverified',
+      'Closing commit is not verified on GitHub; issue cannot close on a local/unpushed commit.',
+    );
+  return v;
 }
 
 /**
@@ -80,13 +169,11 @@ export const SCREENSHOT_APPROVAL_RE =
 export function hasHumanScreenshotApproval(
   context?: PatchGuardrailContext,
 ): boolean {
-  if (context?.humanScreenshotApproved) return true;
-  const text = [
-    context?.problem ?? '',
-    context?.expectedBehavior ?? '',
-    ...(context?.acceptanceCriteria ?? []),
-  ].join('\n');
-  return SCREENSHOT_APPROVAL_RE.test(text);
+  // Deliberately NOT the marker text in problem/criteria: the bot authors
+  // mission issues, so it could plant "screenshot-approved: yes" itself.
+  // Only the boolean, set by the engine from a verified human comment
+  // (owner/member/collaborator, never a bot), counts.
+  return context?.humanScreenshotApproved === true;
 }
 
 /** Test locations actually executed by this repo's test commands. */
@@ -453,6 +540,13 @@ export function checkIssueClosureGuardrails(
         'Issue cannot close on a tests/docs-only commit for a non-testing task; keep it open until the real code path changes.',
     });
   }
+  // Mechanical final-no: missing evidence refuses closure regardless of
+  // agentApproved/judgeScore (advisory fields are never consulted here).
+  violations.push(
+    ...checkCompletionEvidence(context?.completionEvidence, {
+      website: isWebsiteDesignTask(context),
+    }),
+  );
   return { ok: violations.length === 0, violations };
 }
 
