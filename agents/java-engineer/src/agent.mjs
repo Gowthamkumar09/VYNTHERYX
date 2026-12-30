@@ -21,6 +21,7 @@ const JAVA_RULES = [
   { rule: 'bigdecimal-double', severity: 'high', raw: true, re: /new\s+BigDecimal\s*\(\s*\d+\.\d+\s*\)|new\s+BigDecimal\s*\(\s*[A-Za-z_]\w*\s*\)/, message: 'new BigDecimal(double) captures binary floating-point error; use new BigDecimal("...") or BigDecimal.valueOf().' },
   { rule: 'optional-get-unchecked', severity: 'medium', re: /\b\w+\.get\s*\(\s*\)/, message: 'Optional.get() without isPresent/orElse throws NoSuchElementException when empty; use orElse/orElseThrow with intent.', wholeFileAbsent: /\.isPresent\s*\(|\.orElse|\.ifPresent\s*\(/ },
   { rule: 'catch-return-null', severity: 'medium', re: /catch\s*\([^)]*\)\s*\{\s*return\s+null\s*;/, message: 'Catch-and-return-null hides the failure and pushes NPEs to callers; rethrow or return Optional.' },
+  { rule: 'parseint-unguarded', severity: 'medium', re: /Integer\.parseInt\s*\(/, message: 'Integer.parseInt on external input without try/catch throws NumberFormatException uncaught; validate or catch.', wholeFileAbsent: /\btry\s*\{/ },
 ];
 
 /**

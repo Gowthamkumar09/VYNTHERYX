@@ -29,6 +29,7 @@ const PATTERN_RULES = [
 // the pattern scan and the AST scan tail, so both paths agree.
 const JS_TEXT_RULES = [
   { rule: 'throw-non-error', severity: 'medium', re: /\bthrow\s+['\"`]/, message: 'Throwing a string/non-Error loses the stack trace; throw new Error(...).' },
+  { rule: 'parseint-no-radix', severity: 'low', re: /\bparseInt\s*\([^,)]*\)/, message: 'parseInt without radix guesses the base from the string; pass 10 explicitly.' },
 ];
 
 function stripStringsAndComments(line) {

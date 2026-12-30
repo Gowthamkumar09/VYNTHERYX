@@ -10,6 +10,7 @@ const CPP_RULES = [
   { rule: 'manual-lock-unlock', severity: 'medium', re: /\.lock\s*\(\s*\)/, message: 'Manual lock() without RAII: an exception/early return deadlocks; use std::lock_guard/std::unique_lock.', wholeFileAbsent: /lock_guard|unique_lock|scoped_lock/ },
   { rule: 'system-call', severity: 'medium', re: /\bsystem\s*\(/, message: 'system() runs a shell command; prefer direct library/process APIs.' },
   { rule: 'catch-all', severity: 'medium', re: /catch\s*\(\s*\.\.\.\s*\)/, message: 'catch(...) swallows every failure type with no diagnostics; catch std::exception and log what().' },
+  { rule: 'stoi-unguarded', severity: 'medium', re: /std::stoi\s*\(/, message: 'std::stoi throws on malformed input; guard with try/catch or use std::from_chars.', wholeFileAbsent: /\btry\s*\{/ },
 ];
 
 /**

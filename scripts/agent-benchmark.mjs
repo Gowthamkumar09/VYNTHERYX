@@ -669,6 +669,53 @@ for (const [slug, cases] of Object.entries(ROUND9)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 10: input validation faults. Each fault has clean bait that must stay quiet.
+const ROUND10 = {
+  'javascript-engineer': [
+    { name: 'parseint-no-radix', input: { source: 'const n = parseInt(input);' }, includes: ['parseint-no-radix'] },
+    { name: 'parseint-no-radix clean', input: { source: 'const n = parseInt(input, 10);' }, excludes: ['parseint-no-radix'] },
+  ],
+  'python-engineer': [
+    { name: 'money-as-float', input: { code: 'price = float(raw)\n' }, includes: ['money-as-float'] },
+    { name: 'money-as-float clean', input: { code: 'from decimal import Decimal\nprice = Decimal(raw)\n' }, excludes: ['money-as-float'] },
+  ],
+  'java-engineer': [
+    { name: 'parseint-unguarded', input: { code: 'public class Main { int f(String s){ return Integer.parseInt(s); } }', expectedClass: 'Main' }, includes: ['parseint-unguarded'] },
+    { name: 'parseint-unguarded clean', input: { code: 'public class Main { int f(String s){ try { return Integer.parseInt(s); } catch (NumberFormatException e) { return 0; } } }', expectedClass: 'Main' }, excludes: ['parseint-unguarded'] },
+  ],
+  'c-engineer': [
+    { name: 'weak-rand', input: { code: '#include <stdlib.h>\nint main(){ int token = rand(); return token; }' }, includes: ['weak-rand'] },
+    { name: 'weak-rand clean', input: { code: '#include <sys/random.h>\nint main(){ unsigned token; getrandom(&token, sizeof(token), 0); return (int)token; }' }, excludes: ['weak-rand'] },
+  ],
+  'cpp-engineer': [
+    { name: 'stoi-unguarded', input: { code: 'int f(const std::string& s){ return std::stoi(s); }' }, includes: ['stoi-unguarded'] },
+    { name: 'stoi-unguarded clean', input: { code: 'int f(const std::string& s){ try { return std::stoi(s); } catch (...) { return 0; } }' }, excludes: ['stoi-unguarded'] },
+  ],
+  'security-agent': [
+    { name: 'xml-external-entity', input: { text: 'const doc = parseXml(input, { noent: true });' }, includes: ['xml-external-entity'] },
+    { name: 'xml-external-entity clean', input: { text: 'const doc = parseXml(input, { noent: false });' }, excludes: ['xml-external-entity'] },
+  ],
+  'backend-agent': [
+    { name: 'get-mutating-route', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'GET', path: '/api/v1/users/:id/delete' }] } }, includes: ['get-mutating-route'] },
+    { name: 'get-mutating-route clean', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'DELETE', path: '/api/v1/users/:id', auth: true }] } }, excludes: ['get-mutating-route'] },
+  ],
+  'database-engineer': [
+    { name: 'varchar-no-length', input: { sql: 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email VARCHAR NOT NULL);' }, includes: ['varchar-no-length'] },
+    { name: 'varchar-no-length clean', input: { sql: 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email VARCHAR(255) NOT NULL);' }, excludes: ['varchar-no-length'] },
+  ],
+  'dependency-management-agent': [
+    { name: 'missing-engines', input: { pkg: { name: 'x', license: 'MIT', scripts: { test: 'node --test' }, dependencies: { react: '18.2.0' } } }, includes: ['supported Node range is unstated'] },
+    { name: 'missing-engines clean', input: { pkg: { name: 'x', license: 'MIT', engines: { node: '>=20' }, scripts: { test: 'node --test' }, dependencies: { react: '18.2.0' } } }, excludes: ['supported Node range is unstated'] },
+  ],
+  'frontend-agent': [
+    { name: 'email-input-type', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><label for="email">Email</label><input id="email" name="email" type="text"></body></html>' }, includes: ['email-input-type'] },
+    { name: 'email-input-type clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><label for="email">Email</label><input id="email" name="email" type="email"></body></html>' }, excludes: ['email-input-type'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND10)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

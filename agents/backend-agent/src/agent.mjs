@@ -88,6 +88,7 @@ export function auditRoutes(routes = [], context = {}) {
       findings.push({ rule: 'rest-trailing-slash', severity: 'low', method, path: normPath, message: `Route ${method} ${rawPath} ends with a trailing slash; pick one canonical form.` });
     }
   }
+  for (const r of list) { const m = String(r?.method || 'GET').toUpperCase(); const p = String(r?.path || ''); if (m === 'GET' && /(^|\/)(delete|remove|update|create|destroy)(\/|$)/i.test(p)) findings.push({ rule: 'get-mutating-route', severity: 'high', method: m, path: p, message: `GET ${p} mutates state; GET must be safe/idempotent (prefetchers and crawlers will trigger it).` }); }
   // Route shadowing: an earlier param route (GET /users/:id) swallows a
   // later static sibling (GET /users/me) in first-match routers.
   const normalized = list.map((r) => ({

@@ -22,6 +22,7 @@ const PY_RULES = [
   { rule: 'naive-utcnow', severity: 'medium', re: /\bdatetime\.utcnow\s*\(|\butcnow\s*\(/, message: 'datetime.utcnow() returns a naive timestamp (deprecated); use datetime.now(timezone.utc).' },
   { rule: 'subprocess-no-timeout', severity: 'medium', re: /\bsubprocess\.(?:run|call|check_output|check_call)\s*\((?![^)]*timeout\s*=)/, message: 'subprocess call without timeout can hang forever on a stuck child; pass timeout=.' },
   { rule: 'generic-exception', severity: 'low', re: /\braise\s+Exception\s*\(/, message: 'Raising bare Exception hides the failure type; raise a specific exception (ValueError/TypeError/...).' },
+  { rule: 'money-as-float', severity: 'high', re: /\b(?:price|amount|balance|total)\s*=\s*float\s*\(/, message: 'Money as float accumulates binary rounding error; use Decimal for currency.' },
 ];
 
 /**

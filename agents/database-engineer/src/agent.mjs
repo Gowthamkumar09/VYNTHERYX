@@ -90,6 +90,7 @@ export function auditSqlMigration(sql) {
     add('select-star', 'medium', m[1], null,
       `SELECT * FROM ${m[1]} couples code to column order/count and over-fetches; name the columns explicitly.`);
   }
+  for (const m of codeOnly.matchAll(/\bVARCHAR(?!\s*\()/gi)) add('varchar-no-length', 'medium', null, null, 'VARCHAR without a length is engine-dependent (1 char in some, error in others); declare VARCHAR(n).');
   const tables = parseTables(text);
   const tableSummaries = [];
   for (const table of tables) {

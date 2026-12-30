@@ -53,6 +53,7 @@ export function auditPackageDependencies(pkg = {}) {
       advisories.push(`Lifecycle script risk: "${hook}" runs shell/network code on every install ("${cmd.slice(0, 80)}"); consumers execute it automatically.`);
     }
   }
+  if (!pkg.engines) advisories.push('Missing "engines" field in package.json; the supported Node range is unstated for consumers/CI.');
   const license = typeof pkg.license === 'string' && pkg.license.trim() ? pkg.license.trim() : null;
   if (!license) {
     advisories.push('Missing "license" field in package.json; consumers cannot tell how this package may be used.');
