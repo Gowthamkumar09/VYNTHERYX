@@ -17,6 +17,7 @@ const PY_RULES = [
   { rule: 'tls-verify-false', severity: 'high', re: /verify\s*=\s*False/, message: 'TLS verification disabled (verify=False); fix the certificate instead.' },
   { rule: 'wildcard-import', severity: 'low', re: /^\s*from\s+[\w.]+\s+import\s+\*/, message: 'Wildcard import pollutes the namespace and hides where names come from.' },
   { rule: 'yaml-unsafe-load', severity: 'high', re: /yaml\.load\s*\((?![^)]*SafeLoader)/, message: 'yaml.load without SafeLoader can construct arbitrary objects; use yaml.safe_load.' },
+  { rule: 'requests-no-timeout', severity: 'medium', re: /\brequests\.(?:get|post|put|patch|delete|head|request)\s*\((?![^)]*timeout\s*=)/, message: 'requests call without timeout can hang forever; pass timeout=(connect, read).' },
 ];
 
 /**
@@ -75,6 +76,7 @@ const AST_AUDIT = [
   ' "wildcard-import": ("low", "Wildcard import pollutes the namespace and hides where names come from."),',
   ' "yaml-unsafe-load": ("high", "yaml.load without SafeLoader can construct arbitrary objects; use yaml.safe_load."),',
   ' "assert-used": ("low", "assert is stripped under python -O; do not use it for runtime validation."),',
+  ' "requests-no-timeout": ("medium", "requests call without timeout can hang forever; pass timeout=(connect, read)."),',
   '}',
   'def dotted(node):',
   '    parts = []',
@@ -97,6 +99,8 @@ const AST_AUDIT = [
   '                kw = {k.arg for k in node.keywords}',
   '                args = [dotted(a) for a in node.args]',
   '                if "Loader" not in kw and not any("SafeLoader" in a for a in args): add("yaml-unsafe-load", node.lineno)',
+  '            if name.split(".")[0] == "requests" and name.split(".")[-1] in ("get","post","put","patch","delete","head","request"):',
+  '                if "timeout" not in {k.arg for k in node.keywords}: add("requests-no-timeout", node.lineno)',
   '            for k in node.keywords:',
   '                if k.arg == "shell" and isinstance(k.value, ast.Constant) and k.value.value is True: add("shell-true", node.lineno)',
   '                if k.arg == "verify" and isinstance(k.value, ast.Constant) and k.value.value is False: add("tls-verify-false", node.lineno)',

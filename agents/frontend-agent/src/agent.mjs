@@ -90,6 +90,17 @@ export function auditFrontendMarkup(html, file = 'index.html') {
     add('inline-style', 'low', `${inlineStyles.length} inline style attribute(s); prefer stylesheet/component classes.`, inlineStyles[0].index);
   }
 
+  // Duplicate ids break label/aria references and getElementById.
+  const idSeen = new Map();
+  for (const m of src.matchAll(/<[a-z][\w-]*\b[^>]*\bid\s*=\s*["']([^"']+)["']/gi)) {
+    if (idSeen.has(m[1])) {
+      add('duplicate-id', 'high', `Duplicate id="${m[1]}" (first occurrence line ${idSeen.get(m[1])}); ids must be unique per document.`, m.index);
+    } else idSeen.set(m[1], lineOf(src, m.index));
+  }
+  for (const m of src.matchAll(/\btabIndex\s*=\s*["'{]?\s*([1-9]\d*)/g)) {
+    add('positive-tabindex', 'medium', `tabIndex=${m[1]} (>0) hijacks natural tab order; use 0 or -1 and fix DOM order instead.`, m.index);
+  }
+
   for (const m of src.matchAll(/<a\b([^>]*)>/gi)) {
     if (/target\s*=\s*["']_blank["']/i.test(m[1]) && !/rel\s*=\s*["'][^"']*noopener/i.test(m[1])) {
       add('target-blank-rel', 'medium', 'target="_blank" link without rel="noopener".', m.index);

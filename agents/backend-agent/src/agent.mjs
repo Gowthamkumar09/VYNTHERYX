@@ -78,6 +78,32 @@ export function auditRoutes(routes = []) {
       findings.push({ rule: 'rest-trailing-slash', severity: 'low', method, path: normPath, message: `Route ${method} ${rawPath} ends with a trailing slash; pick one canonical form.` });
     }
   }
+  // Route shadowing: an earlier param route (GET /users/:id) swallows a
+  // later static sibling (GET /users/me) in first-match routers.
+  const normalized = list.map((r) => ({
+    method: String(r?.method || 'GET').toUpperCase(),
+    path: (String(r?.path || '').split('?')[0].replace(/\/$/, '') || '/'),
+  }));
+  normalized.forEach((later, j) => {
+    const laterSegs = later.path.split('/').filter(Boolean);
+    if (laterSegs.some((s) => s.startsWith(':') || s.startsWith('{'))) return;
+    for (let i = 0; i < j; i += 1) {
+      const earlier = normalized[i];
+      if (earlier.method !== later.method) continue;
+      const earlierSegs = earlier.path.split('/').filter(Boolean);
+      if (earlierSegs.length !== laterSegs.length) continue;
+      const shadows = earlierSegs.every((seg, k) => seg === laterSegs[k]
+        || seg.startsWith(':') || seg.startsWith('{'));
+      const hasParam = earlierSegs.some((seg) => seg.startsWith(':') || seg.startsWith('{'));
+      if (shadows && hasParam && earlier.path !== later.path) {
+        findings.push({
+          rule: 'route-shadowed', severity: 'high', method: later.method, path: later.path,
+          message: `${later.method} ${later.path} is shadowed by earlier ${earlier.method} ${earlier.path}; register static routes before param routes.`,
+        });
+        break;
+      }
+    }
+  });
   return { routesAudited: list.length, findings, duplicates, unauthenticatedMutations };
 }
 

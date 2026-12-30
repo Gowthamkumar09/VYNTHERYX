@@ -76,6 +76,35 @@ export function auditCSource(code) {
         message: `malloc() result in ${scope.name}() never checked against NULL before use.`,
       });
     }
+    // Sequential ownership scan within the function: after free(p), any
+    // later use of p (deref, index, call argument) is use-after-free and a
+    // second free(p) is a double-free — unless p is reassigned or nulled
+    // in between, which is the legitimate reset.
+    const freed = new Map();
+    for (const stmt of scope.body.split(';')) {
+      const freeM = stmt.match(/\bfree\s*\(\s*([A-Za-z_]\w*)\s*\)/);
+      const assignM = stmt.match(/(?:^|[\s{(,])([A-Za-z_]\w*)\s*=(?!=)/);
+      if (assignM && freed.has(assignM[1]) && !freeM) freed.delete(assignM[1]);
+      if (freeM) {
+        const name = freeM[1];
+        if (freed.has(name)) {
+          details.push({
+            rule: 'double-free', severity: 'critical', line: scope.line, via: 'structural',
+            message: `free(${name}) called twice in ${scope.name}() with no reassignment between — double-free corrupts the heap.`,
+          });
+        } else freed.set(name, true);
+        continue;
+      }
+      for (const name of freed.keys()) {
+        if (new RegExp(`(?:\\*\\s*${name}\\b|\\b${name}\\s*(?:\\[|->))`).test(stmt)) {
+          details.push({
+            rule: 'use-after-free', severity: 'critical', line: scope.line, via: 'structural',
+            message: `${name} is dereferenced in ${scope.name}() after free(${name}) with no reassignment — use-after-free.`,
+          });
+          freed.delete(name); // report once per free
+        }
+      }
+    }
   }
   const hazards = details.map((d) => d.message);
   details.sort((a, b) => a.line - b.line);

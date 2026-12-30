@@ -358,6 +358,56 @@ for (const [slug, cases] of Object.entries(ROUND4)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 5: harder senior-level faults — command injection, use-after-free,
+// array-delete mismatch, string reference equality, missing HTTP timeout,
+// async Promise executor, duplicate ids, route shadowing, assertion-free
+// tests — each with bait that must stay quiet.
+const ROUND5 = {
+  'security-agent': [
+    { name: 'command injection concat', input: { text: "exec('ls ' + dir);" }, includes: ['command-injection'] },
+    { name: 'command injection template', input: { text: 'execSync(`ping ${host}`);' }, includes: ['command-injection'] },
+    { name: 'execfile args clean', input: { text: "execFile('ls', [dir]);" }, excludes: ['command-injection'] },
+    { name: 'path traversal input', input: { text: 'fs.readFile(req.query.file, cb);' }, includes: ['path-traversal-input'] },
+  ],
+  'java-engineer': [
+    { name: 'string reference equality', input: { code: 'public class Main { boolean f(String s){ return s == "yes"; } }', expectedClass: 'Main' }, includes: ['string-reference-equality'] },
+    { name: 'string equals clean', input: { code: 'public class Main { boolean f(String s){ return "yes".equals(s); } }', expectedClass: 'Main' }, excludes: ['string-reference-equality'] },
+    { name: 'static simpledateformat', input: { code: 'public class Main { static SimpleDateFormat fmt = new SimpleDateFormat("yyyy"); }', expectedClass: 'Main' }, includes: ['static-simple-date-format'] },
+    { name: 'equals without hashcode', input: { code: 'public class Main { public boolean equals(Object o){ return true; } }', expectedClass: 'Main' }, includes: ['equals-without-hashcode'] },
+  ],
+  'c-engineer': [
+    { name: 'use after free', input: { code: '#include <stdlib.h>\nint main(){ int* p = malloc(4); if(!p) return 1; free(p); return *p; }' }, includes: ['use-after-free'] },
+    { name: 'double free', input: { code: '#include <stdlib.h>\nint main(){ int* p = malloc(4); if(!p) return 1; free(p); free(p); return 0; }' }, includes: ['double-free'] },
+    { name: 'free then reassign clean', input: { code: '#include <stdlib.h>\nint main(){ int* p = malloc(4); if(!p) return 1; free(p); p = malloc(4); if(!p) return 1; free(p); return 0; }' }, excludes: ['use-after-free', 'double-free'] },
+  ],
+  'cpp-engineer': [
+    { name: 'array delete mismatch', input: { code: 'int main(){ int* p = new int[10]; delete p; return 0; }' }, includes: ['array-delete-mismatch'] },
+    { name: 'array delete clean', input: { code: 'int main(){ int* p = new int[10]; delete[] p; return 0; }' }, excludes: ['array-delete-mismatch'] },
+  ],
+  'python-engineer': [
+    { name: 'requests no timeout', input: { code: 'import requests\nr = requests.get(url)\n' }, includes: ['requests-no-timeout'] },
+    { name: 'requests timeout clean', input: { code: 'import requests\nr = requests.get(url, timeout=5)\n' }, excludes: ['requests-no-timeout'] },
+  ],
+  'javascript-engineer': [
+    { name: 'async promise executor', input: { source: 'const p = new Promise(async (resolve) => { resolve(await f()); });' }, includes: ['async-promise-executor'] },
+    { name: 'plain promise clean', input: { source: 'const p = new Promise((resolve) => { resolve(1); });' }, excludes: ['async-promise-executor'] },
+  ],
+  'frontend-agent': [
+    { name: 'duplicate id', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><div id="x"></div><span id="x"></span></body></html>' }, includes: ['duplicate-id'] },
+    { name: 'positive tabindex', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><button type="button" tabIndex="3">Go</button></body></html>' }, includes: ['positive-tabindex'] },
+  ],
+  'backend-agent': [
+    { name: 'route shadowed', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'GET', path: '/api/v1/users/:id' }, { method: 'GET', path: '/api/v1/users/me' }] } }, includes: ['route-shadowed'] },
+    { name: 'static first clean', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'GET', path: '/api/v1/users/me' }, { method: 'GET', path: '/api/v1/users/:id' }] } }, excludes: ['route-shadowed'] },
+  ],
+  'testing-agent': [
+    { name: 'assertion-free test among real', input: { code: "test('real', () => { assert.equal(add(1,1), 2); });\ntest('fake', () => { add(1,1); });\n" }, includes: ['assertion-free-test'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND5)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

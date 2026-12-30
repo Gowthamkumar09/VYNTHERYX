@@ -21,6 +21,7 @@ const PATTERN_RULES = [
   { rule: 'empty-catch', severity: 'medium', re: /\bcatch\s*(\([^)]*\))?\s*\{\s*\}/, message: 'Empty catch block silently swallows the exception; handle or log it.' },
   { rule: 'loose-equality', severity: 'low', re: /[^=!<>]==(?!=)|!=(?!=)/, message: 'Loose == / != coerces types unpredictably; use === / !==.' },
   { rule: 'console-log', severity: 'low', re: /\bconsole\.(log|debug)\s*\(/, message: 'console.log left in source; use a logger or remove before shipping.' },
+  { rule: 'async-promise-executor', severity: 'high', re: /\bnew\s+Promise\s*\(\s*async\b/, message: 'async Promise executor: a throw inside becomes an unhandled rejection and resolve/reject are lost; use an async function instead.' },
 ];
 
 function stripStringsAndComments(line) {
@@ -86,6 +87,7 @@ const AST_MESSAGES = {
   'empty-catch': 'Empty catch block silently swallows the exception; handle or log it.',
   'loose-equality': 'Loose == / != coerces types unpredictably; use === / !==.',
   'unhandled-promise-ish': '.then() chain with no .catch()/.finally() on the chain and not awaited/returned — rejections may be unhandled.',
+  'async-promise-executor': 'async Promise executor: a throw inside becomes an unhandled rejection and resolve/reject are lost; use an async function instead.',
 };
 
 export async function scanJavaScriptAst(source, file = '<inline>') {
@@ -137,6 +139,12 @@ export async function scanJavaScriptAst(source, file = '<inline>') {
     }
     if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)
       && node.expression.text === 'Function') add(node, 'new-function', 'high');
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)
+      && node.expression.text === 'Promise' && node.arguments?.length
+      && (ts.isArrowFunction(node.arguments[0]) || ts.isFunctionExpression(node.arguments[0]))
+      && node.arguments[0].modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) {
+      add(node, 'async-promise-executor', 'high');
+    }
     if (ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.BlockScoped) === 0
       && !(node.flags & ts.NodeFlags.Const)) add(node, 'var-declaration', 'low');
     if (ts.isCatchClause(node) && node.block.statements.length === 0) add(node, 'empty-catch', 'high');

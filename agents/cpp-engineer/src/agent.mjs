@@ -58,6 +58,15 @@ export function auditCppSource(code, file = 'main.cpp') {
         `Raw owning pointer "${m[2]}" (${m[1]}*); prefer std::unique_ptr<${m[1]}>.`);
     }
   }
+  // new[] must pair with delete[]; scalar new with delete. Mixing them is
+  // undefined behaviour even when the counts balance.
+  const arrayNews = (stripped.match(/=\s*new\s+[A-Za-z_][\w:<>]*\s*\[/g) || []).length;
+  const arrayDeletes = (stripped.match(/\bdelete\s*\[\s*\]/g) || []).length;
+  const scalarDeletes = (stripped.match(/\bdelete\s+(?!\[\s*\])[A-Za-z_(]/g) || []).length;
+  if (arrayNews > 0 && arrayDeletes < arrayNews && scalarDeletes > 0) {
+    add('array-delete-mismatch', 'high', 1,
+      `${arrayNews} array new[] allocation(s) but delete used without [] — array allocations require delete[] (undefined behaviour otherwise).`);
+  }
   if (/\bvirtual\b/.test(stripped) && /\bclass\s+\w+/.test(stripped) && !/virtual\s+~/.test(stripped)) {
     add('missing-virtual-destructor', 'medium', 1,
       'Polymorphic class (has virtual functions) without a virtual destructor; deleting via a base pointer is undefined behaviour.');

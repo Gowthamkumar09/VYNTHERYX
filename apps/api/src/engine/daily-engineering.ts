@@ -90,6 +90,7 @@ import {
   type DebateVote,
 } from './advanced.js';
 import { formatAllAgentsSection, runAllAgents } from './all-agents.js';
+import { recordSweep, sweepHistorySummary } from './sweep-history.js';
 import { loadScoutState, runIssueScout } from './issue-scout.js';
 import { formatFailureTrace } from './failure-traces.js';
 import {
@@ -1868,6 +1869,11 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           externalWork: scoutedWork,
         });
         allAgentsSection = formatAllAgentsSection(sweep);
+        recordSweep(this.config.reportsDir, sweep);
+        const history = sweepHistorySummary(this.config.reportsDir);
+        allAgentsSection += `\n\nSweep history: ${history.runs} recorded run(s)`
+          + (history.regressed.length ? `; REGRESSED: ${history.regressed.join(', ')}` : '; no regressions')
+          + (history.recovered.length ? `; recovered: ${history.recovered.join(', ')}` : '') + '.';
         log(`all-agents sweep: ${sweep.filter((r) => r.ok).length}/${sweep.length} clean`);
         const scout = await runIssueScout(this.config.reportsDir, fetch, token ?? undefined);
         allAgentsSection += scout.error

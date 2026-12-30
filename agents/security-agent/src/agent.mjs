@@ -44,6 +44,16 @@ const RULES = [
     message: 'Math.random() used for a security value; it is predictable — use crypto.randomBytes/randomUUID.',
   },
   {
+    id: 'command-injection', code: true, severity: 'critical',
+    re: /\b(?:exec|execSync|spawn|spawnSync|execFile|execFileSync)\s*\([^)]*(?:['"`]\s*\+|\+\s*[A-Za-z_$]|\$\{)|shell\s*:\s*true/,
+    message: 'Shell command built from concatenated/interpolated input (or shell:true); pass an argument array with shell:false.',
+  },
+  {
+    id: 'path-traversal-input', code: true, severity: 'high',
+    re: /\b(?:readFile|readFileSync|createReadStream|sendFile|createWriteStream|writeFile|writeFileSync)\s*\([^)]*(?:req\.|request\.|params\.|query\.|body\.)/,
+    message: 'Filesystem path taken directly from request input; resolve against an allowlisted base directory and reject escapes.',
+  },
+  {
     id: 'tls-verify-disabled', code: true, severity: 'high',
     re: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/,
     message: 'TLS certificate verification disabled; fix the certificate chain instead.',

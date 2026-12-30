@@ -30,6 +30,21 @@ export function auditTestSource(code, file = '') {
     if (/setTimeout\s*\([^,]+,\s*\d{4,}/.test(line)) findings.push({ rule: 'long-sleep-flake-risk', severity: 'medium', line: i + 1, file });
   });
   if (tests > 0 && assertions === 0) findings.push({ rule: 'no-assertions', severity: 'high', line: 1, file });
+  // Per-test: a test whose own body (up to the next test) asserts nothing
+  // passes by merely not throwing — fake coverage even if siblings assert.
+  if (tests > 1 || assertions > 0) {
+    const starts = [...text.matchAll(/\b(?:test|it)\s*\(\s*['"`]([^'"`]{0,80})/g)];
+    starts.forEach((m, idx) => {
+      const body = text.slice(m.index, idx + 1 < starts.length ? starts[idx + 1].index : text.length);
+      if (!/\bassert\.|\bexpect\s*\(|\bshould\b/.test(body)) {
+        findings.push({
+          rule: 'assertion-free-test', severity: 'high',
+          line: text.slice(0, m.index).split('\n').length, file,
+          message: `Test "${m[1]}" contains no assertion; it passes by not throwing.`,
+        });
+      }
+    });
+  }
   return { file, tests, assertions, assertionsPerTest: tests ? +(assertions / tests).toFixed(2) : null, findings };
 }
 

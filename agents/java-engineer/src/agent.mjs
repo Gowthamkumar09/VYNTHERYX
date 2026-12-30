@@ -12,6 +12,10 @@ const JAVA_RULES = [
   { rule: 'string-concat-sql', severity: 'high', re: /(executeQuery|executeUpdate|prepareStatement)\s*\([^)]*\+/, message: 'SQL built by string concatenation; use PreparedStatement placeholders.' },
   { rule: 'raw-type', severity: 'low', re: /\b(List|Map|Set|ArrayList|HashMap|HashSet)\s+\w+\s*=/, message: 'Raw generic type (no <...>) loses compile-time type safety.' },
   { rule: 'thread-sleep-in-loop-hint', severity: 'low', re: /Thread\.sleep\s*\(/, message: 'Thread.sleep() blocks the thread; prefer scheduled executors/waits with conditions.' },
+  // Needs the string literal, so this rule runs on comment-stripped code.
+  { rule: 'string-reference-equality', severity: 'high', raw: true, re: /\b\w+\s*(?:==|!=)\s*"|"\s*(?:==|!=)\s*\w+/, message: 'String compared with ==/!= compares references, not contents; use .equals() (or Objects.equals).' },
+  { rule: 'static-simple-date-format', severity: 'medium', re: /\bstatic\b[^;=\n]*\bSimpleDateFormat\b/, message: 'static SimpleDateFormat is not thread-safe; use DateTimeFormatter or a ThreadLocal.' },
+  { rule: 'equals-without-hashcode', severity: 'medium', re: /public\s+boolean\s+equals\s*\(/, message: 'equals() overridden — verify hashCode() is overridden too, or hash collections will misbehave.', wholeFileAbsent: /public\s+int\s+hashCode\s*\(/ },
 ];
 
 /**
@@ -27,12 +31,16 @@ export function auditJavaSource(code, expectedClass) {
   // blanked, lines preserved) so System.out inside a comment/string is not
   // a finding; empty catch is brace-matched, not regex-shaped.
   const stripped = stripCLike(src);
+  const commentStripped = stripCLike(src, { strings: false });
   const details = [];
   const lines = stripped.split(/\r?\n/);
+  const rawLines = commentStripped.split(/\r?\n/);
   lines.forEach((line, i) => {
     for (const r of JAVA_RULES) {
       if (r.rule === 'empty-catch') continue; // structural below
-      if (r.re.test(line)) details.push({ rule: r.rule, severity: r.severity, line: i + 1, message: r.message, via: 'structural' });
+      if (r.wholeFileAbsent && r.wholeFileAbsent.test(stripped)) continue;
+      const hay = r.raw ? rawLines[i] : line;
+      if (r.re.test(hay)) details.push({ rule: r.rule, severity: r.severity, line: i + 1, message: r.message, via: 'structural' });
     }
   });
   for (const hit of findEmptyKeywordBlocks(stripped, 'catch')) {

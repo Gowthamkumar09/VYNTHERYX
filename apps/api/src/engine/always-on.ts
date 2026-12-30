@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runAllAgents } from './all-agents.js';
 import { runIssueScout } from './issue-scout.js';
+import { recordSweep, sweepHistorySummary } from './sweep-history.js';
 
 /**
  * Always-on loop (honest free-tier version).
@@ -30,6 +31,10 @@ export interface AlwaysOnState {
   sweepClean: string | null;
   scoutIssues: number | null;
   lastError: string | null;
+  /** Recorded sweep runs in agent-sweep-history.jsonl (measured, not assumed). */
+  sweepRuns?: number;
+  sweepRegressed?: string[];
+  sweepRecovered?: string[];
 }
 
 export function alwaysOnPath(reportsDir: string): string {
@@ -73,6 +78,11 @@ export async function alwaysOnTick(
       const sweep = await runAllAgents(rootDir, {});
       state.lastSweepAt = new Date(nowMs).toISOString();
       state.sweepClean = `${sweep.filter((r) => r.ok).length}/${sweep.length}`;
+      recordSweep(reportsDir, sweep, nowMs);
+      const summary = sweepHistorySummary(reportsDir);
+      state.sweepRuns = summary.runs;
+      state.sweepRegressed = summary.regressed;
+      state.sweepRecovered = summary.recovered;
     }
   } catch (err) {
     state.lastError = err instanceof Error ? err.message : String(err);
