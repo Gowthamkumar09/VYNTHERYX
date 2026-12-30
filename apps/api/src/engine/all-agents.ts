@@ -71,6 +71,24 @@ export function buildAgentInputs(
 ): Record<string, { input: Record<string, unknown>; inputSource: string }> {
   const pkgRaw = readIf(path.join(rootDir, 'package.json'));
   const pkg = pkgRaw ? (JSON.parse(pkgRaw) as Record<string, unknown>) : {};
+  // Workspace packages hold the real dependencies; root package.json has
+  // none, so scanning only root audited zero dependencies.
+  const workspacePkgs: Array<{ name: string; pkg: Record<string, unknown> }> = [
+    { name: 'package.json', pkg },
+  ];
+  for (const base of ['apps', 'packages']) {
+    const baseDir = path.join(rootDir, base);
+    if (!fs.existsSync(baseDir)) continue;
+    for (const entry of fs.readdirSync(baseDir).sort()) {
+      const raw = readIf(path.join(baseDir, entry, 'package.json'));
+      if (raw) {
+        workspacePkgs.push({
+          name: `${base}/${entry}/package.json`,
+          pkg: JSON.parse(raw) as Record<string, unknown>,
+        });
+      }
+    }
+  }
   const readme = readIf(path.join(rootDir, 'README.md'));
   const dockerfile = readIf(path.join(rootDir, 'Dockerfile'));
   const workflowDir = path.join(rootDir, '.github', 'workflows');
@@ -139,7 +157,8 @@ export function buildAgentInputs(
       inputSource: `syntax check agents/registry.mjs + ${(ctx.failureTraces ?? []).length} real failure traces`,
     },
     'dependency-management-agent': {
-      input: { pkg }, inputSource: 'root package.json',
+      input: { pkgs: workspacePkgs },
+      inputSource: `${workspacePkgs.length} workspace package.json files (root + apps/* + packages/*)`,
     },
     'deployment-agent': {
       input: { dockerfile }, inputSource: 'repo Dockerfile',

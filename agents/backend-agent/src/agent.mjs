@@ -34,7 +34,8 @@ export function validateServiceSpec(spec = {}) {
   const errors = [];
   if (!spec.name || typeof spec.name !== 'string') errors.push('Service name is required');
   const routes = Array.isArray(spec.routes) ? spec.routes : [];
-  if (!routes.some((r) => r.path === '/health')) errors.push('Service must declare a /health route');
+  const isHealth = (r) => { const p = String(r?.path || '').split('?')[0].replace(/\/$/, ''); return p === '/health' || p.endsWith('/health'); };
+  if (!routes.some(isHealth)) errors.push('Service must declare a /health route (versioned suffix like /api/v1/health counts)');
   return { valid: errors.length === 0, errors };
 }
 

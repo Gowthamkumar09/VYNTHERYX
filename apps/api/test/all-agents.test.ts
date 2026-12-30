@@ -23,6 +23,8 @@ test('sweep covers exactly the 25 registered agents with real inputs', () => {
   assert.deepEqual(inputs['performance-agent'].input.latenciesMs, []);
   assert.deepEqual(inputs['ai-ml-engineer'].input.values, []);
   assert.equal(inputs['product-strategist'].input.impact, 0);
+  const depPkgs = inputs['dependency-management-agent'].input.pkgs as unknown[];
+  assert.ok(depPkgs.length >= 4, 'root + workspace package.json files scanned');
 });
 
 test('every agent is actually invoked on real repo data', async () => {

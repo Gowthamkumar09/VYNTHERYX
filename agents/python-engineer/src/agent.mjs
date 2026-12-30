@@ -18,12 +18,17 @@ export function auditPythonCode(code) {
 export async function runAgent(input = {}) {
   if (input.file && fs.existsSync(input.file)) {
     const audit = auditPythonCode(fs.readFileSync(input.file, 'utf8'));
-    try {
-      await execFileAsync('python', ['-m', 'py_compile', input.file], { timeout: 15000 });
-      return { status: 'completed', audit, compiled: true };
-    } catch (err) {
-      return { status: 'failed', audit, compiled: false, error: err.stderr || err.message };
+    let lastErr;
+    for (const interpreter of ['python3', 'python']) {
+      try {
+        await execFileAsync(interpreter, ['-m', 'py_compile', input.file], { timeout: 15000 });
+        return { status: 'completed', audit, compiled: true, interpreter };
+      } catch (err) {
+        lastErr = err;
+        if (err.code !== 'ENOENT') break; // real compile error, not missing binary
+      }
     }
+    return { status: 'failed', audit, compiled: false, error: lastErr.stderr || lastErr.message };
   }
   return { status: 'completed', audit: auditPythonCode(input.code || '') };
 }

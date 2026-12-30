@@ -5,6 +5,8 @@ import { loadManifest } from '../../_shared/validate-manifest.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 export const REQUIRED_21_SECTIONS = [
+  'overview',
+  'getting started',
   'problem statement',
   'proposed solution',
   'key features',
@@ -29,13 +31,17 @@ export const REQUIRED_21_SECTIONS = [
 export function scoreReadme(markdown) {
   let score = 0;
   const missing = [];
-  if (markdown.length >= 300) score += 25; else missing.push('Expand README content (>=300 chars)');
-  if (/^#\s+/m.test(markdown)) score += 20; else missing.push('Add H1 heading');
-  if (/install|setup/i.test(markdown)) score += 20; else missing.push('Add Installation section');
-  if (/usage|example|api/i.test(markdown)) score += 20; else missing.push('Add Usage / API examples');
-  if (/test|license/i.test(markdown)) score += 15; else missing.push('Document Tests & License');
+  // Base quality is half the score; required-section coverage is the other
+  // half, so a README missing sections can never score 100.
+  if (markdown.length >= 300) score += 13; else missing.push('Expand README content (>=300 chars)');
+  if (/^#\s+/m.test(markdown)) score += 10; else missing.push('Add H1 heading');
+  if (/install|setup/i.test(markdown)) score += 10; else missing.push('Add Installation section');
+  if (/usage|example|api/i.test(markdown)) score += 10; else missing.push('Add Usage / API examples');
+  if (/test|license/i.test(markdown)) score += 7; else missing.push('Document Tests & License');
   const lower = markdown.toLowerCase();
   const missingSections = REQUIRED_21_SECTIONS.filter((s) => !lower.includes(s));
+  const present = REQUIRED_21_SECTIONS.length - missingSections.length;
+  score += Math.round((present / REQUIRED_21_SECTIONS.length) * 50);
   return { score, missing, missing21Sections: missingSections, compliant21: missingSections.length === 0 };
 }
 

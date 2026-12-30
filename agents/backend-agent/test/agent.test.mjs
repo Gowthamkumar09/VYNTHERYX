@@ -28,3 +28,8 @@ test('limitedFetch works without bottleneck dependency', async () => {
   try { assert.equal((await limitedFetch('https://example.invalid')).ok, true); }
   finally { globalThis.fetch = orig; }
 });
+
+test('versioned health suffix counts as health route', () => {
+  assert.equal(validateServiceSpec({ name: 'api', routes: [{ method: 'GET', path: '/api/v1/health' }] }).valid, true);
+  assert.equal(validateServiceSpec({ name: 'api', routes: [{ method: 'GET', path: '/api/v1/healthz' }] }).valid, false);
+});
