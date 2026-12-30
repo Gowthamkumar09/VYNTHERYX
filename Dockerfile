@@ -43,6 +43,15 @@ COPY --from=build /app/applications ./applications
 COPY --from=build /app/reports ./reports
 COPY --from=build /app/docs ./docs
 COPY --from=build /app/README.md ./README.md
+# Sweep source inputs: the always-on all-25 sweep audits real repo data
+# (API routes, web source, workflows, Dockerfile). Without these the
+# backend agent parses 0 routes, finds no /health, and fails the sweep
+# 24/25 on the deployed host while passing 25/25 in a full checkout.
+COPY --from=build /app/apps/api/src ./apps/api/src
+COPY --from=build /app/apps/web/src ./apps/web/src
+COPY --from=build /app/.github/workflows ./.github/workflows
+COPY --from=build /app/Dockerfile ./Dockerfile
+COPY --from=build /app/CONTRIBUTING.md ./CONTRIBUTING.md
 
 # SQLite DB + vault key live here; mount a persistent volume/disk at
 # /app/data or they reset on every redeploy/restart.
