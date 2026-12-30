@@ -15,30 +15,35 @@ const RULES = [
     re: /\b(?:password|passwd|pwd)\s*[:=]\s*['"](?!\s*['"]|\$\{|<|x{3,}['"]|changeme['"]|example|placeholder|your[-_])[^'"]{4,}['"]/i,
     message: 'Hardcoded password literal; read it from the environment or a secret store.',
   },
-  { id: 'eval-usage', severity: 'medium', re: /\beval\s*\(/, message: 'eval() executes strings as code; parse data instead of evaluating it.' },
-  { id: 'new-function', severity: 'medium', re: /\bnew\s+Function\s*\(/, message: 'new Function() is eval by another name; avoid compiling strings to code.' },
+  { id: 'eval-usage', code: true, severity: 'medium', re: /\beval\s*\(/, message: 'eval() executes strings as code; parse data instead of evaluating it.' },
+  { id: 'new-function', code: true, severity: 'medium', re: /\bnew\s+Function\s*\(/, message: 'new Function() is eval by another name; avoid compiling strings to code.' },
   {
-    id: 'unsafe-inner-html', severity: 'high',
+    id: 'unsafe-inner-html', code: true, severity: 'high',
     re: /\.innerHTML\s*\+?=|dangerouslySetInnerHTML|document\.write\s*\(/,
     message: 'Unsanitized HTML injection sink (innerHTML/dangerouslySetInnerHTML/document.write); use textContent or sanitize.',
   },
   {
-    id: 'sql-string-concat', severity: 'high',
+    id: 'sql-string-concat', code: true, severity: 'high',
     re: /\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[^;\n]*(?:['"]\s*\+|\+\s*[A-Za-z_$]|\$\{)/i,
     message: 'SQL built by string concatenation/interpolation; use parameterized queries.',
   },
   {
-    id: 'weak-crypto', severity: 'medium',
+    id: 'weak-crypto', code: true, severity: 'medium',
     re: /createHash\s*\(\s*['"](?:md5|sha1)['"]|createCipher\s*\(|\b(?:DES|RC4|MD5|SHA1)\b\s*\(/,
     message: 'Weak/deprecated cryptography (MD5/SHA1/DES/RC4/createCipher); use SHA-256+ and createCipheriv with a random IV.',
   },
   {
-    id: 'cors-wildcard', severity: 'medium',
+    id: 'cors-wildcard', code: true, severity: 'medium',
     re: /Access-Control-Allow-Origin['"]?\s*[:=,]\s*['"]\*['"]|\borigin\s*:\s*['"]\*['"]|cors\s*\(\s*\)/,
     message: 'CORS allows any origin (*); restrict to an explicit allowlist, especially with credentials.',
   },
   {
-    id: 'tls-verify-disabled', severity: 'high',
+    id: 'weak-random', severity: 'high', code: true,
+    re: /Math\.random\s*\(\s*\)[^;\n]*(?:token|secret|password|session|otp|auth|key)|(?:token|secret|password|session|otp|auth)[^;\n]*Math\.random\s*\(/i,
+    message: 'Math.random() used for a security value; it is predictable — use crypto.randomBytes/randomUUID.',
+  },
+  {
+    id: 'tls-verify-disabled', code: true, severity: 'high',
     re: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/,
     message: 'TLS certificate verification disabled; fix the certificate chain instead.',
   },
@@ -54,6 +59,10 @@ export function auditSecurityText(text) {
   const lines = String(text ?? '').split(/\r?\n/);
   for (const r of RULES) {
     lines.forEach((line, i) => {
+      // Code-pattern rules ignore comment-only lines (mentioning eval in a
+      // comment is not executing it); credential rules still scan comments,
+      // because a leaked key in a comment is still leaked.
+      if (r.code && /^\s*(\/\/|#|\*|\/\*)/.test(line)) return;
       if (r.re.test(line)) {
         findings.push({ rule: r.id, severity: r.severity, line: i + 1, message: r.message });
       }

@@ -17,6 +17,8 @@ const PATTERN_RULES = [
   { rule: 'eval', severity: 'high', re: /\beval\s*\(/, message: 'eval() executes arbitrary strings; replace with a parser or explicit dispatch.' },
   { rule: 'new-function', severity: 'high', re: /\bnew\s+Function\s*\(/, message: 'new Function() is eval in disguise; avoid generating code from strings.' },
   { rule: 'var-declaration', severity: 'low', re: /(^|[;\s{])var\s+[A-Za-z_$]/, message: 'var is function-scoped and hoisted; prefer const/let.' },
+  { rule: 'empty-catch', severity: 'medium', re: /\bcatch\s*(\([^)]*\))?\s*\{\s*\}/, message: 'Empty catch block silently swallows the exception; handle or log it.' },
+  { rule: 'loose-equality', severity: 'low', re: /[^=!<>]==(?!=)|!=(?!=)/, message: 'Loose == / != coerces types unpredictably; use === / !==.' },
   { rule: 'console-log', severity: 'low', re: /\bconsole\.(log|debug)\s*\(/, message: 'console.log left in source; use a logger or remove before shipping.' },
 ];
 

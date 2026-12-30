@@ -56,6 +56,29 @@ export function auditSqlMigration(sql) {
     }
   }
 
+  // Destructive statements: a migration that drops/truncates or deletes
+  // without WHERE destroys data irreversibly — flag before it runs.
+  const codeOnly = text.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of codeOnly.matchAll(/\bDROP\s+(TABLE|DATABASE|SCHEMA)\s+(?:IF\s+EXISTS\s+)?["'`[]?([\w.]+)/gi)) {
+    add('destructive-drop', 'critical', m[2], null,
+      `DROP ${m[1].toUpperCase()} ${m[2]} permanently destroys data; require an explicit backup/rollback plan before running.`);
+  }
+  for (const m of codeOnly.matchAll(/\bTRUNCATE\s+(?:TABLE\s+)?["'`[]?([\w.]+)/gi)) {
+    add('destructive-truncate', 'critical', m[1], null,
+      `TRUNCATE ${m[1]} deletes every row; require an explicit backup/rollback plan before running.`);
+  }
+  for (const stmt of codeOnly.split(';')) {
+    const del = stmt.match(/\bDELETE\s+FROM\s+["'`[]?([\w.]+)/i);
+    if (del && !/\bWHERE\b/i.test(stmt)) {
+      add('delete-without-where', 'high', del[1], null,
+        `DELETE FROM ${del[1]} has no WHERE clause; it removes every row.`);
+    }
+    const upd = stmt.match(/\bUPDATE\s+["'`[]?([\w.]+)\s+SET\b/i);
+    if (upd && !/\bWHERE\b/i.test(stmt)) {
+      add('update-without-where', 'high', upd[1], null,
+        `UPDATE ${upd[1]} has no WHERE clause; it rewrites every row.`);
+    }
+  }
   const tables = parseTables(text);
   const tableSummaries = [];
   for (const table of tables) {
