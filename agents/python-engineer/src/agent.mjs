@@ -21,6 +21,7 @@ const PY_RULES = [
   { rule: 'requests-no-timeout', severity: 'medium', re: /\brequests\.(?:get|post|put|patch|delete|head|request)\s*\((?![^)]*timeout\s*=)/, message: 'requests call without timeout can hang forever; pass timeout=(connect, read).' },
   { rule: 'naive-utcnow', severity: 'medium', re: /\bdatetime\.utcnow\s*\(|\butcnow\s*\(/, message: 'datetime.utcnow() returns a naive timestamp (deprecated); use datetime.now(timezone.utc).' },
   { rule: 'subprocess-no-timeout', severity: 'medium', re: /\bsubprocess\.(?:run|call|check_output|check_call)\s*\((?![^)]*timeout\s*=)/, message: 'subprocess call without timeout can hang forever on a stuck child; pass timeout=.' },
+  { rule: 'generic-exception', severity: 'low', re: /\braise\s+Exception\s*\(/, message: 'Raising bare Exception hides the failure type; raise a specific exception (ValueError/TypeError/...).' },
 ];
 
 /**
@@ -178,10 +179,20 @@ export async function auditPythonCodeAst(code) {
     if (!results) return { ...auditPythonCode(code), ast: false, interpreter: null };
     const [only] = results;
     const base = auditPythonCode(code);
+    // Pattern rules (rounds 9-16) supplement the AST rules: merge regex
+    // details the AST did not already report (same rule+line), labelled.
+    const seen = new Set(only.details.map((d) => `${d.rule}:${d.line}`));
+    const astRules = new Set(['eval-exec', 'pickle-load', 'bare-except', 'swallowed-exception',
+      'mutable-default', 'shell-true', 'tls-verify-false', 'wildcard-import', 'yaml-unsafe-load',
+      'assert-used', 'blocking-call-in-async', 'open-without-with', 'requests-no-timeout',
+      'naive-utcnow', 'subprocess-no-timeout']);
+    const merged = [...only.details,
+      ...base.details.filter((d) => !astRules.has(d.rule) && !seen.has(`${d.rule}:${d.line}`))
+        .map((d) => ({ ...d, via: 'pattern' }))].sort((a, b) => a.line - b.line);
     return {
-      ok: only.details.length === 0 && !only.error,
-      findings: only.details.map((d) => d.message),
-      details: only.details,
+      ok: merged.length === 0 && !only.error,
+      findings: merged.map((d) => d.message),
+      details: merged,
       advisories: base.advisories,
       hasTests: base.hasTests,
       hasMainGuard: base.hasMainGuard,

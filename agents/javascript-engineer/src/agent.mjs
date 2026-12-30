@@ -25,6 +25,12 @@ const PATTERN_RULES = [
   { rule: 'async-promise-executor', severity: 'high', re: /\bnew\s+Promise\s*\(\s*async\b/, message: 'async Promise executor: a throw inside becomes an unhandled rejection and resolve/reject are lost; use an async function instead.' },
 ];
 
+// Text rules (rounds 9-16): run on string/comment-stripped lines in both
+// the pattern scan and the AST scan tail, so both paths agree.
+const JS_TEXT_RULES = [
+  { rule: 'throw-non-error', severity: 'medium', re: /\bthrow\s+['\"`]/, message: 'Throwing a string/non-Error loses the stack trace; throw new Error(...).' },
+];
+
 function stripStringsAndComments(line) {
   return line
     .replace(/\/\/.*$/, '')
@@ -41,6 +47,10 @@ export function scanJavaScriptSource(source, file = '<inline>') {
     const lineNo = i + 1;
     const code = stripStringsAndComments(raw);
     for (const { rule, severity, re, message } of PATTERN_RULES) {
+      if (re.test(code)) findings.push({ file, line: lineNo, rule, severity, message });
+    }
+    for (const { rule, severity, re, message, wholeFileAbsent } of JS_TEXT_RULES) {
+      if (wholeFileAbsent && wholeFileAbsent.test(text)) continue;
       if (re.test(code)) findings.push({ file, line: lineNo, rule, severity, message });
     }
     const todo = raw.match(/(?:\/\/|#|\/\*|^\s*\*)\s*(TODO|FIXME|XXX|HACK)\b[:\s]?(.*)/);
@@ -202,6 +212,13 @@ export async function scanJavaScriptAst(source, file = '<inline>') {
     const i = text.split(/\r?\n/).findIndex((l) => /\bsetInterval\s*\(/.test(l));
     findings.push({ file, line: i + 1, rule: 'interval-without-clear', severity: 'medium', message: AST_MESSAGES['interval-without-clear'], via: 'ast' });
   }
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const code = stripStringsAndComments(raw);
+    for (const { rule, severity, re, message, wholeFileAbsent } of JS_TEXT_RULES) {
+      if (wholeFileAbsent && wholeFileAbsent.test(text)) continue;
+      if (re.test(code)) findings.push({ file, line: i + 1, rule, severity, message, via: 'text-rule' });
+    }
+  });
   // TODO/FIXME live in comments, which the AST drops: keep the raw-line scan
   // for those only, clearly the one non-AST rule.
   text.split(/\r?\n/).forEach((raw, i) => {

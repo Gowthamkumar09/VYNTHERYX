@@ -114,6 +114,8 @@ export function auditDockerfile(content) {
   if (instructions.some((i) => (i.instruction === 'COPY' || i.instruction === 'ADD') && /(^|\s)\.env(\s|$|\.)/.test(i.args))) issues.push('Dockerfile copies a .env file into the image; secrets baked into layers are extractable — inject at runtime.');
   if (instructions.some((i) => i.instruction === 'RUN' && /chmod\s+(?:-R\s+)?777\b/.test(i.args))) warnings.push('chmod 777 makes files world-writable in the image; grant the minimum mode/ownership instead.');
 
+  if (instructions.some((i) => (i.instruction === 'CMD' || i.instruction === 'ENTRYPOINT') && !i.args.trim().startsWith('['))) warnings.push('Shell-form CMD/ENTRYPOINT runs via /bin/sh, so signals (SIGTERM) may not reach the app; use exec form ["node", "x.js"].');
+
   return {
     ready: issues.length === 0,
     issues,

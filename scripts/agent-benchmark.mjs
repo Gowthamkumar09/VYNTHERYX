@@ -622,6 +622,53 @@ for (const [slug, cases] of Object.entries(ROUND8)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 9: resilience / error-handling faults. Each fault has clean bait that must stay quiet.
+const ROUND9 = {
+  'javascript-engineer': [
+    { name: 'throw-non-error', input: { source: "throw 'bad input';" }, includes: ['throw-non-error'] },
+    { name: 'throw-non-error clean', input: { source: "throw new Error('bad input');" }, excludes: ['throw-non-error'] },
+  ],
+  'python-engineer': [
+    { name: 'generic-exception', input: { code: 'def f(x):\n    if x < 0:\n        raise Exception("bad")\n' }, includes: ['generic-exception'] },
+    { name: 'generic-exception clean', input: { code: 'def f(x):\n    if x < 0:\n        raise ValueError("bad")\n' }, excludes: ['generic-exception'] },
+  ],
+  'java-engineer': [
+    { name: 'catch-return-null', input: { code: 'public class Main { Object f(){ try { return load(); } catch (Exception e) { return null; } } }', expectedClass: 'Main' }, includes: ['catch-return-null'] },
+    { name: 'catch-return-null clean', input: { code: 'public class Main { Object f(){ try { return load(); } catch (Exception e) { throw new IllegalStateException(e); } } }', expectedClass: 'Main' }, excludes: ['catch-return-null'] },
+  ],
+  'c-engineer': [
+    { name: 'atoi-unchecked', input: { code: '#include <stdlib.h>\nint main(int argc, char** argv){ int n = atoi(argv[1]); return n; }' }, includes: ['atoi-unchecked'] },
+    { name: 'atoi-unchecked clean', input: { code: '#include <stdlib.h>\nint main(int argc, char** argv){ char* end; long n = strtol(argv[1], &end, 10); if (*end) return 1; return (int)n; }' }, excludes: ['atoi-unchecked'] },
+  ],
+  'cpp-engineer': [
+    { name: 'catch-all', input: { code: 'void f(){ try { work(); } catch (...) { recover(); } }' }, includes: ['catch-all'] },
+    { name: 'catch-all clean', input: { code: 'void f(){ try { work(); } catch (const std::exception& e) { log(e.what()); } }' }, excludes: ['catch-all'] },
+  ],
+  'security-agent': [
+    { name: 'login-no-rate-limit', input: { text: "app.post('/login', handler);" }, includes: ['login-no-rate-limit'] },
+    { name: 'login-no-rate-limit clean', input: { text: "app.post('/login', rateLimit, handler);" }, excludes: ['login-no-rate-limit'] },
+  ],
+  'frontend-agent': [
+    { name: 'form-no-submit', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><form><label for="n">Name</label><input id="n" type="text"><button type="button">Go</button></form></body></html>' }, includes: ['form-no-submit'] },
+    { name: 'form-no-submit clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><form><label for="n">Name</label><input id="n" type="text"><button type="submit">Go</button></form></body></html>' }, excludes: ['form-no-submit'] },
+  ],
+  'testing-agent': [
+    { name: 'console-in-test', input: { code: "test('x', () => { console.log(result); assert.ok(result); });\n" }, includes: ['console-in-test'] },
+    { name: 'console-in-test clean', input: { code: "test('x', () => { assert.ok(result); });\n" }, excludes: ['console-in-test'] },
+  ],
+  'devops-agent': [
+    { name: 'continue-on-error-masks', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm test\n        continue-on-error: true\n' }, includes: ['continue-on-error: true masks'] },
+    { name: 'continue-on-error-masks clean', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm test\n' }, excludes: ['continue-on-error: true masks'] },
+  ],
+  'deployment-agent': [
+    { name: 'shell-form-cmd', input: { dockerfile: 'FROM node:24-alpine\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD node x.js\n' }, includes: ['Shell-form CMD'] },
+    { name: 'shell-form-cmd clean', input: { dockerfile: 'FROM node:24-alpine\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER node\nCMD ["node","x.js"]\n' }, excludes: ['Shell-form CMD'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND9)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

@@ -87,6 +87,7 @@ export function auditCiWorkflow(yamlInput, knownFiles = null) {
   if (/(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:sh|bash)\b/.test(yaml)) issues.push('Workflow pipes a downloaded script into a shell; pin and checksum-verify it, or vendor the script.');
   if (/permissions:\s*write-all/.test(yaml) && /pull_request/.test(yaml)) issues.push('write-all token on a pull_request workflow; fork PR code must run with a read-only token.');
 
+  if (/continue-on-error:\s*true/.test(yaml)) issues.push('continue-on-error: true masks step failures; a broken build reports green. Scope it to the one flaky step or remove it.');
   // Missing script file (round 6 context): only judged when the caller
   // supplies the repo's known files — without that evidence, no claim.
   const scriptRefs = workflowScriptRefs(yaml);

@@ -31,6 +31,7 @@ export function auditTestSource(code, file = '') {
     if (/\bMath\.random\s*\(/.test(line)) findings.push({ rule: 'random-in-test', severity: 'medium', line: i + 1, file, message: 'Math.random() in a test makes failures irreproducible; seed it or use fixed fixtures.' });
     if (/\bfetch\s*\(\s*['"]https?:\/\/(?!localhost|127\.0\.0\.1)/.test(line)) findings.push({ rule: 'real-network-in-test', severity: 'high', line: i + 1, file, message: 'Test calls a real external URL; it will flake offline/rate-limited — stub the network.' });
     if (/\b(?:sleep|delay|wait)\s*\(\s*\d+\s*\)|await\s+new\s+Promise\s*\([^)]*setTimeout/.test(line)) findings.push({ rule: 'sleep-in-test', severity: 'medium', line: i + 1, file, message: 'Fixed sleep in a test is slow and flaky; wait for the condition/event instead.' });
+    if (/\bconsole\.(log|debug)\s*\(/.test(line)) findings.push({ rule: 'console-in-test', severity: 'low', line: i + 1, file, message: 'console.log in a test is noise, not an assertion; assert the value instead.' });
   });
   // Shared mutable state mutated by tests with no reset hook: order
   // dependence — tests pass alone, fail together (or vice versa).

@@ -75,6 +75,7 @@ const RULES = [
     re: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/,
     message: 'TLS certificate verification disabled; fix the certificate chain instead.',
   },
+  { id: 'login-no-rate-limit', code: true, severity: 'high', re: /app\.post\(\s*['\"]\/login['\"](?![^;]*rateLimit)/, message: 'Login endpoint with no rate limiting invites credential stuffing; add a rate limiter / lockout.' },
 ];
 
 /**

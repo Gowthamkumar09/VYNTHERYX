@@ -129,6 +129,7 @@ export function auditFrontendMarkup(html, file = 'index.html') {
       }
     }
   }
+  if (/<form\b/i.test(src) && !/type\s*=\s*["']submit["']/i.test(src)) add('form-no-submit', 'medium', 'Form has no submit button; keyboard/Enter submission and assistive tech cannot submit it reliably.');
   return findings;
 }
 

@@ -9,6 +9,7 @@ const CPP_RULES = [
   { rule: 'bits-header', severity: 'low', re: /#include\s*<bits\/stdc\+\+\.h>/, message: '#include <bits/stdc++.h> is non-portable and slows builds; include what you use.' },
   { rule: 'manual-lock-unlock', severity: 'medium', re: /\.lock\s*\(\s*\)/, message: 'Manual lock() without RAII: an exception/early return deadlocks; use std::lock_guard/std::unique_lock.', wholeFileAbsent: /lock_guard|unique_lock|scoped_lock/ },
   { rule: 'system-call', severity: 'medium', re: /\bsystem\s*\(/, message: 'system() runs a shell command; prefer direct library/process APIs.' },
+  { rule: 'catch-all', severity: 'medium', re: /catch\s*\(\s*\.\.\.\s*\)/, message: 'catch(...) swallows every failure type with no diagnostics; catch std::exception and log what().' },
 ];
 
 /**
