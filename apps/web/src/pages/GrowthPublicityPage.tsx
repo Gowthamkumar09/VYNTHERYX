@@ -543,9 +543,10 @@ export function GrowthPublicityPage({
                       </button>
                     </div>
                     {asset.mimeType === 'image/svg+xml' ? (
-                      <div
-                        className="rounded-xl overflow-hidden border border-slate-800 bg-[#07090F]"
-                        dangerouslySetInnerHTML={{ __html: asset.content }}
+                      <img
+                        alt={asset.title}
+                        className="w-full rounded-xl overflow-hidden border border-slate-800 bg-[#07090F]"
+                        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(asset.content)}`}
                       />
                     ) : (
                       <MarkdownView content={asset.content} />

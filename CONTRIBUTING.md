@@ -15,7 +15,6 @@ small issue, make one small change, prove it with tests, open one PR.
 
 These are tests-only, safe for newcomers, and already scoped:
 
-- [#48 — Add comprehensive unit tests for manifest validation utility](https://github.com/Gowthamkumar09/VYNTHERYX/issues/48)
   (`good first issue` · `help wanted` · `testing`)
 - [#41 — Add edge-case unit tests for C Engineer agent CLI](https://github.com/Gowthamkumar09/VYNTHERYX/issues/41)
   (`good first issue` · `help wanted` · `testing`)
@@ -154,7 +153,7 @@ Then open a PR against `main` on
 
 ```markdown
 ## Problem
-What was wrong? Link the issue: Fixes #48
+What was wrong? Link the issue: Fixes #41
 
 ## Fix
 What did you change, in 2–3 lines?
@@ -166,7 +165,7 @@ What did you change, in 2–3 lines?
 - Screenshot attached (visual changes only): yes/no
 ```
 
-- Link the issue (`Fixes #48`) so it closes automatically on merge.
+- Link the issue (`Fixes #41`) so it closes automatically on merge.
 - Keep the PR description honest: name anything you did **not** test.
 - AI-assisted code is welcome, but **you** must have run and understood it.
   Be ready to explain Problem → Why → Fix → Proof in review.

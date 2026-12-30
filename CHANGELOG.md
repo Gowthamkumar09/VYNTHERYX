@@ -2,7 +2,13 @@
 
 All notable changes to **VYNTHERYX — Autonomous Intelligence. Infinite Engineering.** are documented here.
 
-## [Unreleased] - 2026-12-26
+## [Unreleased] - 2026-12-30
+### Fixed
+- Mechanical completion-evidence gate: issue closure now requires a real diff, passing tests/typecheck, a hashed build artifact and a verified commit; website work also needs verified human screenshot approval.
+- Public dashboard surfaces persisted repo history (applications, daily reports, generated repos, ML attempts) instead of empty counters after host restarts.
+- SVG growth assets render via inert image data URIs (no inline HTML injection).
+
+## [2.1.0] - 2026-12-26
 ### Added
 - **Advanced feature pack v1:** agent debate + voting (security veto), codebase memory/RAG + failure recall, self-healing CI diagnosis, auto test generation, security scanner, PR reviewer drafts, Mission Control page/API, multi-repo health, smart provider router, release-manager drafts. See `docs/ADVANCED_FEATURES.md` for honest v1 limits.
 

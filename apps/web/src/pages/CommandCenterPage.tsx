@@ -73,7 +73,7 @@ export function CommandCenterPage({
               Autonomous Intelligence · Infinite Engineering
             </div>
             <h1 className="vy-hero-title font-display text-white mt-4">
-              Vyntheryx
+              VYNTHERYX
               <span className="block vy-mint">25 Agents.</span>
               <span className="block">One Org.</span>
             </h1>
@@ -135,7 +135,7 @@ export function CommandCenterPage({
             sub:
               (m?.totalApplications ?? 0) > 0
                 ? `${m?.successfulBuilds ?? 0} successful builds`
-                : 'persisted on disk (live DB reset)',
+                : 'applications committed in repo',
             icon: AppWindow,
             accent: 'text-cyan-400',
           },
@@ -149,21 +149,21 @@ export function CommandCenterPage({
           {
             label: 'Bug Intelligence',
             value: m?.detectedBugs ?? 0,
-            sub: `${m?.resolvedBugs ?? 0} resolved & verified`,
+            sub: (m?.detectedBugs ?? 0) > 0 ? `${m?.resolvedBugs ?? 0} resolved & verified` : `${persisted?.mlAttemptsLogged ?? 0} ML patch attempts logged (repo)`,
             icon: Bug,
             accent: 'text-amber-400',
           },
           {
             label: 'Discovered Problems',
             value: m?.discoveredProblems ?? 0,
-            sub: `${m?.verifiedOpportunities ?? 0} verified opportunities`,
+            sub: (m?.discoveredProblems ?? 0) > 0 ? `${m?.verifiedOpportunities ?? 0} verified opportunities` : `${persisted?.dailyReportDays ?? 0} daily report days committed`,
             icon: Globe,
             accent: 'text-emerald-400',
           },
           {
             label: 'Deployed / Live Previews',
-            value: m?.deployedApplications ?? 0,
-            sub: `${m?.openPullRequests ?? 0} open PRs · ${(m?.totalTokens ?? 0).toLocaleString()} tokens`,
+            value: (m?.deployedApplications ?? 0) || (persisted?.generatedReposPublished ?? 0),
+            sub: (m?.deployedApplications ?? 0) > 0 ? `${m?.openPullRequests ?? 0} open PRs` : `${persisted?.generatedReposPublished ?? 0} generated repos published (repo)`,
             icon: Rocket,
             accent: 'text-cyan-400',
           },
@@ -209,7 +209,7 @@ export function CommandCenterPage({
               Next Run: {sched?.nextExecutionIst || '06:00 IST (Asia/Kolkata)'}
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Current IST: <span className="font-mono text-slate-200">{sched?.currentIstTime || '—'}</span>. Generates, builds, tests, audits, and reports a new software product daily without needing an open browser tab.
+              Current IST: <span className="font-mono text-slate-200">{sched?.currentIstTime || '—'}</span>. GitHub Actions runs the daily engine at 06:00 IST; this host only displays status, so no browser tab needs to stay open.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -298,7 +298,9 @@ export function CommandCenterPage({
           <div className="divide-y divide-slate-800/60 max-h-72 overflow-y-auto">
             {(metricsData?.reports ?? []).length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
-                No daily or audit reports generated yet. Trigger an autonomous build or run the scheduler to produce persisted reports.
+                {persisted && persisted.dailyReportDays > 0
+                  ? `${persisted.dailyReportDays} daily report day(s) committed in the repo (latest ${persisted.latestDailyReportDate ?? '—'}). Live report rows reset when the free host restarts; see reports/daily/ on GitHub.`
+                  : 'No daily or audit reports generated yet.'}
               </div>
             ) : (
               metricsData!.reports.map((rep) => (
@@ -327,13 +329,15 @@ export function CommandCenterPage({
               </h2>
             </div>
             <span className="font-mono text-[10px] text-slate-500">
-              SQLite WAL Telemetry
+              Live telemetry
             </span>
           </div>
           <div className="divide-y divide-slate-800/60 max-h-72 overflow-y-auto">
             {(metricsData?.events ?? []).length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
-                No activity events recorded yet.
+                {persisted
+                  ? `Live activity resets on host restart. Persisted history: ${persisted.applicationsOnDisk} applications, ${persisted.generatedReposPublished} generated repos published, ${persisted.mlAttemptsLogged} ML patch attempts logged.`
+                  : 'No activity events recorded yet.'}
               </div>
             ) : (
               metricsData!.events.map((ev: ExecutionEventDTO) => (

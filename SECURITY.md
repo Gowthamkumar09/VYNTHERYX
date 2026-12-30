@@ -2,15 +2,16 @@
 
 ## Reporting a vulnerability
 
-Please open a GitHub issue describing the problem, or contact the repository
-owner privately through GitHub if the issue exposes credentials or private data.
-Do not include real secrets, tokens, or personal data in a public issue.
+Report vulnerabilities privately to the repository owner through GitHub
+(Security tab → Report a vulnerability, if enabled) — do not open a public
+issue with exploit details, credentials, or private data. A public issue is
+fine only for a general hardening suggestion with no exploit path.
 
 ## Scope
 
 - Agents live under `agents/`; shared code is in `agents/_shared/`.
 - Secrets belong in environment variables / GitHub Secrets, never in code.
-- The operator API requires a token; unauthenticated metrics stay locked.
+- The operator API requires a token; public visitors get read-only metrics only.
 
 ## Hardening checklist
 

@@ -10,6 +10,8 @@ own GitHub repository only when it passes a quality gate: real tests, a README w
 claims match the code, a runnable example, and a LICENSE.
 
 - **Live:** https://vyntheryx.onrender.com
+- **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) — start with a `good first issue`, comment before starting.
+- **Quickstart:** `npm install && npm test && npm run build` (Node 20+; no API keys needed for tests).
 - **How it works:** a daily autonomous run proposes work security-first from open
   issues, then fills remaining slots with global problem discovery. A patch closes an
   issue only when its tests actually run and pass — no verified test, no merge claim.
@@ -160,7 +162,7 @@ Real agents live under [`agents/`](agents/).
 ### How to Contribute
 1. Review the above checklist when adding new agents or modifying existing ones.
 2. Update this section with any new hardening steps or file references.
-3. Run the CI pipeline (`npm test` / `pytest`) to ensure no linting or test failures.
+3. Run the CI pipeline (`npm test`, `npm run typecheck`, `npm run build`) to ensure no linting or test failures.
 
 ---
 
@@ -204,7 +206,7 @@ Opt out with `VYNTHERYX_NEXT_LEVEL=0` or per-feature env vars in
 
 ## Repositories Created by VYNTHERYX
 
-Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish. Note: `applications/` in this repo holds 19 application folders (including unpublished, archived and near-duplicate old versions); only the published generated repos are listed below, one row per slug.
+Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish. Note: `applications/` in this repo holds 21 application folders (including unpublished, archived and near-duplicate old versions); only the published generated repos are listed below, one row per slug.
 
 <!-- VYNTHERYX:GENERATED-REPOS:START -->
 | Repository | What it does | Created |
