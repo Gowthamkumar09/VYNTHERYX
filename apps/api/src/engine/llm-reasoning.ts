@@ -83,9 +83,15 @@ export function llmReasoningEnabled(env: NodeJS.ProcessEnv = process.env): boole
 
 /** Bounded LLM-reasoning calls per sweep (free-tier quota guard). */
 export function llmReasoningMaxCalls(env: NodeJS.ProcessEnv = process.env): number {
+  // Local Ollama has no per-minute quota and costs nothing, so an operator
+  // who explicitly declares a local provider may reason about ALL 25 agents
+  // every sweep. Cloud/free-tier stays bounded at 8 — config alone cannot
+  // remove the quota guard for a metered provider.
+  const local = env.VYNTHERYX_LLM_LOCAL_OLLAMA === '1';
+  const cap = local ? LLM_COHORT_ORDER.length : 8;
   const raw = Number(env.VYNTHERYX_LLM_AGENT_MAX_CALLS);
-  if (!Number.isFinite(raw)) return 3;
-  return Math.max(0, Math.min(8, Math.floor(raw)));
+  if (!Number.isFinite(raw)) return local ? LLM_COHORT_ORDER.length : 3;
+  return Math.max(0, Math.min(cap, Math.floor(raw)));
 }
 
 /**

@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { stripCLike, findEmptyKeywordBlocks, extractFunctions } from '../../_shared/c-like.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const JAVA_RULES = [
@@ -21,25 +22,28 @@ export function auditJavaSource(code, expectedClass) {
   if (!src.trim()) {
     return { ok: true, idle: true, note: 'No Java code supplied; nothing audited.', issues: [], details: [] };
   }
+  // Structural pass: rules run on lexer-stripped code (strings/comments
+  // blanked, lines preserved) so System.out inside a comment/string is not
+  // a finding; empty catch is brace-matched, not regex-shaped.
+  const stripped = stripCLike(src);
   const details = [];
-  const lines = src.split(/\r?\n/);
+  const lines = stripped.split(/\r?\n/);
   lines.forEach((line, i) => {
     for (const r of JAVA_RULES) {
-      if (r.re.test(line)) details.push({ rule: r.rule, severity: r.severity, line: i + 1, message: r.message });
+      if (r.rule === 'empty-catch') continue; // structural below
+      if (r.re.test(line)) details.push({ rule: r.rule, severity: r.severity, line: i + 1, message: r.message, via: 'structural' });
     }
   });
-  // Empty catch spanning lines: `catch (E e) {\n}`.
-  for (const m of src.matchAll(/catch\s*\([^)]*\)\s*\{\s*\}/g)) {
-    const line = src.slice(0, m.index).split(/\r?\n/).length;
-    if (!details.some((d) => d.rule === 'empty-catch' && d.line === line)) {
-      details.push({ rule: 'empty-catch', severity: 'high', line, message: 'Empty catch block silently swallows the exception; handle or log it.' });
-    }
+  for (const hit of findEmptyKeywordBlocks(stripped, 'catch')) {
+    details.push({ rule: 'empty-catch', severity: 'high', line: hit.line, message: 'Empty catch block silently swallows the exception; handle or log it.', via: 'structural' });
   }
-  if (expectedClass && !new RegExp('class\\s+' + expectedClass + '\\b').test(src)) {
+  const methods = extractFunctions(stripped).map((f) => f.name);
+  if (expectedClass && !new RegExp('class\\s+' + expectedClass + '\\b').test(stripped)) {
     details.push({ rule: 'expected-class', severity: 'medium', line: 1, message: `Expected class declaration for ${expectedClass}` });
   }
   const issues = details.map((d) => d.message);
-  return { ok: issues.length === 0, idle: false, issues, details };
+  details.sort((a, b) => a.line - b.line);
+  return { ok: issues.length === 0, idle: false, issues: details.map((d) => d.message), details, methods, analysis: 'structural-tokenizer' };
 }
 
 export async function runAgent(input = {}) {

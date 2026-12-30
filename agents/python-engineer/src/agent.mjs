@@ -54,6 +54,117 @@ export function auditPythonCode(code) {
   return { ok: findings.length === 0, findings, details, advisories, hasTests, hasMainGuard };
 }
 
+
+// Real AST audit via Python's own `ast` module: rules match AST nodes, so
+// `eval(` inside a string/comment is not a finding, `obj.eval()` is not the
+// builtin, and mutable defaults / bare excepts are structural facts, not
+// line shapes. One interpreter run audits every file and also reports
+// syntax (compile) failures. The regex auditPythonCode remains as the
+// synchronous fallback when no interpreter exists, labelled via `ast:false`.
+const AST_AUDIT = [
+  'import ast, json, sys',
+  'RULES = {',
+  ' "eval-exec": ("high", "Avoid dynamic eval()/exec() on untrusted strings."),',
+  ' "pickle-load": ("high", "Avoid unsafe pickle deserialization; prefer json."),',
+  ' "bare-except": ("medium", "Bare except: swallows KeyboardInterrupt/SystemExit too; catch a specific exception."),',
+  ' "swallowed-exception": ("medium", "Exception silently swallowed with pass; log it or handle it."),',
+  ' "mutable-default": ("medium", "Mutable default argument is shared across calls; default to None and create inside."),',
+  ' "shell-true": ("high", "shell=True/os.system invites command injection; pass an argument list to subprocess."),',
+  ' "tls-verify-false": ("high", "TLS verification disabled (verify=False); fix the certificate instead."),',
+  ' "wildcard-import": ("low", "Wildcard import pollutes the namespace and hides where names come from."),',
+  ' "yaml-unsafe-load": ("high", "yaml.load without SafeLoader can construct arbitrary objects; use yaml.safe_load."),',
+  ' "assert-used": ("low", "assert is stripped under python -O; do not use it for runtime validation."),',
+  '}',
+  'def dotted(node):',
+  '    parts = []',
+  '    while isinstance(node, ast.Attribute):',
+  '        parts.append(node.attr); node = node.value',
+  '    if isinstance(node, ast.Name): parts.append(node.id)',
+  '    return ".".join(reversed(parts))',
+  'def audit(tree):',
+  '    out = []',
+  '    def add(rule, line):',
+  '        sev, msg = RULES[rule]',
+  '        out.append({"rule": rule, "severity": sev, "line": line, "message": msg, "via": "ast"})',
+  '    for node in ast.walk(tree):',
+  '        if isinstance(node, ast.Call):',
+  '            name = dotted(node.func)',
+  '            if name in ("eval", "exec"): add("eval-exec", node.lineno)',
+  '            elif name in ("pickle.load", "pickle.loads"): add("pickle-load", node.lineno)',
+  '            elif name == "os.system": add("shell-true", node.lineno)',
+  '            elif name == "yaml.load":',
+  '                kw = {k.arg for k in node.keywords}',
+  '                args = [dotted(a) for a in node.args]',
+  '                if "Loader" not in kw and not any("SafeLoader" in a for a in args): add("yaml-unsafe-load", node.lineno)',
+  '            for k in node.keywords:',
+  '                if k.arg == "shell" and isinstance(k.value, ast.Constant) and k.value.value is True: add("shell-true", node.lineno)',
+  '                if k.arg == "verify" and isinstance(k.value, ast.Constant) and k.value.value is False: add("tls-verify-false", node.lineno)',
+  '        elif isinstance(node, ast.ExceptHandler):',
+  '            if node.type is None: add("bare-except", node.lineno)',
+  '            if len(node.body) == 1 and isinstance(node.body[0], ast.Pass): add("swallowed-exception", node.lineno)',
+  '        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):',
+  '            for d in list(node.args.defaults) + [x for x in node.args.kw_defaults if x]:',
+  '                if isinstance(d, (ast.List, ast.Dict, ast.Set)) or (isinstance(d, ast.Call) and dotted(d.func) in ("list", "dict", "set")):',
+  '                    add("mutable-default", d.lineno)',
+  '        elif isinstance(node, ast.ImportFrom):',
+  '            if any(a.name == "*" for a in node.names): add("wildcard-import", node.lineno)',
+  '        elif isinstance(node, ast.Assert):',
+  '            add("assert-used", node.lineno)',
+  '    return sorted(out, key=lambda d: d["line"])',
+  'results = []',
+  'for f in sys.argv[1:]:',
+  '    try:',
+  '        tree = ast.parse(open(f, encoding="utf-8").read(), filename=f)',
+  '        results.append({"file": f, "error": None, "details": audit(tree)})',
+  '    except Exception as e:',
+  '        results.append({"file": f, "error": str(e)[:300], "details": []})',
+  'print(json.dumps(results))',
+].join('\n');
+
+async function runAstAudit(files) {
+  let lastErr;
+  for (const candidate of ['python3', 'python']) {
+    try {
+      const { stdout } = await execFileAsync(candidate, ['-c', AST_AUDIT, ...files], { timeout: 30000 });
+      return { interpreter: candidate, results: JSON.parse(stdout.trim() || '[]') };
+    } catch (err) {
+      lastErr = err;
+      if (err.code !== 'ENOENT') break;
+    }
+  }
+  return { interpreter: null, results: null, error: String(lastErr?.message || 'no python interpreter') };
+}
+
+/** AST audit of inline code (temp file, removed after). Falls back to the
+ *  regex audit with ast:false when no interpreter is available. */
+export async function auditPythonCodeAst(code) {
+  const fsMod = await import('node:fs');
+  const osMod = await import('node:os');
+  const pathMod = await import('node:path');
+  const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'py-ast-'));
+  const file = pathMod.join(dir, 'inline.py');
+  try {
+    fsMod.writeFileSync(file, String(code ?? ''));
+    const { interpreter, results } = await runAstAudit([file]);
+    if (!results) return { ...auditPythonCode(code), ast: false, interpreter: null };
+    const [only] = results;
+    const base = auditPythonCode(code);
+    return {
+      ok: only.details.length === 0 && !only.error,
+      findings: only.details.map((d) => d.message),
+      details: only.details,
+      advisories: base.advisories,
+      hasTests: base.hasTests,
+      hasMainGuard: base.hasMainGuard,
+      syntaxError: only.error,
+      ast: true,
+      interpreter,
+    };
+  } finally {
+    fsMod.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const COMPILE_CHECK = [
   'import ast, json, sys',
   'bad = []',
@@ -66,37 +177,34 @@ const COMPILE_CHECK = [
 ].join('\n');
 
 /** Audit + compile-check many real files in one interpreter run.
- *  ast.parse (not py_compile) so no __pycache__ is written into the repo. */
+ *  AST rules (via python `ast`) when an interpreter exists; regex fallback
+ *  labelled ast:false otherwise. ast.parse writes no __pycache__. */
 export async function auditPythonFiles(files = []) {
   const existing = files.filter((f) => typeof f === 'string' && fs.existsSync(f));
-  const perFile = existing.map((file) => ({ file, audit: auditPythonCode(fs.readFileSync(file, 'utf8')) }));
+  const { interpreter, results, error } = existing.length
+    ? await runAstAudit(existing)
+    : { interpreter: null, results: [], error: null };
+  let perFile;
+  let compileFailures;
+  if (results) {
+    perFile = results.map((r) => ({ file: r.file, audit: { details: r.details } }));
+    compileFailures = results.filter((r) => r.error).map((r) => ({ file: r.file, error: r.error }));
+  } else {
+    perFile = existing.map((file) => ({ file, audit: auditPythonCode(fs.readFileSync(file, 'utf8')) }));
+    compileFailures = null;
+  }
   const findingCount = perFile.reduce((n, r) => n + r.audit.details.length, 0);
   const byRule = {};
   for (const r of perFile) for (const d of r.audit.details) byRule[d.rule] = (byRule[d.rule] || 0) + 1;
-  let compileFailures = null;
-  let interpreter = null;
-  let lastErr;
-  for (const candidate of ['python3', 'python']) {
-    try {
-      const { stdout } = await execFileAsync(
-        candidate, ['-c', COMPILE_CHECK, ...existing], { timeout: 30000 },
-      );
-      compileFailures = JSON.parse(stdout.trim() || '[]');
-      interpreter = candidate;
-      break;
-    } catch (err) {
-      lastErr = err;
-      if (err.code !== 'ENOENT') break;
-    }
-  }
   return {
     filesScanned: existing.length,
     missingFiles: files.length - existing.length,
     findingCount,
     byRule,
+    ast: Boolean(results),
     compileFailures,
     interpreter,
-    compileError: compileFailures === null ? String(lastErr?.message || 'no python interpreter') : null,
+    compileError: compileFailures === null ? (error || 'no python interpreter') : null,
     filesWithFindings: perFile.filter((r) => r.audit.details.length)
       .map((r) => ({ file: r.file, details: r.audit.details.slice(0, 10) })),
   };
@@ -122,5 +230,6 @@ export async function runAgent(input = {}) {
     }
     return { status: 'failed', audit, compiled: false, error: lastErr.stderr || lastErr.message };
   }
-  return { status: 'completed', audit: auditPythonCode(input.code || '') };
+  const audit = await auditPythonCodeAst(input.code || '');
+  return { status: audit.syntaxError ? 'failed' : 'completed', audit };
 }

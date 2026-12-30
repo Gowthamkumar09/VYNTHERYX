@@ -48,3 +48,17 @@ test('empty C input is honest idle', async () => {
   assert.equal(auditCSource('  \n').idle, true);
   assert.equal((await runAgent({ code: '' })).status, 'idle');
 });
+
+test('structural: strcpy in comment/string is not a hazard; per-function alloc/free pairing', () => {
+  const commented = auditCSource('int main(void){ /* strcpy(a,b); */ char *s = "strcpy(a,b)"; return 0; }');
+  assert.equal(commented.safe, true);
+  const leak = auditCSource([
+    '#include <stdlib.h>',
+    'void cleanup(void) { free(global_ptr); }',
+    'int main(void) { int *p = malloc(64); if (p == NULL) return 1; p[0] = 1; return 0; }',
+  ].join('\n'));
+  // free() in cleanup() must not mask the leak in main()
+  assert.ok(leak.details.some((d) => d.rule === 'alloc-without-free'));
+  const factory = auditCSource('#include <stdlib.h>\nint *make(void) { int *p = malloc(64); if (!p) return NULL; return p; }');
+  assert.ok(!factory.details.some((d) => d.rule === 'alloc-without-free'));
+});

@@ -59,3 +59,23 @@ test('package audit covers engines and risky scripts', () => {
   assert.ok(bad.warnings.some((w) => w.includes('rm -rf')));
   assert.ok(bad.warnings.some((w) => w.includes('pipes a download')));
 });
+
+import { scanJavaScriptAst } from '../src/agent.mjs';
+test('AST: eval in string/comment and obj.eval are not findings; real eval/empty-catch/== are', async () => {
+  const src = [
+    'const s = "eval(x)"; // eval(y)',
+    'eval(z);',
+    'obj.eval(z);',
+    'try { f(); } catch (e) {}',
+    'if (a == b) g();',
+    'fetchData().then((r) => r).catch(() => null);',
+  ].join('\n');
+  const ast = await scanJavaScriptAst(src, 'sample.mjs');
+  assert.ok(ast, 'typescript parser available in workspace');
+  assert.deepEqual(ast.findings.map((f) => [f.rule, f.line]), [
+    ['eval', 2], ['empty-catch', 4], ['loose-equality', 5],
+  ]);
+  assert.ok(ast.findings.every((f) => f.via === 'ast'));
+  const scan = await scanJavaScriptFiles([{ path: 'a.mjs', content: src }]);
+  assert.equal(scan.results[0].ast, true);
+});

@@ -66,3 +66,21 @@ test('multi-file audit compile-checks every file and names failures', async () =
   assert.equal(res.status, 'completed');
   assert.equal(res.scan.filesScanned, 1);
 });
+
+import { auditPythonCodeAst } from '../src/agent.mjs';
+test('AST: eval in string/comment and obj.eval are not findings; real eval/mutable-default are', async () => {
+  const code = [
+    's = "eval(x)"  # eval(y)',
+    'eval(z)',
+    'obj.eval(z)',
+    'def collect(item, bucket=[]):',
+    '    return bucket',
+  ].join('\n');
+  const audit = await auditPythonCodeAst(code);
+  assert.equal(audit.ast, true);
+  assert.deepEqual(audit.details.map((d) => [d.rule, d.line]), [
+    ['eval-exec', 2], ['mutable-default', 4],
+  ]);
+  const scan = await auditPythonFiles([]);
+  assert.equal(scan.filesScanned, 0);
+});

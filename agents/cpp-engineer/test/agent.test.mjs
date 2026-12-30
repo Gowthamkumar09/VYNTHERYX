@@ -50,3 +50,14 @@ test('empty C++ input is honest idle, not clean-by-default', async () => {
   assert.equal((await runAgent({ code: '' })).status, 'idle');
   assert.equal((await runAgent({ code: 'int main() { return 0; }' })).status, 'completed');
 });
+
+test('structural: strcpy in comment is not a warning; per-function new/delete', () => {
+  const commented = auditCppSource('int main() { /* strcpy(a, b); */ return 0; }', 'main.cpp');
+  assert.equal(commented.clean, true);
+  const leak = auditCppSource([
+    'struct Engine {};',
+    'void cleanup(Engine* e) { delete e; }',
+    'int main() { Engine* e = new Engine(); return 0; }',
+  ].join('\n'), 'main.cpp');
+  assert.ok(leak.details.some((d) => d.rule === 'new-delete-imbalance' || d.rule === 'new-without-delete'));
+});

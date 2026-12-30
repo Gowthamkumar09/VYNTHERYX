@@ -56,6 +56,110 @@ export function scanJavaScriptSource(source, file = '<inline>') {
   return findings;
 }
 
+
+// ---------------------------------------------------------------------------
+// Real AST analysis via the TypeScript compiler parser (already a workspace
+// devDependency; no new dependency). Regexes cannot tell `eval(` in a string
+// or comment from a real call, cannot see that `obj.eval()` is not the global
+// eval, and cannot judge a .then() chain's actual shape. The AST can.
+// If typescript is not installed (standalone agent use), we fall back to the
+// pattern scan and say so via `ast: false` — never claim AST we did not run.
+// ---------------------------------------------------------------------------
+let tsModule = null;
+let tsLoadTried = false;
+async function loadTypeScript() {
+  if (!tsLoadTried) {
+    tsLoadTried = true;
+    try { tsModule = (await import('typescript')).default; } catch { tsModule = null; }
+  }
+  return tsModule;
+}
+
+const AST_MESSAGES = {
+  eval: 'eval() executes arbitrary strings; replace with a parser or explicit dispatch.',
+  'new-function': 'new Function() is eval in disguise; avoid generating code from strings.',
+  'var-declaration': 'var is function-scoped and hoisted; prefer const/let.',
+  'console-log': 'console.log left in source; use a logger or remove before shipping.',
+  'empty-catch': 'Empty catch block silently swallows the exception; handle or log it.',
+  'loose-equality': 'Loose == / != coerces types unpredictably; use === / !==.',
+  'unhandled-promise-ish': '.then() chain with no .catch()/.finally() on the chain and not awaited/returned — rejections may be unhandled.',
+};
+
+export async function scanJavaScriptAst(source, file = '<inline>') {
+  const ts = await loadTypeScript();
+  if (!ts) return null;
+  const text = String(source ?? '');
+  const kind = /\.tsx$/.test(file) ? ts.ScriptKind.TSX
+    : /\.ts$/.test(file) ? ts.ScriptKind.TS
+    : /\.jsx$/.test(file) ? ts.ScriptKind.JSX : ts.ScriptKind.JS;
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const findings = [];
+  const add = (node, rule, severity) => {
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    findings.push({ file, line: line + 1, rule, severity, message: AST_MESSAGES[rule], via: 'ast' });
+  };
+  // A .then() is handled if anywhere up its call chain there is .catch/.finally,
+  // or the chain expression is awaited/returned/assigned. We check ancestors
+  // via a parent map built during the walk.
+  const parents = new Map();
+  const visit = (node, parent) => {
+    if (parent) parents.set(node, parent);
+    if (ts.isCallExpression(node)) {
+      const expr = node.expression;
+      if (ts.isIdentifier(expr) && expr.text === 'eval') add(node, 'eval', 'high');
+      if (ts.isPropertyAccessExpression(expr) && ts.isIdentifier(expr.expression)
+        && expr.expression.text === 'console' && ['log', 'debug'].includes(expr.name.text)) {
+        add(node, 'console-log', 'low');
+      }
+      if (ts.isPropertyAccessExpression(expr) && expr.name.text === 'then') {
+        // Walk up the chain: .then().catch() etc.
+        let cur = node; let handled = false;
+        for (;;) {
+          const p = parents.get(cur);
+          if (!p) break;
+          if (ts.isPropertyAccessExpression(p) && ['catch', 'finally'].includes(p.name.text)
+            && ts.isCallExpression(parents.get(p))) { handled = true; break; }
+          if (ts.isAwaitExpression(p) || ts.isReturnStatement(p)
+            || ts.isVariableDeclaration(p) || ts.isBinaryExpression(p)
+            || ts.isArrowFunction(p) || ts.isPropertyAssignment(p)) { handled = true; break; }
+          if (ts.isCallExpression(p) || ts.isPropertyAccessExpression(p)) { cur = p; continue; }
+          break;
+        }
+        // Only report the outermost .then in a chain once.
+        const parent = parents.get(node);
+        const isInnerThen = parent && ts.isPropertyAccessExpression(parent)
+          && parent.name.text === 'then';
+        if (!handled && !isInnerThen) add(node, 'unhandled-promise-ish', 'medium');
+      }
+    }
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)
+      && node.expression.text === 'Function') add(node, 'new-function', 'high');
+    if (ts.isVariableDeclarationList(node) && (node.flags & ts.NodeFlags.BlockScoped) === 0
+      && !(node.flags & ts.NodeFlags.Const)) add(node, 'var-declaration', 'low');
+    if (ts.isCatchClause(node) && node.block.statements.length === 0) add(node, 'empty-catch', 'high');
+    if (ts.isBinaryExpression(node)
+      && (node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken
+        || node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken)) {
+      add(node, 'loose-equality', 'medium');
+    }
+    ts.forEachChild(node, (child) => visit(child, node));
+  };
+  visit(sf, null);
+  // TODO/FIXME live in comments, which the AST drops: keep the raw-line scan
+  // for those only, clearly the one non-AST rule.
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const todo = raw.match(/(?:\/\/|#|\/\*|^\s*\*)\s*(TODO|FIXME|XXX|HACK)\b[:\s]?(.*)/);
+    if (todo) findings.push({
+      file, line: i + 1, rule: todo[1].toLowerCase(),
+      severity: todo[1] === 'FIXME' ? 'medium' : 'low',
+      message: `${todo[1]}${todo[2] ? `: ${todo[2].trim().slice(0, 120)}` : ''}`, via: 'comment-scan',
+    });
+  });
+  findings.sort((a, b) => a.line - b.line);
+  const parseErrors = (sf.parseDiagnostics || []).map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' '));
+  return { findings, parseErrors };
+}
+
 async function syntaxCheck(filePath) {
   try {
     await execFileAsync(process.execPath, ['--check', filePath], { timeout: 10000 });
@@ -92,7 +196,12 @@ export async function scanJavaScriptFiles(files = []) {
         fs.rmSync(tmp, { force: true });
       }
     }
-    results.push({ file, ...syntax, findings: scanJavaScriptSource(content, file) });
+    const astResult = syntax.syntaxOk ? await scanJavaScriptAst(content, file) : null;
+    results.push({
+      file, ...syntax,
+      ast: Boolean(astResult),
+      findings: astResult ? astResult.findings : scanJavaScriptSource(content, file),
+    });
   }
   const byRule = {};
   let findingCount = 0;

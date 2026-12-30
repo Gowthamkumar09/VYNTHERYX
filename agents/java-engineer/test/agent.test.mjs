@@ -38,3 +38,21 @@ test('empty Java input is honest idle', async () => {
   assert.equal((await runAgent({ code: '' })).status, 'idle');
   assert.equal((await runAgent({ code: 'public class App {}' })).status, 'completed');
 });
+
+test('structural: System.out in comment/string is not a finding; empty catch brace-matched', () => {
+  const code = [
+    'public class App {',
+    '  // System.out.println("comment");',
+    '  String s = "System.out.println(x)";',
+    '  void run() { try { work(); } catch (java.io.IOException e) {',
+    '    // TODO handle',
+    '  } }',
+    '}',
+  ].join('\n');
+  const audit = auditJavaSource(code, 'App');
+  assert.equal(audit.analysis, 'structural-tokenizer');
+  assert.ok(!audit.details.some((d) => d.rule === 'system-out'));
+  // catch body contains only a comment -> still empty after stripping
+  assert.ok(audit.details.some((d) => d.rule === 'empty-catch' && d.line === 4));
+  assert.ok(audit.methods.includes('run'));
+});

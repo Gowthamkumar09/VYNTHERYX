@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { stripCLike, extractFunctions } from '../../_shared/c-like.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const CPP_RULES = [
@@ -17,30 +18,31 @@ export function auditCppSource(code, file = 'main.cpp') {
   if (!src.trim()) {
     return { clean: true, idle: true, note: 'No C++ code supplied; nothing audited.', warnings: [], details: [] };
   }
+  const stripped = stripCLike(src);
   const details = [];
-  const add = (rule, severity, line, message) => details.push({ rule, severity, line, message });
+  const add = (rule, severity, line, message) => details.push({ rule, severity, line, message, via: 'structural' });
   const isHeader = /\.hp*$/.test(file) || /\.hxx$/.test(file);
-  if (isHeader && /using\s+namespace\s+std\s*;/.test(src)) {
+  if (isHeader && /using\s+namespace\s+std\s*;/.test(stripped)) {
     add('using-namespace-header', 'medium', 1, 'Avoid "using namespace std;" in C++ header files.');
   }
   if (isHeader && !/#pragma\s+once|#ifndef\s+/.test(src)) {
     add('missing-include-guard', 'medium', 1, 'Header missing #pragma once or include guard.');
   }
-  if (/\bdelete\s+/.test(src) && !/unique_ptr|shared_ptr/.test(src)) {
+  if (/\bdelete\s+/.test(stripped) && !/unique_ptr|shared_ptr/.test(stripped)) {
     add('manual-delete', 'low', 1, 'Prefer RAII containers or smart pointers over manual delete.');
   }
 
-  const lines = src.split(/\r?\n/);
+  const lines = stripped.split(/\r?\n/);
   lines.forEach((line, i) => {
     for (const r of CPP_RULES) if (r.re.test(line)) add(r.rule, r.severity, i + 1, r.message);
   });
 
   // Raw owning allocation: `new` with no matching delete and no smart
   // pointer taking ownership — a leak (or double-free waiting to happen).
-  const newCount = (src.match(/\bnew\s+(?:[A-Za-z_]\w*(?:::\w+)*\s*(?:\(|\[)|[A-Za-z_]\w*\s*;)/g) || []).length
-    + (src.match(/=\s*new\s+/g) || []).length;
-  const deleteCount = (src.match(/\bdelete\s*(\[\s*\])?\s*[A-Za-z_(]/g) || []).length;
-  const smartPtr = /unique_ptr|shared_ptr|make_unique|make_shared/.test(src);
+  const newCount = (stripped.match(/\bnew\s+(?:[A-Za-z_]\w*(?:::\w+)*\s*(?:\(|\[)|[A-Za-z_]\w*\s*;)/g) || []).length
+    + (stripped.match(/=\s*new\s+/g) || []).length;
+  const deleteCount = (stripped.match(/\bdelete\s*(\[\s*\])?\s*[A-Za-z_(]/g) || []).length;
+  const smartPtr = /unique_ptr|shared_ptr|make_unique|make_shared/.test(stripped);
   if (newCount > 0 && deleteCount === 0 && !smartPtr) {
     const firstNew = lines.findIndex((l) => /\bnew\s+/.test(l));
     add('new-without-delete', 'high', firstNew + 1,
@@ -49,18 +51,32 @@ export function auditCppSource(code, file = 'main.cpp') {
     add('new-delete-imbalance', 'medium', 1,
       `${newCount} new allocation(s) vs ${deleteCount} delete(s); check every allocation has exactly one owner/delete.`);
   }
-  for (const m of src.matchAll(/\b([A-Za-z_]\w*(?:::\w+)*)\s*\*\s*(\w+)\s*=\s*new\s+/g)) {
+  for (const m of stripped.matchAll(/\b([A-Za-z_]\w*(?:::\w+)*)\s*\*\s*(\w+)\s*=\s*new\s+/g)) {
     if (!smartPtr) {
-      add('raw-owning-pointer', 'medium', src.slice(0, m.index).split(/\r?\n/).length,
+      add('raw-owning-pointer', 'medium', stripped.slice(0, m.index).split(/\r?\n/).length,
         `Raw owning pointer "${m[2]}" (${m[1]}*); prefer std::unique_ptr<${m[1]}>.`);
     }
   }
-  if (/\bvirtual\b/.test(src) && /\bclass\s+\w+/.test(src) && !/virtual\s+~/.test(src)) {
+  if (/\bvirtual\b/.test(stripped) && /\bclass\s+\w+/.test(stripped) && !/virtual\s+~/.test(stripped)) {
     add('missing-virtual-destructor', 'medium', 1,
       'Polymorphic class (has virtual functions) without a virtual destructor; deleting via a base pointer is undefined behaviour.');
   }
+  // Per-function ownership: a delete in another function does not balance
+  // a raw new here (whole-file counts used to mask exactly that).
+  if (!smartPtr) {
+    for (const fn of extractFunctions(stripped)) {
+      const news = (fn.body.match(/=\s*new\s+/g) || []).length;
+      const deletes = (fn.body.match(/\bdelete\s*(\[\s*\])?\s*[A-Za-z_(]/g) || []).length;
+      const returnsPtr = /return\s+[A-Za-z_(]/.test(fn.body) && fn.name !== 'main';
+      if (news > deletes && !returnsPtr && !details.some((d) => d.rule === 'new-without-delete')) {
+        add('new-delete-imbalance', 'medium', fn.line,
+          `${fn.name}(): ${news} raw new allocation(s) vs ${deletes} delete(s) in the same function; check ownership.`);
+      }
+    }
+  }
+  details.sort((a, b) => a.line - b.line);
   const warnings = details.map((d) => d.message);
-  return { clean: warnings.length === 0, idle: false, warnings, details };
+  return { clean: warnings.length === 0, idle: false, warnings, details, functions: extractFunctions(stripped).map((f) => f.name), analysis: 'structural-tokenizer' };
 }
 
 export async function runAgent(input = {}) {

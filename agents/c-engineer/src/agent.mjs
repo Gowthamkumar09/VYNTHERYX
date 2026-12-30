@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { stripCLike, extractFunctions } from '../../_shared/c-like.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -33,35 +34,51 @@ const C_RULES = [
  */
 export function auditCSource(code) {
   const src = String(code ?? '');
-  const hasMain = /int\s+main\s*\(/.test(src);
+  const hasMain = /int\s+main\s*\(/.test(stripCLike(src));
   if (!src.trim()) {
     return { safe: true, idle: true, note: 'No C code supplied; nothing audited.', hazards: [], details: [], hasMain };
   }
+  // Structural pass on lexer-stripped code: strcpy( in a comment/string is
+  // not a hazard. scanf %s needs the format literal, so that one rule runs
+  // on comment-stripped (string-preserving) code. Alloc/free pairing is
+  // per-function via brace matching, not whole-file counts: a free() in
+  // another function no longer masks a leak here (returning the pointer is
+  // the legitimate escape, and is recognised).
+  const stripped = stripCLike(src);
+  const commentStripped = stripCLike(src, { strings: false });
   const details = [];
-  const lines = src.split(/\r?\n/);
+  const lines = stripped.split(/\r?\n/);
+  const rawLines = commentStripped.split(/\r?\n/);
   lines.forEach((line, i) => {
     for (const r of C_RULES) {
-      if (r.re.test(line)) details.push({ rule: r.rule, severity: r.severity, line: i + 1, message: r.message });
+      const hay = r.rule === 'scanf-unbounded' ? rawLines[i] : line;
+      if (r.re.test(hay)) details.push({ rule: r.rule, severity: r.severity, line: i + 1, message: r.message, via: 'structural' });
     }
   });
-  const allocs = (src.match(/\b(malloc|calloc|realloc|strdup)\s*\(/g) || []).length;
-  const frees = (src.match(/\bfree\s*\(/g) || []).length;
-  if (allocs > 0 && frees === 0) {
-    details.push({
-      rule: 'alloc-without-free', severity: 'medium',
-      line: lines.findIndex((l) => /\b(malloc|calloc|realloc|strdup)\s*\(/.test(l)) + 1,
-      message: `${allocs} allocation(s) (malloc/calloc/realloc/strdup) with no free() — leak risk; check ownership.`,
-    });
-  }
-  if (/\bmalloc\s*\(/.test(src) && !/==\s*NULL|!=\s*NULL|if\s*\(\s*!/.test(src)) {
-    details.push({
-      rule: 'malloc-unchecked', severity: 'medium',
-      line: lines.findIndex((l) => /\bmalloc\s*\(/.test(l)) + 1,
-      message: 'malloc() result never checked against NULL before use.',
-    });
+  const functions = extractFunctions(stripped);
+  const scopes = functions.length
+    ? functions.map((f) => ({ name: f.name, line: f.line, body: f.body }))
+    : [{ name: '<file>', line: 1, body: stripped }];
+  for (const scope of scopes) {
+    const allocs = (scope.body.match(/\b(malloc|calloc|realloc|strdup)\s*\(/g) || []).length;
+    const frees = (scope.body.match(/\bfree\s*\(/g) || []).length;
+    const returnsPtr = /return\s+[A-Za-z_(]/.test(scope.body) && scope.name !== 'main';
+    if (allocs > 0 && frees === 0 && !returnsPtr) {
+      details.push({
+        rule: 'alloc-without-free', severity: 'medium', line: scope.line, via: 'structural',
+        message: `${allocs} allocation(s) in ${scope.name}() with no free() and no returned pointer — leak risk; check ownership.`,
+      });
+    }
+    if (/\bmalloc\s*\(/.test(scope.body) && !/==\s*NULL|!=\s*NULL|if\s*\(\s*!/.test(scope.body)) {
+      details.push({
+        rule: 'malloc-unchecked', severity: 'medium', line: scope.line, via: 'structural',
+        message: `malloc() result in ${scope.name}() never checked against NULL before use.`,
+      });
+    }
   }
   const hazards = details.map((d) => d.message);
-  return { safe: hazards.length === 0, idle: false, hazards, details, hasMain };
+  details.sort((a, b) => a.line - b.line);
+  return { safe: details.length === 0, idle: false, hazards: details.map((d) => d.message), details, hasMain, functions: extractFunctions(stripCLike(src)).map((f) => f.name), analysis: 'structural-tokenizer' };
 }
 
 export async function runAgent(input = {}) {
