@@ -25,6 +25,10 @@ import { AgentIcon } from '../components/AgentIcon';
 import { MarkdownView } from '../components/MarkdownView';
 import { ProviderSetupBanner } from '../components/ProviderSetupBanner';
 import { StatusBadge } from '../components/StatusBadge';
+import {
+  WorkflowChart,
+  type WorkflowNode,
+} from '../components/WorkflowChart';
 import { api, isAuthError } from '../lib/api';
 
 interface WorkforceMissionsPageProps {
@@ -574,8 +578,19 @@ export function WorkforceMissionsPage({
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {runs.length === 0 ? (
-            <div className="p-4 text-center text-xs text-slate-500">
-              No missions run yet.
+            <div className="p-4 text-center text-xs text-slate-500 space-y-2">
+              <p>No live missions run yet.</p>
+              <p>
+                Queued Mission Control missions run in the daily engine —
+                their live workflow chart is on that page.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('mission_control')}
+                className="px-3 py-1.5 rounded-lg border border-slate-700 text-slate-200 hover:border-emerald-400/60 cursor-pointer"
+              >
+                Open Mission Control chart
+              </button>
             </div>
           ) : (
             runs.map((r) => (
@@ -758,6 +773,78 @@ export function WorkforceMissionsPage({
                   {activeRun.error}
                 </div>
               )}
+
+
+              {/* Live n8n-style workflow chart: goal -> agent tasks
+                  (real dependsOn edges) -> synthesis. Node status is
+                  the run's real status, refreshed by SSE + polling,
+                  so running agents glow and connectors animate. */}
+              <WorkflowChart
+                title={`Live workflow · ${activeRun.goal}`}
+                live={Boolean(isRunActive)}
+                nodes={((): WorkflowNode[] => {
+                  const taskIds = new Set(activeRun.tasks.map((t) => t.taskKey));
+                  const dependedOn = new Set(
+                    activeRun.tasks.flatMap((t) => t.dependsOn),
+                  );
+                  const leaves = activeRun.tasks
+                    .filter((t) => !dependedOn.has(t.taskKey))
+                    .map((t) => t.taskKey);
+                  return [
+                    {
+                      id: '__goal',
+                      title: activeRun.goal,
+                      subtitle: 'Mission goal',
+                      status:
+                        activeRun.status === 'completed'
+                          ? 'completed'
+                          : activeRun.status === 'failed'
+                            ? 'failed'
+                            : activeRun.status === 'cancelled'
+                              ? 'cancelled'
+                              : 'running',
+                      badge: activeRun.strategy,
+                      detail: activeRun.planRationale || undefined,
+                      dependsOn: [],
+                      kind: 'goal' as const,
+                    },
+                    ...activeRun.tasks.map((task) => ({
+                      id: task.taskKey,
+                      title: task.title,
+                      subtitle: task.agentName,
+                      status: task.status,
+                      badge: task.taskKey,
+                      detail:
+                        task.error ??
+                        task.instruction,
+                      dependsOn:
+                        task.dependsOn.filter((d) => taskIds.has(d)).length > 0
+                          ? task.dependsOn.filter((d) => taskIds.has(d))
+                          : ['__goal'],
+                      kind: 'agent' as const,
+                    })),
+                    {
+                      id: '__synthesis',
+                      title: 'Verified synthesis',
+                      subtitle: 'Orchestrator',
+                      status:
+                        activeRun.status === 'completed'
+                          ? 'completed'
+                          : activeRun.status === 'synthesizing'
+                            ? 'synthesizing'
+                            : activeRun.status === 'failed'
+                              ? 'failed'
+                              : activeRun.status === 'cancelled'
+                                ? 'cancelled'
+                                : 'pending',
+                      detail:
+                        'Final answer is assembled only from completed agent tasks.',
+                      dependsOn: leaves.length > 0 ? leaves : ['__goal'],
+                      kind: 'ship' as const,
+                    },
+                  ];
+                })()}
+              />
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
                 {activeRun.tasks.map((task: AgentTaskDTO) => {

@@ -1,5 +1,99 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, isAuthError } from '../lib/api';
+import {
+  WorkflowChart,
+  type WorkflowNode,
+  type WorkflowNodeStatus,
+} from '../components/WorkflowChart';
+
+/**
+ * Honest per-stage status for the workflow chart: stages before
+ * nextTaskIndex are done, the stage at nextTaskIndex carries the
+ * mission's real queue status (queued stays queued — never shown as
+ * running until the daily engine claims it), later stages wait.
+ */
+function stageStatus(
+  mission: MissionRecord,
+  index: number,
+): WorkflowNodeStatus {
+  if (mission.status === 'done') return 'completed';
+  if (index < mission.nextTaskIndex) return 'completed';
+  if (index > mission.nextTaskIndex) return 'pending';
+  switch (mission.status) {
+    case 'running':
+      return 'running';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    case 'rejected':
+      return 'rejected';
+    case 'planned':
+      return 'planned';
+    case 'approved':
+      return 'approved';
+    default:
+      return 'queued';
+  }
+}
+
+function missionNodes(mission: MissionRecord): WorkflowNode[] {
+  const stageIds = mission.plan.tasks.map((_, i) => `stage-${i}`);
+  return [
+    {
+      id: '__goal',
+      title: mission.goal,
+      subtitle: mission.issue
+        ? `GitHub issue #${mission.issue.number}`
+        : 'Mission Control',
+      status:
+        mission.status === 'done'
+          ? 'completed'
+          : mission.status === 'failed'
+            ? 'failed'
+            : mission.status === 'cancelled' || mission.status === 'rejected'
+              ? 'cancelled'
+              : mission.status === 'running'
+                ? 'running'
+                : mission.status === 'planned'
+                  ? 'planned'
+                  : 'queued',
+      badge: mission.status,
+      detail: mission.executionNote,
+      dependsOn: [],
+      kind: 'goal' as const,
+    },
+    ...mission.plan.tasks.map((task, i) => ({
+      id: stageIds[i],
+      title: task.title,
+      subtitle: task.agent,
+      status: stageStatus(mission, i),
+      badge: `stage ${i + 1}/${mission.plan.tasks.length}`,
+      detail: task.acceptanceCriteria.join(' · '),
+      dependsOn: [i === 0 ? '__goal' : stageIds[i - 1]],
+      kind: 'agent' as const,
+    })),
+    {
+      id: '__ship',
+      title: 'Verified ship',
+      subtitle: 'Guardrails + tests + evidence',
+      status:
+        mission.status === 'done'
+          ? 'completed'
+          : mission.status === 'failed'
+            ? 'failed'
+            : mission.status === 'cancelled' || mission.status === 'rejected'
+              ? 'cancelled'
+              : 'pending',
+      detail:
+        'Ships only with a real diff, passing tests/typecheck, hashed build artifact and a GitHub-verified commit.',
+      dependsOn: [
+        stageIds.length > 0 ? stageIds[stageIds.length - 1] : '__goal',
+      ],
+      kind: 'ship' as const,
+    },
+  ];
+}
 
 interface FeatureStatus {
   id: string;
@@ -314,6 +408,18 @@ export function MissionControlPage() {
               )}
             </div>
             <p className="text-xs text-slate-400">{mission.executionNote}</p>
+            {/* Live workflow chart: goal -> agent stages -> verified
+                ship. Queue polls every 10s, so stage colours move on
+                their own when the daily engine claims/finishes work. */}
+            <WorkflowChart
+              title={`Workflow · ${mission.goal}`}
+              live={
+                mission.status === 'queued' ||
+                mission.status === 'approved' ||
+                mission.status === 'running'
+              }
+              nodes={missionNodes(mission)}
+            />
             <div className="flex flex-wrap gap-2">
               {mission.status === 'planned' && (
                 <>

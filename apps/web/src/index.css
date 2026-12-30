@@ -153,3 +153,24 @@ button, [role="button"], input, select, textarea { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) {
   .vy-ring-spin { animation: none !important; }
 }
+
+/* Live agent workflow chart (n8n-style, 2026-12-30): dark dotted canvas,
+   neon nodes, animated connectors while an agent is running. */
+.vy-flow-canvas {
+  background:
+    radial-gradient(rgba(148,163,184,.20) 1px, transparent 1.4px),
+    radial-gradient(600px 300px at 15% 0%, rgba(34,211,238,.08), transparent 60%),
+    radial-gradient(600px 300px at 90% 100%, rgba(0,229,160,.07), transparent 60%),
+    #05070d;
+  background-size: 22px 22px, auto, auto, auto;
+}
+@keyframes vy-flow-dash { to { stroke-dashoffset: -26; } }
+.vy-flow-line { animation: vy-flow-dash .7s linear infinite; }
+@keyframes vy-live-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.8); }
+}
+.vy-live-dot { animation: vy-live-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .vy-flow-line, .vy-live-dot { animation: none !important; }
+}

@@ -85,3 +85,33 @@ test('mission progress survives a page refresh', () => {
   assert.match(mc, /setInterval\(\(\) => void refreshMissions\(\), 10_000\)/);
   assert.match(mc, /m\.status === 'planned'/);
 });
+
+test('live agent workflow chart is wired to real run + queue state', () => {
+  const chart = read('src/components/WorkflowChart.tsx');
+  // n8n-style canvas: dotted grid, ports, curved connectors, animated flow
+  assert.match(chart, /vy-flow-canvas/);
+  assert.match(chart, /vy-flow-line/);
+  assert.match(chart, /dependsOn/);
+  const css = read('src/index.css');
+  assert.match(css, /@keyframes vy-flow-dash/);
+  assert.match(css, /prefers-reduced-motion[\s\S]*vy-flow-line/);
+
+  // Active Missions: nodes come from the real run tasks + dependsOn edges,
+  // refreshed by the existing SSE stream and 5s polling fallback.
+  const page = read('src/pages/WorkforceMissionsPage.tsx');
+  assert.match(page, /WorkflowChart/);
+  assert.match(page, /activeRun\.tasks\.map/);
+  assert.match(page, /task\.dependsOn\.filter/);
+  assert.match(page, /live=\{Boolean\(isRunActive\)\}/);
+  // Empty Active Missions must point at the Mission Control chart instead
+  // of looking like the queued mission vanished.
+  assert.match(page, /Open Mission Control chart/);
+
+  // Mission Control: queued stages stay honestly queued (never faked as
+  // running) and the queue poll drives the chart.
+  const mc = read('src/pages/MissionControlPage.tsx');
+  assert.match(mc, /WorkflowChart/);
+  assert.match(mc, /stageStatus/);
+  assert.match(mc, /index < mission\.nextTaskIndex/);
+  assert.match(mc, /mission\.status === 'queued'/);
+});
