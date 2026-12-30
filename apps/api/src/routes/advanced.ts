@@ -63,6 +63,15 @@ export function registerAdvancedRoutes(
   // (throttled in the engine) before reporting the queue. Best-effort:
   // a GitHub failure returns the local queue, never an error page.
   const rehydrateMissions = async () => {
+    // Token-gated: without it (tests, unconfigured hosts) never call
+    // GitHub or inject real missions into a local/test queue.
+    if (!rt.config.githubToken) {
+      return {
+        missions: loadMissions(rt.config.reportsDir),
+        rehydrated: 0,
+        error: 'GITHUB_TOKEN not configured; queue rehydration unavailable.',
+      };
+    }
     try {
       const workspaceId = rt.store.listWorkspaces()[0]?.id;
       if (!workspaceId) throw new Error('No workspace configured');
