@@ -93,6 +93,7 @@ export function auditRoutes(routes = [], context = {}) {
   for (const r of list) { const p = String(r?.path || ''); if (p && !/^\/api\/v\d+\//.test(p) && !/\/health$/.test(p)) findings.push({ rule: 'unversioned-route', severity: 'low', method: String(r?.method || 'GET').toUpperCase(), path: p, message: `${p} is not under /api/vN/; unversioned routes cannot evolve without breaking clients.` }); }
   for (const r of list) { const m = String(r?.method || 'GET').toUpperCase(); const p = String(r?.path || ''); if (m === 'DELETE' && r?.idempotent !== true && r?.idempotencyKey !== true) findings.push({ rule: 'delete-no-idempotency', severity: 'low', method: m, path: p, message: `DELETE ${p} declares no idempotency contract; retried deletes should return the same result, not 404-then-500.` }); }
   if (context.cors === '*' || context.cors?.origin === '*') findings.push({ rule: 'wildcard-cors-spec', severity: 'high', method: '*', path: '*', message: 'Spec declares wildcard CORS origin; any site can call this API from a browser. Allowlist explicit origins.' });
+  for (const r of list) { const p = String(r?.path || ''); if (/\/health$/.test(p) && !(Array.isArray(r?.checks) && r.checks.length)) findings.push({ rule: 'health-shallow', severity: 'low', method: String(r?.method || 'GET').toUpperCase(), path: p, message: `${p} declares no dependency checks; a shallow health route reports ok while the DB is down.` }); }
   // Route shadowing: an earlier param route (GET /users/:id) swallows a
   // later static sibling (GET /users/me) in first-match routers.
   const normalized = list.map((r) => ({
@@ -170,7 +171,7 @@ export async function runAgent(input = {}) {
   if (input.fix) {
     const fix = autofixRoutes(spec.routes || []);
     const before = [...validation.routeAudit.findings,
-      ...(validation.errors.some((e) => /health/i.test(e)) ? [{ rule: 'missing-health-route' }] : [])];
+      ...(validation.errors.some((e) => /health/i.test(e)) ? [{ rule: 'missing-health-route' }, { rule: 'health-shallow' }] : [])];
     const revalidation = validateServiceSpec({ ...spec, routes: fix.fixedRoutes });
     const after = [...revalidation.routeAudit.findings,
       ...(revalidation.errors.some((e) => /health/i.test(e)) ? [{ rule: 'missing-health-route' }] : [])];

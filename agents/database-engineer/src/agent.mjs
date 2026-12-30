@@ -95,6 +95,7 @@ export function auditSqlMigration(sql) {
   for (const m of codeOnly.matchAll(/\b(price|amount|balance|total)\s+(FLOAT|REAL|DOUBLE)\b/gi)) add('float-money-column', 'high', null, m[1], `${m[1]} stored as ${m[2].toUpperCase()} accumulates binary rounding error; use DECIMAL(12,2) for money.`);
   if (/CREATE\s+TABLE/i.test(codeOnly) && !/created_at/i.test(codeOnly)) add('missing-audit-timestamp', 'low', null, null, 'Table has no created_at audit timestamp; row provenance/debugging will be guesswork.');
   { const pkCols = new Set([...codeOnly.matchAll(/(\w+)\s+\w+(?:\([^)]*\))?\s+PRIMARY\s+KEY/gi)].map((m) => m[1].toLowerCase())); for (const m of codeOnly.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?[\w."'`[\]]+\s+ON\s+["'`[]?[\w.]+["'`\]]?\s*\(\s*(\w+)\s*\)/gi)) { if (pkCols.has(m[1].toLowerCase())) add('redundant-pk-index', 'low', null, m[1], `Index on primary-key column ${m[1]} duplicates the PK index; it only costs writes.`); } }
+  if (/CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)/i.test(codeOnly)) add('create-table-not-idempotent', 'low', null, null, 'CREATE TABLE without IF NOT EXISTS fails on re-run; migrations should be idempotent or versioned.');
   const tables = parseTables(text);
   const tableSummaries = [];
   for (const table of tables) {

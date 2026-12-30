@@ -951,6 +951,53 @@ for (const [slug, cases] of Object.entries(ROUND15)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 16: production readiness faults. Each fault has clean bait that must stay quiet.
+const ROUND16 = {
+  'javascript-engineer': [
+    { name: 'process-exit', input: { source: 'if (!config) process.exit(1);' }, includes: ['process-exit'] },
+    { name: 'process-exit clean', input: { source: 'if (!config) throw new Error("missing config");' }, excludes: ['process-exit'] },
+  ],
+  'python-engineer': [
+    { name: 'print-statement', input: { code: 'def f():\n    print("starting")\n' }, includes: ['print-statement'] },
+    { name: 'print-statement clean', input: { code: 'import logging\ndef f():\n    logging.info("starting")\n' }, excludes: ['print-statement'] },
+  ],
+  'java-engineer': [
+    { name: 'unimplemented-stub', input: { code: 'public class Main { void f(){ throw new UnsupportedOperationException(); } }', expectedClass: 'Main' }, includes: ['unimplemented-stub'] },
+    { name: 'unimplemented-stub clean', input: { code: 'public class Main { int f(){ return compute(); } }', expectedClass: 'Main' }, excludes: ['unimplemented-stub'] },
+  ],
+  'c-engineer': [
+    { name: 'assert-in-production', input: { code: '#include <assert.h>\nint main(int argc, char** argv){ assert(argc > 1); return argv[1][0]; }' }, includes: ['assert-in-production'] },
+    { name: 'assert-in-production clean', input: { code: 'int main(int argc, char** argv){ if (argc < 2) return 1; return argv[1][0]; }' }, excludes: ['assert-in-production'] },
+  ],
+  'cpp-engineer': [
+    { name: 'endl-flush', input: { code: 'int main(){ std::cout << value << std::endl; }' }, includes: ['endl-flush'] },
+    { name: 'endl-flush clean', input: { code: 'int main(){ std::cout << value << "\\n"; }' }, excludes: ['endl-flush'] },
+  ],
+  'security-agent': [
+    { name: 'debug-endpoint', input: { text: "app.get('/debug/state', handler);" }, includes: ['debug-endpoint'] },
+    { name: 'debug-endpoint clean', input: { text: "app.get('/health', handler);" }, excludes: ['debug-endpoint'] },
+  ],
+  'backend-agent': [
+    { name: 'health-shallow', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }] } }, includes: ['health-shallow'] },
+    { name: 'health-shallow clean', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health', checks: ['db'] }] } }, excludes: ['health-shallow'] },
+  ],
+  'database-engineer': [
+    { name: 'create-table-not-idempotent', input: { sql: 'CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR(255) NOT NULL, created_at TIMESTAMP NOT NULL);' }, includes: ['create-table-not-idempotent'] },
+    { name: 'create-table-not-idempotent clean', input: { sql: 'CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email VARCHAR(255) NOT NULL, created_at TIMESTAMP NOT NULL);' }, excludes: ['create-table-not-idempotent'] },
+  ],
+  'devops-agent': [
+    { name: 'deploy-no-environment', input: { yaml: 'name: CD\non: push\npermissions: read-all\nconcurrency: cd\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - run: ./deploy.sh\n' }, includes: ['no environment:'] },
+    { name: 'deploy-no-environment clean', input: { yaml: 'name: CD\non: push\npermissions: read-all\nconcurrency: cd\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    environment: production\n    steps:\n      - uses: actions/checkout@v4\n      - run: ./deploy.sh\n' }, excludes: ['no environment:'] },
+  ],
+  'deployment-agent': [
+    { name: 'apt-no-install-recommends', input: { dockerfile: 'FROM debian:12\nRUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER nobody\nCMD ["node","x.js"]\n' }, includes: ['--no-install-recommends'] },
+    { name: 'apt-no-install-recommends clean', input: { dockerfile: 'FROM debian:12\nRUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*\nEXPOSE 3000\nHEALTHCHECK CMD true\nUSER nobody\nCMD ["node","x.js"]\n' }, excludes: ['--no-install-recommends'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND16)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

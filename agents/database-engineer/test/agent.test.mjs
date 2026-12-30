@@ -32,7 +32,7 @@ test('schema audit: missing PK, FK without index, TEXT dates, no NOT NULL', () =
   assert.equal(indexed.findings.some((f) => f.rule === 'fk-without-index'), false);
 
   const clean = auditSqlMigration(
-    'CREATE TABLE t (id INTEGER PRIMARY KEY, created_at TIMESTAMP NOT NULL, name TEXT NOT NULL);',
+    'CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, created_at TIMESTAMP NOT NULL, name TEXT NOT NULL);',
   );
   assert.equal(clean.ok, true);
   assert.equal(auditSqlMigration('').idle, true);

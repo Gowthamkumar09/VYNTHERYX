@@ -92,6 +92,7 @@ export function auditCiWorkflow(yamlInput, knownFiles = null) {
   if (!/^name:/m.test(yaml)) warnings.push('Workflow has no name:; unnamed runs are indistinguishable in the Actions list.');
   if (/https:\/\/[^\s]*\$\{\{\s*secrets\./.test(yaml)) issues.push('Secret token embedded in a URL in the workflow; URLs leak into logs/process lists. Use a credential helper or header.');
   if (/pull_request/.test(yaml) && /runs-on:\s*\[?\s*self-hosted/.test(yaml)) issues.push('Self-hosted runner on a pull_request workflow; fork PR code would execute on your infrastructure.');
+  if (/\bdeploy\b/i.test(yaml) && !/^\s*environment:/m.test(yaml)) warnings.push('Deploy job has no environment: protection rules/approvals and deployment history are bypassed.');
   // Missing script file (round 6 context): only judged when the caller
   // supplies the repo's known files — without that evidence, no claim.
   const scriptRefs = workflowScriptRefs(yaml);

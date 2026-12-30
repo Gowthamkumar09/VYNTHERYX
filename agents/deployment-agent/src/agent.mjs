@@ -122,6 +122,8 @@ export function auditDockerfile(content) {
 
   if (instructions.some((i) => i.instruction === 'COPY' && /^\.\/?\s+\.\/?$/.test(i.args.trim()))) warnings.push('COPY . . copies the whole build context (including .git/secrets if not dockerignored); copy only what the image needs.');
 
+  if (instructions.some((i) => i.instruction === 'RUN' && /apt-get\s+install/.test(i.args) && !/--no-install-recommends/.test(i.args))) warnings.push('apt-get install without --no-install-recommends pulls optional packages into the image; add the flag.');
+
   return {
     ready: issues.length === 0,
     issues,

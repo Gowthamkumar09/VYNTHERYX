@@ -27,6 +27,7 @@ const JAVA_RULES = [
   { rule: 'static-mutable-collection', severity: 'high', re: /\bstatic\s+(?:HashMap|ArrayList|HashSet)\b/, message: 'static mutable collection shared across threads without synchronisation; use ConcurrentHashMap or confine it.' },
   { rule: 'insecure-random', severity: 'high', re: /new\s+Random\s*\(/, message: 'java.util.Random is predictable; use SecureRandom for tokens/ids.' },
   { rule: 'equals-null', severity: 'medium', re: /\.equals\s*\(\s*null\s*\)/, message: 'x.equals(null) is always false and NPEs when x is null; use x == null.' },
+  { rule: 'unimplemented-stub', severity: 'high', re: /throw\s+new\s+UnsupportedOperationException/, message: 'UnsupportedOperationException stub shipped in production path; implement it or remove the API.' },
 ];
 
 /**

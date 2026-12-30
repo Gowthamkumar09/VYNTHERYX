@@ -51,7 +51,7 @@ test('route audit: duplicates, unauthenticated mutations, REST naming', () => {
   assert.ok(audit.findings.some((f) => f.rule === 'rest-verb-in-path' && f.path === '/getUsers'));
   // Advisory only: a spec with warnings is still valid when name+health hold.
   const spec = validateServiceSpec({ name: 'api', routes: [
-    { method: 'GET', path: '/health' }, { method: 'POST', path: '/api/v1/users' },
+    { method: 'GET', path: '/health', checks: ['db'] }, { method: 'POST', path: '/api/v1/users' },
   ] });
   assert.equal(spec.valid, true);
   assert.equal(spec.warnings.length, 1);

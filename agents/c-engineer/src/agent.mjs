@@ -36,6 +36,7 @@ const C_RULES = [
   { rule: 'static-buffer', severity: 'medium', re: /\bstatic\s+char\s+\w+\s*\[/, message: 'static char buffer is shared across calls/threads and overwritten by the next call; use caller-provided storage.' },
   { rule: 'mktemp-race', severity: 'high', re: /\bmktemp\s*\(/, message: 'mktemp() is a race (name predicted, symlink attack); use mkstemp() which creates the file atomically.' },
   { rule: 'signed-unsigned-compare', severity: 'medium', re: /\bint\s+\w+\s*=\s*0\s*;\s*\w+\s*<\s*strlen\s*\(/, message: 'int compared against strlen() (size_t) mixes signed/unsigned; use size_t for the index.' },
+  { rule: 'assert-in-production', severity: 'medium', re: /\bassert\s*\(/, message: 'assert() vanishes under NDEBUG and aborts in debug; validate inputs with real error handling.' },
 ];
 
 /**
