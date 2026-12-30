@@ -59,8 +59,54 @@ const WorkforceMissionsPage = lazy(() =>
   import('./pages/WorkforceMissionsPage').then((m) => ({ default: m.WorkforceMissionsPage })),
 );
 
+const SECTION_STORAGE_KEY = 'vyntheryx:section';
+const NAV_SECTIONS: NavSection[] = [
+  'overview',
+  'global_intel',
+  'cognitive',
+  'thinkspace',
+  'create_app',
+  'library',
+  'workforce',
+  'missions',
+  'mission_control',
+  'observability',
+  'issue_scout',
+  'automation',
+  'bugs',
+  'github',
+  'ecosystem',
+  'deployment',
+  'history',
+  'growth',
+  'memory',
+  'settings',
+];
+
+function restoredSection(): NavSection {
+  try {
+    const saved = window.sessionStorage.getItem(SECTION_STORAGE_KEY);
+    if (saved && NAV_SECTIONS.includes(saved as NavSection)) {
+      return saved as NavSection;
+    }
+  } catch {
+    // Storage unavailable (private mode etc.): fall back to overview.
+  }
+  return 'overview';
+}
+
 export function App() {
-  const [section, setSection] = useState<NavSection>('overview');
+  // Restore the section across refresh so reloading mid-mission returns
+  // to the same page instead of throwing the operator back to overview.
+  const [section, setSection] = useState<NavSection>(restoredSection);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(SECTION_STORAGE_KEY, section);
+    } catch {
+      // Non-fatal: refresh simply lands on overview again.
+    }
+  }, [section]);
   const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
   const [providers, setProviders] = useState<ProviderDTO[]>([]);

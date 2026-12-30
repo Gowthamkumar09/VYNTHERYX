@@ -94,6 +94,10 @@ export function WorkforceMissionsPage({
   ]);
 
   const esRef = useRef<EventSource | null>(null);
+  // Which run the live stream is attached to, so a page refresh (which
+  // reloads the latest run from the server) re-subscribes exactly once
+  // instead of leaving the progress view frozen on a stale snapshot.
+  const subscribedRunIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (prefillGoal) {
@@ -132,6 +136,7 @@ export function WorkforceMissionsPage({
   }, [workspaceId]);
 
   const subscribeToRun = (runId: string) => {
+    subscribedRunIdRef.current = runId;
     esRef.current?.close();
     setLiveDeltas({});
     const es = new EventSource(`/api/v1/orchestrations/${runId}/stream`);
@@ -240,6 +245,36 @@ export function WorkforceMissionsPage({
       activeRun.status === 'planning' ||
       activeRun.status === 'running' ||
       activeRun.status === 'synthesizing');
+
+  // Refresh survival: the run keeps executing on the server, but a page
+  // refresh used to reload it as a frozen snapshot with no live stream,
+  // so progress looked like it had quit. Re-subscribe whenever the
+  // displayed run is still active and we are not already streaming it.
+  const activeRunId = activeRun?.id ?? null;
+  useEffect(() => {
+    if (activeRunId && isRunActive && subscribedRunIdRef.current !== activeRunId) {
+      subscribeToRun(activeRunId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRunId, isRunActive]);
+
+  // Polling fallback while a run is active: covers a dropped SSE stream
+  // (free-host restarts, proxy timeouts) so progress never freezes.
+  useEffect(() => {
+    if (!activeRunId || !isRunActive) return;
+    const timer = window.setInterval(() => {
+      void api
+        .getOrchestration(activeRunId)
+        .then(({ run }) => {
+          setActiveRun(run);
+          setRuns((prev) => [run, ...prev.filter((r) => r.id !== run.id)]);
+        })
+        .catch(() => {
+          // Transient poll failure: keep the last snapshot, next tick retries.
+        });
+    }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [activeRunId, isRunActive]);
 
   if (view === 'workforce') {
     return (

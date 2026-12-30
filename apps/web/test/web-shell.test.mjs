@@ -58,3 +58,30 @@ test('run-all agent tests cannot silently time out or swallow errors', () => {
   // 24/25 with no reason is undiagnosable from the dashboard.
   assert.match(page, /verifyResults\[a\.name\.toLowerCase\(\)\]\.output/);
 });
+
+test('mission progress survives a page refresh', () => {
+  // The run keeps executing server-side; refresh used to reload it as a
+  // frozen snapshot with no live stream, so progress looked quit.
+  const page = read('src/pages/WorkforceMissionsPage.tsx');
+  assert.match(page, /subscribedRunIdRef/);
+  assert.match(
+    page,
+    /isRunActive && subscribedRunIdRef\.current !== activeRunId[\s\S]{0,120}subscribeToRun\(activeRunId\)/,
+  );
+  // Polling fallback covers a dropped SSE stream while a run is active.
+  assert.match(page, /getOrchestration\(activeRunId\)[\s\S]{0,400}5_000/);
+
+  // Refresh returns to the same section instead of overview.
+  const app = read('src/App.tsx');
+  assert.match(app, /vyntheryx:section/);
+  assert.match(app, /useState<NavSection>\(restoredSection\)/);
+  assert.match(app, /sessionStorage\.setItem\(SECTION_STORAGE_KEY, section\)/);
+
+  // Mission Control plan + Approve/Reject survive refresh, queue polls,
+  // and a planned mission is restored from the server queue once.
+  const mc = read('src/pages/MissionControlPage.tsx');
+  assert.match(mc, /vyntheryx:mission-control-plan/);
+  assert.match(mc, /restoredPlan/);
+  assert.match(mc, /setInterval\(\(\) => void refreshMissions\(\), 10_000\)/);
+  assert.match(mc, /m\.status === 'planned'/);
+});

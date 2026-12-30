@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, isAuthError } from '../lib/api';
 
 interface FeatureStatus {
@@ -20,7 +20,33 @@ interface MissionRecord {
   nextTaskIndex: number;
   executionNote: string;
   issue: { number: number; url: string } | null;
-  plan: { tasks: MissionTask[] };
+  plan: { tasks: MissionTask[]; summary?: string };
+}
+
+const PLAN_STORAGE_KEY = 'vyntheryx:mission-control-plan';
+
+interface PersistedPlan {
+  goal: string;
+  tasks: MissionTask[];
+  summary: string;
+  currentId: string;
+}
+
+function restoredPlan(): PersistedPlan {
+  const empty: PersistedPlan = { goal: '', tasks: [], summary: '', currentId: '' };
+  try {
+    const raw = window.sessionStorage.getItem(PLAN_STORAGE_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<PersistedPlan>;
+    return {
+      goal: typeof parsed.goal === 'string' ? parsed.goal : '',
+      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+      summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+      currentId: typeof parsed.currentId === 'string' ? parsed.currentId : '',
+    };
+  } catch {
+    return empty;
+  }
 }
 
 /**
@@ -31,21 +57,55 @@ interface MissionRecord {
  */
 export function MissionControlPage() {
   const [features, setFeatures] = useState<FeatureStatus[]>([]);
-  const [goal, setGoal] = useState('');
-  const [tasks, setTasks] = useState<MissionTask[]>([]);
-  const [summary, setSummary] = useState('');
+  // Plan state survives a page refresh (sessionStorage): reloading used
+  // to wipe the planned mission and its Approve/Reject controls even
+  // though the mission itself persisted server-side in the queue.
+  const [initialPlan] = useState<PersistedPlan>(restoredPlan);
+  const [goal, setGoal] = useState(initialPlan.goal);
+  const [tasks, setTasks] = useState<MissionTask[]>(initialPlan.tasks);
+  const [summary, setSummary] = useState(initialPlan.summary);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [missions, setMissions] = useState<MissionRecord[]>([]);
-  const [currentId, setCurrentId] = useState('');
+  const [currentId, setCurrentId] = useState(initialPlan.currentId);
   const [notice, setNotice] = useState('');
+  const restoredFromQueueRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        PLAN_STORAGE_KEY,
+        JSON.stringify({ goal, tasks, summary, currentId } satisfies PersistedPlan),
+      );
+    } catch {
+      // Non-fatal: the queue restore below still recovers a planned mission.
+    }
+  }, [goal, tasks, summary, currentId]);
 
   const refreshMissions = async () => {
     try {
       const res = await api.missions();
       setMissions(res.missions);
       setLocked(false);
+      // First load with no restored plan (new tab/session): adopt the
+      // latest still-planned mission from the server queue so its
+      // Approve/Reject controls are reachable again. Once only, so
+      // polling never resurrects a mission the operator moved past.
+      if (!restoredFromQueueRef.current) {
+        restoredFromQueueRef.current = true;
+        if (!currentId) {
+          const planned = res.missions.find(
+            (m: MissionRecord) => m.status === 'planned',
+          );
+          if (planned) {
+            setCurrentId(planned.id);
+            setGoal(planned.goal);
+            setTasks(planned.plan.tasks);
+            setSummary(planned.plan.summary ?? '');
+          }
+        }
+      }
     } catch (err) {
       if (isAuthError(err)) setLocked(true);
     }
@@ -57,6 +117,9 @@ export function MissionControlPage() {
       .then((res) => setFeatures(res.features))
       .catch(() => setFeatures([]));
     void refreshMissions();
+    // Keep queue status fresh without a manual refresh click.
+    const timer = window.setInterval(() => void refreshMissions(), 10_000);
+    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
