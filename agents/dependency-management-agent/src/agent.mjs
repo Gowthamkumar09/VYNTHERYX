@@ -54,6 +54,7 @@ export function auditPackageDependencies(pkg = {}) {
     }
   }
   if (!pkg.engines) advisories.push('Missing "engines" field in package.json; the supported Node range is unstated for consumers/CI.');
+  for (const [name, ver] of Object.entries(pkg.peerDependencies || {})) { if (String(ver).trim() === '*' || String(ver).trim() === 'latest') advisories.push(`Unpinned peer dependency "${name}" ("${ver}"); consumers can install an incompatible major.`); }
   const license = typeof pkg.license === 'string' && pkg.license.trim() ? pkg.license.trim() : null;
   if (!license) {
     advisories.push('Missing "license" field in package.json; consumers cannot tell how this package may be used.');

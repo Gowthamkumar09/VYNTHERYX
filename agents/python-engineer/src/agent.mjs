@@ -26,6 +26,7 @@ const PY_RULES = [
   { rule: 'range-len-loop', severity: 'low', re: /for\s+\w+\s+in\s+range\s*\(\s*len\s*\(/, message: 'for i in range(len(x)) is unpythonic and error-prone; iterate directly or use enumerate().' },
   { rule: 'mutable-class-attribute', severity: 'medium', re: /^ {4}\w+\s*=\s*(?:\[\s*\]|\{\s*\})\s*$/, message: 'Mutable class attribute is shared by every instance; initialise it in __init__.' },
   { rule: 'global-statement', severity: 'medium', re: /^\s*global\s+\w/, message: 'global mutation hides state flow and breaks reentrancy; pass/return values or use a class.' },
+  { rule: 'chmod-777', severity: 'high', re: /chmod\s*\([^)]*0o777/, message: 'chmod 0o777 makes the file world-writable; grant the minimum mode (0o600/0o644).' },
 ];
 
 /**

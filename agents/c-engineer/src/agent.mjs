@@ -34,6 +34,7 @@ const C_RULES = [
   { rule: 'strlen-in-loop', severity: 'medium', re: /for\s*\([^;]*;[^;]*\bstrlen\s*\(/, message: 'strlen() in the loop condition rescans the string every iteration (O(n^2)); hoist the length.' },
   { rule: 'void-main', severity: 'medium', re: /\bvoid\s+main\s*\(/, message: 'void main() is non-standard; hosted C requires int main(void) so the exit status is defined.' },
   { rule: 'static-buffer', severity: 'medium', re: /\bstatic\s+char\s+\w+\s*\[/, message: 'static char buffer is shared across calls/threads and overwritten by the next call; use caller-provided storage.' },
+  { rule: 'mktemp-race', severity: 'high', re: /\bmktemp\s*\(/, message: 'mktemp() is a race (name predicted, symlink attack); use mkstemp() which creates the file atomically.' },
 ];
 
 /**

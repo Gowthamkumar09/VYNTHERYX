@@ -25,6 +25,7 @@ const JAVA_RULES = [
   { rule: 'redundant-string-constructor', severity: 'low', re: /new\s+String\s*\(/, message: 'new String(...) always allocates a copy; use the literal/value directly.' },
   { rule: 'public-mutable-static', severity: 'medium', re: /public\s+static\s+(?!final\b|void\b)[A-Za-z]/, message: 'public static non-final field is global mutable state anyone can rewrite; make it final or private with accessors.' },
   { rule: 'static-mutable-collection', severity: 'high', re: /\bstatic\s+(?:HashMap|ArrayList|HashSet)\b/, message: 'static mutable collection shared across threads without synchronisation; use ConcurrentHashMap or confine it.' },
+  { rule: 'insecure-random', severity: 'high', re: /new\s+Random\s*\(/, message: 'java.util.Random is predictable; use SecureRandom for tokens/ids.' },
 ];
 
 /**

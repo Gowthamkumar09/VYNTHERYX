@@ -857,6 +857,53 @@ for (const [slug, cases] of Object.entries(ROUND13)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 14: security hardening faults. Each fault has clean bait that must stay quiet.
+const ROUND14 = {
+  'javascript-engineer': [
+    { name: 'postmessage-no-origin', input: { source: "window.addEventListener('message', (e) => { run(e.data); });" }, includes: ['postmessage-no-origin'] },
+    { name: 'postmessage-no-origin clean', input: { source: "window.addEventListener('message', (e) => { if (e.origin !== location.origin) return; run(e.data); });" }, excludes: ['postmessage-no-origin'] },
+  ],
+  'python-engineer': [
+    { name: 'chmod-777', input: { code: 'import os\nos.chmod(path, 0o777)\n' }, includes: ['chmod-777'] },
+    { name: 'chmod-777 clean', input: { code: 'import os\nos.chmod(path, 0o600)\n' }, excludes: ['chmod-777'] },
+  ],
+  'java-engineer': [
+    { name: 'insecure-random', input: { code: 'public class Main { int f(){ Random r = new Random(); return r.nextInt(); } }', expectedClass: 'Main' }, includes: ['insecure-random'] },
+    { name: 'insecure-random clean', input: { code: 'public class Main { int f(){ SecureRandom r = new SecureRandom(); return r.nextInt(); } }', expectedClass: 'Main' }, excludes: ['insecure-random'] },
+  ],
+  'c-engineer': [
+    { name: 'mktemp-race', input: { code: '#include <stdlib.h>\nint main(){ char tpl[] = "/tmp/xXXXXXX"; char* p = mktemp(tpl); return p[0]; }' }, includes: ['mktemp-race'] },
+    { name: 'mktemp-race clean', input: { code: '#include <stdlib.h>\nint main(){ char tpl[] = "/tmp/xXXXXXX"; int fd = mkstemp(tpl); return fd; }' }, excludes: ['mktemp-race'] },
+  ],
+  'cpp-engineer': [
+    { name: 'reinterpret-cast', input: { code: 'int f(char* p){ return *reinterpret_cast<int*>(p); }' }, includes: ['reinterpret-cast'] },
+    { name: 'reinterpret-cast clean', input: { code: 'int f(double d){ return static_cast<int>(d); }' }, excludes: ['reinterpret-cast'] },
+  ],
+  'security-agent': [
+    { name: 'dotfiles-allow', input: { text: "app.use(express.static('public', { dotfiles: 'allow' }));" }, includes: ['dotfiles-allow'] },
+    { name: 'dotfiles-allow clean', input: { text: "app.use(express.static('public', { dotfiles: 'deny' }));" }, excludes: ['dotfiles-allow'] },
+  ],
+  'frontend-agent': [
+    { name: 'iframe-no-sandbox', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><iframe src="https://example.com/embed"></iframe></body></html>' }, includes: ['iframe-no-sandbox'] },
+    { name: 'iframe-no-sandbox clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><iframe src="https://example.com/embed" sandbox=""></iframe></body></html>' }, excludes: ['iframe-no-sandbox'] },
+  ],
+  'devops-agent': [
+    { name: 'token-in-url', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - run: git clone https://x-access-token:${{ secrets.GH_TOKEN }}@github.com/example/repo.git\n' }, includes: ['token embedded in a URL'] },
+    { name: 'token-in-url clean', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n' }, excludes: ['token embedded in a URL'] },
+  ],
+  'dependency-management-agent': [
+    { name: 'unpinned-peer-dependency', input: { pkg: { name: 'x', license: 'MIT', engines: { node: '>=20' }, peerDependencies: { react: '*' }, dependencies: {} } }, includes: ['Unpinned peer dependency'] },
+    { name: 'unpinned-peer-dependency clean', input: { pkg: { name: 'x', license: 'MIT', engines: { node: '>=20' }, peerDependencies: { react: '^18.0.0' }, dependencies: {} } }, excludes: ['Unpinned peer dependency'] },
+  ],
+  'backend-agent': [
+    { name: 'wildcard-cors-spec', input: { spec: { name: 'svc', cors: '*', routes: [{ method: 'GET', path: '/api/v1/health' }] } }, includes: ['wildcard-cors-spec'] },
+    { name: 'wildcard-cors-spec clean', input: { spec: { name: 'svc', cors: { origin: ['https://app.example.com'] }, routes: [{ method: 'GET', path: '/api/v1/health' }] } }, excludes: ['wildcard-cors-spec'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND14)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

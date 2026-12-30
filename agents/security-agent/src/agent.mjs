@@ -79,6 +79,7 @@ const RULES = [
   { id: 'xml-external-entity', code: true, severity: 'critical', re: /\bnoent\s*:\s*true|\bresolveEntities\s*:\s*true/, message: 'XML parser resolves external entities (XXE: file disclosure/SSRF); disable DTD/entity resolution.' },
   { id: 'http-url-literal', code: true, severity: 'medium', re: /http:\/\/(?!localhost|127\\.0\\.0\\.1)/, message: 'Plain http:// URL in source sends data unencrypted; use https://.' },
   { id: 'hardcoded-session-secret', code: true, severity: 'critical', re: /\bsecret\s*:\s*['\"][^'\"]{4,}['\"]/, message: 'Hardcoded session secret in source; anyone with the repo can forge sessions. Load it from the environment.' },
+  { id: 'dotfiles-allow', code: true, severity: 'high', re: /dotfiles\s*:\s*['\"]allow['\"]/, message: 'Static server serves dotfiles (.env/.git) to anyone; set dotfiles: deny.' },
 ];
 
 /**

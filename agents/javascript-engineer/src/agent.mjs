@@ -33,6 +33,7 @@ const JS_TEXT_RULES = [
   { rule: 'sync-io', severity: 'medium', re: /\b(?:readFileSync|writeFileSync|execSync)\s*\(/, message: 'Synchronous I/O blocks the event loop for every request; use the async API outside startup code.' },
   { rule: 'fetch-no-ok-check', severity: 'high', re: /\bfetch\s*\(/, message: 'fetch() result used without checking response.ok; HTTP 500 resolves as success.', wholeFileAbsent: /\.ok\b/ },
   { rule: 'exported-mutable-binding', severity: 'medium', re: /\bexport\s+let\s+/, message: 'Exported let binding is shared mutable module state; export a getter or a const object with controlled mutation.' },
+  { rule: 'postmessage-no-origin', severity: 'high', re: /addEventListener\(\s*['\"`]{2}\s*,/, message: 'postMessage listener without an event.origin check accepts messages from any site.', wholeFileAbsent: /\.origin\b/ },
 ];
 
 function stripStringsAndComments(line) {
