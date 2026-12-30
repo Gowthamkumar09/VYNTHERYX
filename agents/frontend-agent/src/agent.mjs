@@ -131,6 +131,7 @@ export function auditFrontendMarkup(html, file = 'index.html') {
   }
   if (/<form\b/i.test(src) && !/type\s*=\s*["']submit["']/i.test(src)) add('form-no-submit', 'medium', 'Form has no submit button; keyboard/Enter submission and assistive tech cannot submit it reliably.');
   for (const m of src.matchAll(/<input\b([^>]*)>/gi)) { const nm = (attr(m[1], 'name') || attr(m[1], 'id') || '').toLowerCase(); const tp = (attr(m[1], 'type') || 'text').toLowerCase(); if (/email/.test(nm) && tp !== 'email') add('email-input-type', 'low', 'Email field is not type="email"; browsers cannot validate/autofill it or show the email keyboard.', m.index); }
+  for (const m of src.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) { const inner = m[2].replace(/<[^>]+>/g, '').trim(); if (!inner && !attr(m[1], 'aria-label')) add('link-no-text', 'high', 'Link has no text or aria-label; screen readers announce only the URL.', m.index); }
   return findings;
 }
 

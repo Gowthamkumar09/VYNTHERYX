@@ -32,6 +32,7 @@ const C_RULES = [
   { rule: 'atoi-unchecked', severity: 'medium', re: /\batoi\s*\(/, message: 'atoi() cannot report parse failure (returns 0); use strtol with endptr/errno checks.' },
   { rule: 'weak-rand', severity: 'high', re: /\brand\s*\(\s*\)/, message: 'rand() is predictable and often unseeded; use a CSPRNG (getrandom/arc4random) for anything security-relevant.' },
   { rule: 'strlen-in-loop', severity: 'medium', re: /for\s*\([^;]*;[^;]*\bstrlen\s*\(/, message: 'strlen() in the loop condition rescans the string every iteration (O(n^2)); hoist the length.' },
+  { rule: 'void-main', severity: 'medium', re: /\bvoid\s+main\s*\(/, message: 'void main() is non-standard; hosted C requires int main(void) so the exit status is defined.' },
 ];
 
 /**

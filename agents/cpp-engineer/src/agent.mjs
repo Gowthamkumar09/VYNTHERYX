@@ -12,6 +12,7 @@ const CPP_RULES = [
   { rule: 'catch-all', severity: 'medium', re: /catch\s*\(\s*\.\.\.\s*\)/, message: 'catch(...) swallows every failure type with no diagnostics; catch std::exception and log what().' },
   { rule: 'stoi-unguarded', severity: 'medium', re: /std::stoi\s*\(/, message: 'std::stoi throws on malformed input; guard with try/catch or use std::from_chars.', wholeFileAbsent: /\btry\s*\{/ },
   { rule: 'pass-by-value', severity: 'low', re: /\(\s*(?:std::string|std::vector<[^>]+>)\s+\w+\s*[,)]/, message: 'Large object passed by value copies it; take const T& unless you need ownership.' },
+  { rule: 'virtual-without-override', severity: 'medium', re: /\bvirtual\s+[\w:<>&*\s]+\w+\s*\([^)]*\)\s*;/, message: 'virtual function in a derived class without override; a signature typo silently creates a new function instead of overriding.', wholeFileAbsent: /\boverride\b/ },
 ];
 
 /**

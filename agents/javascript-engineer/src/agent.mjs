@@ -31,6 +31,7 @@ const JS_TEXT_RULES = [
   { rule: 'throw-non-error', severity: 'medium', re: /\bthrow\s+['\"`]/, message: 'Throwing a string/non-Error loses the stack trace; throw new Error(...).' },
   { rule: 'parseint-no-radix', severity: 'low', re: /\bparseInt\s*\([^,)]*\)/, message: 'parseInt without radix guesses the base from the string; pass 10 explicitly.' },
   { rule: 'sync-io', severity: 'medium', re: /\b(?:readFileSync|writeFileSync|execSync)\s*\(/, message: 'Synchronous I/O blocks the event loop for every request; use the async API outside startup code.' },
+  { rule: 'fetch-no-ok-check', severity: 'high', re: /\bfetch\s*\(/, message: 'fetch() result used without checking response.ok; HTTP 500 resolves as success.', wholeFileAbsent: /\.ok\b/ },
 ];
 
 function stripStringsAndComments(line) {

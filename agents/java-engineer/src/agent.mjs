@@ -23,6 +23,7 @@ const JAVA_RULES = [
   { rule: 'catch-return-null', severity: 'medium', re: /catch\s*\([^)]*\)\s*\{\s*return\s+null\s*;/, message: 'Catch-and-return-null hides the failure and pushes NPEs to callers; rethrow or return Optional.' },
   { rule: 'parseint-unguarded', severity: 'medium', re: /Integer\.parseInt\s*\(/, message: 'Integer.parseInt on external input without try/catch throws NumberFormatException uncaught; validate or catch.', wholeFileAbsent: /\btry\s*\{/ },
   { rule: 'redundant-string-constructor', severity: 'low', re: /new\s+String\s*\(/, message: 'new String(...) always allocates a copy; use the literal/value directly.' },
+  { rule: 'public-mutable-static', severity: 'medium', re: /public\s+static\s+(?!final\b|void\b)[A-Za-z]/, message: 'public static non-final field is global mutable state anyone can rewrite; make it final or private with accessors.' },
 ];
 
 /**

@@ -89,6 +89,7 @@ export function auditCiWorkflow(yamlInput, knownFiles = null) {
 
   if (/continue-on-error:\s*true/.test(yaml)) issues.push('continue-on-error: true masks step failures; a broken build reports green. Scope it to the one flaky step or remove it.');
   if (/\b(?:npm ci|yarn install|pnpm install)\b/.test(yaml) && !/actions\/cache/.test(yaml)) warnings.push('Workflow installs dependencies with no actions/cache; every run pays full install time.');
+  if (!/^name:/m.test(yaml)) warnings.push('Workflow has no name:; unnamed runs are indistinguishable in the Actions list.');
   // Missing script file (round 6 context): only judged when the caller
   // supplies the repo's known files — without that evidence, no claim.
   const scriptRefs = workflowScriptRefs(yaml);

@@ -763,6 +763,53 @@ for (const [slug, cases] of Object.entries(ROUND11)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+// Round 12: API contract faults. Each fault has clean bait that must stay quiet.
+const ROUND12 = {
+  'javascript-engineer': [
+    { name: 'fetch-no-ok-check', input: { source: 'const r = await fetch(url); const data = await r.json();' }, includes: ['fetch-no-ok-check'] },
+    { name: 'fetch-no-ok-check clean', input: { source: 'const r = await fetch(url); if (!r.ok) throw new Error(r.status); const data = await r.json();' }, excludes: ['fetch-no-ok-check'] },
+  ],
+  'python-engineer': [
+    { name: 'mutable-class-attribute', input: { code: 'class Cart:\n    items = []\n' }, includes: ['mutable-class-attribute'] },
+    { name: 'mutable-class-attribute clean', input: { code: 'class Cart:\n    def __init__(self):\n        self.items = []\n' }, excludes: ['mutable-class-attribute'] },
+  ],
+  'java-engineer': [
+    { name: 'public-mutable-static', input: { code: 'public class Main { public static int counter; }', expectedClass: 'Main' }, includes: ['public-mutable-static'] },
+    { name: 'public-mutable-static clean', input: { code: 'public class Main { public static final int MAX = 10; }', expectedClass: 'Main' }, excludes: ['public-mutable-static'] },
+  ],
+  'c-engineer': [
+    { name: 'void-main', input: { code: 'void main(){ run(); }' }, includes: ['void-main'] },
+    { name: 'void-main clean', input: { code: 'int main(void){ run(); return 0; }' }, excludes: ['void-main'] },
+  ],
+  'cpp-engineer': [
+    { name: 'virtual-without-override', input: { code: 'class B : public A { virtual void draw(); };' }, includes: ['virtual-without-override'] },
+    { name: 'virtual-without-override clean', input: { code: 'class B : public A { void draw() override; };' }, excludes: ['virtual-without-override'] },
+  ],
+  'security-agent': [
+    { name: 'http-url-literal', input: { text: "const api = 'http://api.example.com/v1';" }, includes: ['http-url-literal'] },
+    { name: 'http-url-literal clean', input: { text: "const api = 'https://api.example.com/v1';" }, excludes: ['http-url-literal'] },
+  ],
+  'backend-agent': [
+    { name: 'unversioned-route', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'GET', path: '/users/:id' }] } }, includes: ['unversioned-route'] },
+    { name: 'unversioned-route clean', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/health' }, { method: 'GET', path: '/api/v1/users/:id' }] } }, excludes: ['unversioned-route'] },
+  ],
+  'database-engineer': [
+    { name: 'float-money-column', input: { sql: 'CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, price FLOAT NOT NULL);' }, includes: ['float-money-column'] },
+    { name: 'float-money-column clean', input: { sql: 'CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, price DECIMAL(12,2) NOT NULL);' }, excludes: ['float-money-column'] },
+  ],
+  'frontend-agent': [
+    { name: 'link-no-text', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><a href="/home"></a></body></html>' }, includes: ['link-no-text'] },
+    { name: 'link-no-text clean', input: { html: '<html lang="en"><head><meta name="viewport" content="width=device-width"></head><body><h1>x</h1><a href="/home">Home</a></body></html>' }, excludes: ['link-no-text'] },
+  ],
+  'devops-agent': [
+    { name: 'workflow-no-name', input: { yaml: 'on: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n' }, includes: ['no name:'] },
+    { name: 'workflow-no-name clean', input: { yaml: 'name: CI\non: push\npermissions: read-all\nconcurrency: ci\njobs:\n  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n' }, excludes: ['no name:'] },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND12)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];
