@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 /** Below this many samples the agent refuses a verdict (see analyzePerformance). */
@@ -142,5 +143,7 @@ export function analyzePerformance(input = {}) {
 
 export async function runAgent(input = {}) {
   const { verdict, telemetry, sources, minSamples } = analyzePerformance(input);
-  return { status: 'completed', verdict, telemetry, sources, minSamples };
+  const result = { status: 'completed', verdict, telemetry, sources, minSamples };
+  if (input.fix) result.fix = autofixRefusalOnly('performance-agent');
+  return result;
 }

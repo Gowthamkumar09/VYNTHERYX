@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixSqlMigration, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 function splitTopLevel(body) {
@@ -146,7 +147,12 @@ export async function runAgent(input = {}) {
     const integrity = db.prepare('PRAGMA integrity_check;').get();
     const fkIssues = db.prepare('PRAGMA foreign_key_check;').all();
     const migrationAudit = input.sql ? auditSqlMigration(input.sql) : null;
-    return { status: 'completed', integrity, fkIssuesCount: fkIssues.length, migrationAudit };
+    const result = { status: 'completed', integrity, fkIssuesCount: fkIssues.length, migrationAudit };
+    if (input.fix && input.sql) {
+      const fix = autofixSqlMigration(input.sql);
+      result.fix = { ...fix, verification: verifyFix(migrationAudit.findings, auditSqlMigration(fix.fixedSource).findings, fix.applied) };
+    }
+    return result;
   } finally {
     db.close();
   }

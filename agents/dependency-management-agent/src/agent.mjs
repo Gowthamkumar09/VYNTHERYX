@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixPackageDependencies, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 /** How tightly a version specifier pins a dependency. */
@@ -102,5 +103,15 @@ export async function runAgent(input = {}) {
   if (Array.isArray(input.pkgs) && input.pkgs.length) {
     return { status: 'completed', audit: auditWorkspaceDependencies(input.pkgs) };
   }
-  return { status: 'completed', audit: auditPackageDependencies(input.pkg || {}) };
+  const audit = auditPackageDependencies(input.pkg || {});
+  const result = { status: 'completed', audit };
+  if (input.fix) {
+    const fix = autofixPackageDependencies(input.pkg || {});
+    const reaudit = auditPackageDependencies(fix.fixedPkg);
+    const ruleFindings = (a) => a.warnings.map((message) => ({
+      rule: /Duplicate dependency/i.test(message) ? 'duplicate-dependency' : 'other',
+    }));
+    result.fix = { ...fix, verification: verifyFix(ruleFindings(audit), ruleFindings(reaudit), fix.applied) };
+  }
+  return result;
 }

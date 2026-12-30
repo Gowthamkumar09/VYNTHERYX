@@ -1,5 +1,6 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
 import { stripCLike, extractFunctions } from '../../_shared/c-like.mjs';
+import { autofixCppSource, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const CPP_RULES = [
@@ -81,7 +82,12 @@ export function auditCppSource(code, file = 'main.cpp') {
 
 export async function runAgent(input = {}) {
   const audit = auditCppSource(input.code || '', input.file || 'main.cpp');
-  return { status: audit.idle ? 'idle' : 'completed', audit };
+  const result = { status: audit.idle ? 'idle' : 'completed', audit };
+  if (input.fix && input.code) {
+    const fix = autofixCppSource(input.code, input.file || 'main.cpp');
+    result.fix = { ...fix, verification: verifyFix(audit.details, auditCppSource(fix.fixedSource, input.file || 'main.cpp').details, fix.applied) };
+  }
+  return result;
 }
 
 /**

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixBranchName, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -118,7 +119,7 @@ export async function runAgent(input = {}) {
   const commitValid = input.commitMessage ? isValidConventionalCommit(input.commitMessage) : true;
   const dirty = summarizeDirtyTree(status);
   const messages = input.commitMessages || (input.commitMessage ? [input.commitMessage] : []);
-  return {
+  const result = {
     status: commitValid ? 'completed' : 'failed',
     branch,
     branchCheck: validateBranchName(input.branchName || branch),
@@ -127,4 +128,12 @@ export async function runAgent(input = {}) {
     commitValid,
     commitQuality: messages.length ? analyzeCommitMessages(messages) : null,
   };
+  if (input.fix && input.branchName) {
+    const fix = autofixBranchName(input.branchName);
+    const before = result.branchCheck.problems.map(() => ({ rule: fix.applied[0]?.rule || 'branch-format' }));
+    const afterCheck = validateBranchName(fix.fixedBranch);
+    const after = afterCheck.problems.map(() => ({ rule: fix.applied[0]?.rule || 'branch-format' }));
+    result.fix = { ...fix, branchCheckAfter: afterCheck, verification: verifyFix(before, after, fix.applied) };
+  }
+  return result;
 }

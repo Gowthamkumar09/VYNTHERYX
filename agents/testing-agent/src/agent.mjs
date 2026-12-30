@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixTestSource, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -55,6 +56,15 @@ export function parseTestOutput(output) {
 }
 
 export async function runAgent(input = {}) {
+  if (typeof input.code === 'string') {
+    const audit = auditTestSource(input.code, input.file || 'inline.test.mjs');
+    const result = { status: 'completed', audit };
+    if (input.fix) {
+      const fix = autofixTestSource(input.code);
+      result.fix = { ...fix, verification: verifyFix(audit.findings, auditTestSource(fix.fixedSource).findings, fix.applied) };
+    }
+    return result;
+  }
   const rootDir = path.resolve(input.targetDir || process.cwd());
   const tests = discoverTests(rootDir);
   if (tests.length === 0) return { status: 'completed', testFiles: 0, passed: false, output: 'No test files found.' };

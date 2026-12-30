@@ -1,5 +1,6 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
 import { stripCLike, findEmptyKeywordBlocks, extractFunctions } from '../../_shared/c-like.mjs';
+import { autofixJavaSource, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const JAVA_RULES = [
@@ -49,5 +50,10 @@ export function auditJavaSource(code, expectedClass) {
 export async function runAgent(input = {}) {
   const code = input.code || '';
   const audit = auditJavaSource(code, input.expectedClass);
-  return { status: audit.idle ? 'idle' : 'completed', audit };
+  const result = { status: audit.idle ? 'idle' : 'completed', audit };
+  if (input.fix && code) {
+    const fix = autofixJavaSource(code);
+    result.fix = { ...fix, verification: verifyFix(audit.details, auditJavaSource(fix.fixedSource, input.expectedClass).details, fix.applied) };
+  }
+  return result;
 }

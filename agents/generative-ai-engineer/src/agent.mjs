@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixPromptSchema, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 // Deterministic prompt/schema audit. No LLM is called and no quality score is
@@ -135,5 +136,16 @@ export function auditPromptAndSchema(spec = {}) {
 }
 
 export async function runAgent(input = {}) {
-  return { status: 'completed', audit: auditPromptAndSchema(input) };
+  const audit = auditPromptAndSchema(input);
+  const result = { status: 'completed', audit };
+  if (input.fix) {
+    const fix = autofixPromptSchema(input);
+    const ruleFindings = (a) => [...a.issues, ...a.warnings].map((message) => ({
+      rule: /grounding/i.test(message) ? 'missing-grounding'
+        : /output-format/i.test(message) ? 'missing-output-format'
+        : /additionalProperties/i.test(message) ? 'additional-properties-unset' : 'other',
+    }));
+    result.fix = { ...fix, verification: verifyFix(ruleFindings(audit), ruleFindings(auditPromptAndSchema(fix.fixedSpec)), fix.applied) };
+  }
+  return result;
 }

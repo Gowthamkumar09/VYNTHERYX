@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
 import { stripCLike, extractFunctions } from '../../_shared/c-like.mjs';
+import { autofixCSource, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -97,5 +98,10 @@ export async function runAgent(input = {}) {
     return { status: 'completed', audit };
   }
   const audit = auditCSource(input.code || '');
-  return { status: audit.idle ? 'idle' : 'completed', audit };
+  const result = { status: audit.idle ? 'idle' : 'completed', audit };
+  if (input.fix && input.code) {
+    const fix = autofixCSource(input.code);
+    result.fix = { ...fix, verification: verifyFix(audit.details, auditCSource(fix.fixedSource).details, fix.applied) };
+  }
+  return result;
 }

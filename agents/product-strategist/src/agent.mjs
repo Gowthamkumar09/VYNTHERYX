@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 // Evidence-weighted opportunity scoring. The original weighted formula and
@@ -125,5 +126,7 @@ export function scoreOpportunityMatrix(m = {}) {
 }
 
 export async function runAgent(input = {}) {
-  return { status: 'completed', ...scoreOpportunityMatrix(input) };
+  const result = { status: 'completed', ...scoreOpportunityMatrix(input) };
+  if (input.fix) result.fix = autofixRefusalOnly('product-strategist');
+  return result;
 }

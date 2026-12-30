@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 export function tokenizeIdea(s) {
@@ -82,5 +83,7 @@ export function evaluateOpportunityNovelty(candidate, existingTitles = []) {
 export async function runAgent(input = {}) {
   const candidate = String(input.problem || input.title || '');
   const existing = Array.isArray(input.existingTitles) ? input.existingTitles : [];
-  return { status: 'completed', candidate, ...evaluateOpportunityNovelty(candidate, existing) };
+  const result = { status: 'completed', candidate, ...evaluateOpportunityNovelty(candidate, existing) };
+  if (input.fix) result.fix = autofixRefusalOnly('idea-intelligence-agent');
+  return result;
 }

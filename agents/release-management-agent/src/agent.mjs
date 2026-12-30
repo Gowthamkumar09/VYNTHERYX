@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 // Conventional Commits parsing, breaking-change detection and a changelog
@@ -123,9 +124,11 @@ export function draftChangelog(commits = [], options = {}) {
 export async function runAgent(input = {}) {
   const commits = input.commits || [];
   const semver = computeNextSemver(input.currentVersion || '0.0.0', commits);
-  return {
+  const result = {
     status: 'completed',
     ...semver,
     changelog: draftChangelog(commits, { version: semver.nextVersion, date: input.date || null }),
   };
+  if (input.fix) result.fix = autofixRefusalOnly('release-management-agent');
+  return result;
 }

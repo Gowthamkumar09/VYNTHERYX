@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixRoutes, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 /*
@@ -124,5 +125,15 @@ export function limitedFetch(url, options) {
 export async function runAgent(input = {}) {
   const spec = input.spec || {};
   const validation = validateServiceSpec(spec);
-  return { status: validation.valid ? 'completed' : 'failed', validation, routeAudit: validation.routeAudit, endpointsCount: (spec.routes || []).length };
+  const result = { status: validation.valid ? 'completed' : 'failed', validation, routeAudit: validation.routeAudit, endpointsCount: (spec.routes || []).length };
+  if (input.fix) {
+    const fix = autofixRoutes(spec.routes || []);
+    const before = [...validation.routeAudit.findings,
+      ...(validation.errors.some((e) => /health/i.test(e)) ? [{ rule: 'missing-health-route' }] : [])];
+    const revalidation = validateServiceSpec({ ...spec, routes: fix.fixedRoutes });
+    const after = [...revalidation.routeAudit.findings,
+      ...(revalidation.errors.some((e) => /health/i.test(e)) ? [{ rule: 'missing-health-route' }] : [])];
+    result.fix = { ...fix, verification: verifyFix(before, after, fix.applied) };
+  }
+  return result;
 }

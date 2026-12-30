@@ -250,6 +250,110 @@ for (const [slug, cases] of Object.entries(ROUND3)) {
   CASES[slug] = [...(CASES[slug] || []), ...cases];
 }
 
+
+// Round 4: verified autofix extended to every remaining agent. Each case
+// must fix + re-audit clean (verification.verified), or refuse honestly
+// where no safe mechanical fix exists (analysis-only agents included).
+const ROUND4 = {
+  'frontend-agent': [
+    { name: 'autofix verified', input: { html: '<html><head><title>x</title></head><body><a href="https://x.test" target="_blank">x</a><button>Go</button></body></html>', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('lang="en"') && o.fix.fixedSource.includes('noopener') },
+    { name: 'autofix refuses invented alt', input: { html: '<html lang="en"><body><img src="a.png"></body></html>', fix: true },
+      check: (o) => o.fix.refused.some((r) => r.rule === 'img-alt') },
+  ],
+  'devops-agent': [
+    { name: 'autofix verified', input: { yaml: 'name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('permissions:') && o.fix.fixedSource.includes('concurrency:') },
+  ],
+  'deployment-agent': [
+    { name: 'autofix verified', input: { dockerfile: 'FROM node:20-alpine\nCOPY package.json package-lock.json ./\nRUN npm install\nEXPOSE 3000\nHEALTHCHECK CMD wget -qO- http://localhost:3000/health || exit 1\nCMD ["node","x.js"]\n', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('npm ci') && o.fix.fixedSource.includes('USER node') },
+  ],
+  'dependency-management-agent': [
+    { name: 'autofix verified', input: { pkg: { name: 'x', license: 'MIT', dependencies: { react: '18.2.0' }, devDependencies: { react: '18.2.0' } }, fix: true },
+      check: (o) => o.fix?.verification?.verified === true && !o.fix.fixedPkg.devDependencies.react },
+    { name: 'autofix refuses unpinned', input: { pkg: { name: 'x', dependencies: { lodash: '*' } }, fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.some((r) => r.rule === 'unpinned-dependency') },
+  ],
+  'database-engineer': [
+    { name: 'autofix verified', input: { sql: 'CREATE TABLE users (id INTEGER PRIMARY KEY); CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id));', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('CREATE INDEX IF NOT EXISTS idx_posts_user_id') },
+  ],
+  'documentation-agent': [
+    { name: 'autofix verified', input: { markdown: '# Title\n\n### Deep\n\n```\nnpm test\n', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('```bash') },
+  ],
+  'backend-agent': [
+    { name: 'autofix verified', input: { spec: { name: 'svc', routes: [{ method: 'GET', path: '/api/v1/users' }, { method: 'GET', path: '/api/v1/users' }] }, fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedRoutes.some((r) => r.path === '/health') },
+  ],
+  'testing-agent': [
+    { name: 'autofix verified', input: { code: "test.only('a', () => { assert.equal(add(1,1), 2); });\n", fix: true },
+      check: (o) => o.fix?.verification?.verified === true && !o.fix.fixedSource.includes('.only') },
+    { name: 'autofix refuses tautology', input: { code: "test('fake', () => { assert.equal(1, 1); });\n", fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.some((r) => r.rule === 'tautological-assertion') },
+  ],
+  'c-engineer': [
+    { name: 'autofix verified', input: { code: '#include <stdio.h>\nint main(){ char b[64]; gets(b); char c[64]; strcpy(c, b); return 0; }', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('fgets(b, sizeof(b), stdin)') },
+  ],
+  'cpp-engineer': [
+    { name: 'autofix verified', input: { code: 'int f(double x){ return (int)x; }\n', file: 'util.hpp', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('#pragma once') && o.fix.fixedSource.includes('static_cast<int>(x)') },
+  ],
+  'java-engineer': [
+    { name: 'autofix verified', input: { code: 'public class Main { void f(){ try { g(); } catch (Exception e) {} } }', expectedClass: 'Main', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSource.includes('throw new IllegalStateException(e)') },
+  ],
+  'ai-ml-engineer': [
+    { name: 'autofix verified', input: { config: { target: 'label', featureNames: ['age', 'label'] }, values: [1, 2, 3], fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedConfig.seed === 42 && !o.fix.fixedConfig.featureNames.includes('label') },
+  ],
+  'generative-ai-engineer': [
+    { name: 'autofix verified', input: { systemInstruction: 'You are a helpful assistant that extracts fields from documents carefully and completely.', prompt: 'Extract.', expectJson: true, jsonSchema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] }, fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedSpec.jsonSchema.additionalProperties === false },
+  ],
+  'github-agent': [
+    { name: 'autofix branch verified', input: { commitMessage: 'fix: handle null user', branchName: 'Fix Null User!', fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedBranch === 'fix/fix-null-user' },
+  ],
+  'quality-monitoring-agent': [
+    { name: 'autofix verified', input: { files: [{ path: 'a.js', content: 'const x = 1;   \nconst y = 2;' }], fix: true },
+      check: (o) => o.fix?.verification?.verified === true && o.fix.fixedFiles[0].content.endsWith('\n') },
+  ],
+  'research-agent': [
+    { name: 'autofix refuses invented sources', input: { topic: 'quantum error correction', corpus: 'Cats sleep.', fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+  ],
+  'product-strategist': [
+    { name: 'autofix refuses invented evidence', input: { impact: 90, feasibility: 90, fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+  ],
+  'idea-intelligence-agent': [
+    { name: 'autofix refuses fake novelty', input: { title: 'AI code review bot', existingTitles: ['AI code review bot'], fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+  ],
+  'performance-agent': [
+    { name: 'autofix refuses blind optimisation', input: { latenciesMs: [900, 950, 1000, 1100, 1200, 1300], budgetMs: 500, fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+  ],
+  'debugging-agent': [
+    { name: 'autofix refuses patch from trace alone', input: { failureTraces: ['TypeError: x is not a function\n    at run (/app/a.js:1:1)'], fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+  ],
+  'release-management-agent': [
+    { name: 'autofix refuses invented commit types', input: { currentVersion: '1.2.3', commits: ['stuff'], fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+  ],
+  'software-architect': [
+    { name: 'autofix refuses blind cycle break', input: { targetDir: cycleDir, fix: true },
+      check: (o) => o.fix.applied.length === 0 && o.fix.refused.length >= 1 },
+  ],
+};
+for (const [slug, cases] of Object.entries(ROUND4)) {
+  CASES[slug] = [...(CASES[slug] || []), ...cases];
+}
+
 export async function runBenchmark() {
   const agents = discoverAgents();
   const results = [];

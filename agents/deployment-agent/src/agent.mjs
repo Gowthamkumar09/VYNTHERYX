@@ -1,4 +1,5 @@
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixDockerfile, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 // Dockerfile audit. Original hard checks (FROM/EXPOSE/HEALTHCHECK) keep their
@@ -128,7 +129,20 @@ export function auditDockerfile(content) {
 }
 
 export async function runAgent(input = {}) {
-  if (input.dockerfile) return { status: 'completed', audit: auditDockerfile(input.dockerfile) };
+  if (input.dockerfile) {
+    const audit = auditDockerfile(input.dockerfile);
+    const result = { status: 'completed', audit };
+    if (input.fix) {
+      const fix = autofixDockerfile(input.dockerfile);
+      const reaudit = auditDockerfile(fix.fixedSource);
+      const ruleFindings = (a) => [...a.issues, ...a.warnings].map((message) => ({
+        rule: /npm install/i.test(message) ? 'npm-install-not-ci'
+          : /no USER|runs as root/i.test(message) ? 'no-nonroot-user' : 'other',
+      }));
+      result.fix = { ...fix, verification: verifyFix(ruleFindings(audit), ruleFindings(reaudit), fix.applied) };
+    }
+    return result;
+  }
   if (input.healthUrl) {
     const t0 = Date.now();
     const res = await fetch(input.healthUrl);

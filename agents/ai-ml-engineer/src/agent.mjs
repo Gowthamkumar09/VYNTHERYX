@@ -9,6 +9,7 @@ export const DEFAULT_MODEL_DIR =
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixExperimentConfig, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 /**
@@ -230,7 +231,7 @@ export function compareDistributions(reference = [], current = []) {
 
 export async function runAgent(input = {}) {
   const model = input.modelPath ? await loadModel(input.modelPath) : null;
-  return {
+  const result = {
     status: 'completed',
     configAudit: auditExperimentConfig(input.config || {}),
     summary: computeFeatureSummary(input.values || []),
@@ -242,4 +243,17 @@ export async function runAgent(input = {}) {
       : null,
     model,
   };
+  if (input.fix) {
+    const fix = autofixExperimentConfig(input.config || {});
+    const ruleFindings = (risks) => risks.map((message) => ({
+      rule: /seed/i.test(message) ? 'missing-seed'
+        : /Target leakage/i.test(message) ? 'target-leakage'
+        : /Temporal leakage/i.test(message) ? 'temporal-leakage'
+        : /Class imbalance/i.test(message) ? 'class-imbalance' : 'data-leakage',
+    }));
+    result.fix = { ...fix, verification: verifyFix(
+      ruleFindings(result.configAudit.risks),
+      ruleFindings(auditExperimentConfig(fix.fixedConfig).risks), fix.applied) };
+  }
+  return result;
 }

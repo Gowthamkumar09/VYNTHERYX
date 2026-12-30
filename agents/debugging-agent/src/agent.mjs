@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const execFileAsync = promisify(execFile);
@@ -140,7 +141,11 @@ export async function runAgent(input = {}) {
     diagnosis: diagnoses[0] ?? null,
     summary: summariseDiagnoses(diagnoses),
   };
-  if (!file) return { status: 'completed', frames, ...diagnosis };
+  if (!file) {
+    const result = { status: 'completed', frames, ...diagnosis };
+    if (input.fix) result.fix = autofixRefusalOnly('debugging-agent', diagnoses);
+    return result;
+  }
   try {
     await execFileAsync(process.execPath, ['--check', file], { timeout: 10000 });
     return { status: 'completed', file, syntaxOk: true, frames, ...diagnosis };

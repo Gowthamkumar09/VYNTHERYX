@@ -3,6 +3,7 @@ import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixFrontendMarkup, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 const lineOf = (text, index) => text.slice(0, index).split(/\r?\n/).length;
@@ -100,7 +101,12 @@ export function auditFrontendMarkup(html, file = 'index.html') {
 export async function runAgent(input = {}) {
   if (input.html) {
     const findings = auditFrontendMarkup(input.html, input.file || 'inline.html');
-    return { status: 'completed', findingsCount: findings.length, findings };
+    const result = { status: 'completed', findingsCount: findings.length, findings };
+    if (input.fix) {
+      const fix = autofixFrontendMarkup(input.html, input.file || 'inline.html');
+      result.fix = { ...fix, verification: verifyFix(findings, auditFrontendMarkup(fix.fixedSource, input.file || 'inline.html'), fix.applied) };
+    }
+    return result;
   }
   const targetDir = path.resolve(input.targetDir || process.cwd());
   const findings = [];

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixQualityFiles } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 // This agent owns code-quality trend metrics (test ratio, TODO/FIXME density,
@@ -136,10 +137,27 @@ export async function runAgent(input = {}) {
       .map((full) => ({ path: path.relative(targetDir, full), content: fs.readFileSync(full, 'utf8') }));
   }
   const { metrics, findings } = analyzeQuality(files, input);
-  return {
+  const result = {
     status: 'completed',
     quality: metrics,
     findings,
     trend: qualityTrend(metrics, input.previous || input.previousMetrics || null),
   };
+  if (input.fix) {
+    const fix = autofixQualityFiles(files);
+    const reanalysis = analyzeQuality(fix.fixedFiles, input);
+    result.fix = {
+      ...fix,
+      // Whitespace/newline fixes are verified by re-analysis not worsening
+      // quality metrics (TODO/duplicate findings are refused, not hidden).
+      verification: {
+        verified: fix.applied.length > 0
+          && reanalysis.metrics.todoCount === metrics.todoCount
+          && reanalysis.metrics.duplicateLineCount <= metrics.duplicateLineCount,
+        todoCountBefore: metrics.todoCount,
+        todoCountAfter: reanalysis.metrics.todoCount,
+      },
+    };
+  }
+  return result;
 }

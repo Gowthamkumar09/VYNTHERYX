@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixMarkdown, verifyFix } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 export const REQUIRED_21_SECTIONS = [
@@ -120,6 +121,15 @@ export function scoreReadme(markdown) {
 }
 
 export async function runAgent(input = {}) {
+  if (typeof input.markdown === 'string') {
+    const audit = auditMarkdown(input.markdown);
+    const result = { status: 'completed', ...scoreReadme(input.markdown), audit };
+    if (input.fix) {
+      const fix = autofixMarkdown(input.markdown);
+      result.fix = { ...fix, verification: verifyFix(audit.findings, auditMarkdown(fix.fixedSource).findings, fix.applied) };
+    }
+    return result;
+  }
   const readmePath = path.resolve(input.readmePath || 'README.md');
   if (!fs.existsSync(readmePath)) return { status: 'failed', error: 'README.md not found' };
   const md = fs.readFileSync(readmePath, 'utf8');

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { walkSourceFiles } from '../../_shared/cli.mjs';
 
 import { loadManifest } from '../../_shared/validate-manifest.mjs';
+import { autofixRefusalOnly } from '../../_shared/autofix.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
 /**
@@ -109,7 +110,7 @@ export async function runAgent(input = {}) {
   }
   const cycles = detectCycles(edges);
   const architecture = analyzeArchitecture(fileStats);
-  return {
+  const result = {
     status: 'completed',
     filesAnalyzed: files.length,
     cyclesFound: cycles.length,
@@ -118,4 +119,6 @@ export async function runAgent(input = {}) {
     hubs: architecture.hubs,
     modules: architecture.modules,
   };
+  if (input.fix) result.fix = autofixRefusalOnly('software-architect', cycles);
+  return result;
 }
