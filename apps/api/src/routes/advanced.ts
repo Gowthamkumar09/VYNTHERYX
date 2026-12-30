@@ -37,6 +37,7 @@ import {
   getMission,
   loadMissions,
   missionCounts,
+  rehydrateMissionsFromGithub,
   transitionMission,
   type MissionRecord,
 } from '../engine/mission-queue.js';
@@ -56,12 +57,39 @@ export function registerAdvancedRoutes(
   let codeIndex: CodeChunk[] | null = null;
   const repoRoot = path.resolve(rt.config.reportsDir, '..');
 
-  app.get('/api/v1/advanced/status', async () => ({
-    features: [...advancedStatus(), ...nextLevelStatus()],
-    missions: missionCounts(rt.config.reportsDir),
-    alwaysOn: loadAlwaysOnState(rt.config.reportsDir),
-    note: 'Controls are operator-only; visitors see this status only.',
-  }));
+  // Render free disk is ephemeral: after a restart the local queue
+  // file is gone and the UI said "No missions yet" while the bridged
+  // GitHub issue was still open. Rehydrate from those durable issues
+  // (throttled in the engine) before reporting the queue. Best-effort:
+  // a GitHub failure returns the local queue, never an error page.
+  const rehydrateMissions = async () => {
+    try {
+      const workspaceId = rt.store.listWorkspaces()[0]?.id;
+      if (!workspaceId) throw new Error('No workspace configured');
+      const repo = rt.ecosystem.getMainRepoFullName(workspaceId);
+      return await rehydrateMissionsFromGithub(
+        rt.config.reportsDir,
+        repo,
+        rt.config.githubToken,
+      );
+    } catch (err) {
+      return {
+        missions: loadMissions(rt.config.reportsDir),
+        rehydrated: 0,
+        error: err instanceof Error ? err.message : 'rehydration unavailable',
+      };
+    }
+  };
+
+  app.get('/api/v1/advanced/status', async () => {
+    await rehydrateMissions();
+    return {
+      features: [...advancedStatus(), ...nextLevelStatus()],
+      missions: missionCounts(rt.config.reportsDir),
+      alwaysOn: loadAlwaysOnState(rt.config.reportsDir),
+      note: 'Controls are operator-only; visitors see this status only.',
+    };
+  });
 
   // Issue Scout: public read of scouted PUBLIC GitHub issues (any repo,
   // follower or not). Draft solver proposals are operator-only and are
@@ -216,12 +244,17 @@ export function registerAdvancedRoutes(
     }
   });
 
-  app.get('/api/v1/advanced/missions', async () => ({
-    missions: loadMissions(rt.config.reportsDir),
-    counts: missionCounts(rt.config.reportsDir),
-    persistence:
-      'Queue file in reports/missions (committed by daily runs). Render free disk is ephemeral, so approval also bridges to a GitHub issue when a token is configured.',
-  }));
+  app.get('/api/v1/advanced/missions', async () => {
+    const { missions, rehydrated, error } = await rehydrateMissions();
+    return {
+      missions,
+      counts: missionCounts(rt.config.reportsDir),
+      rehydrated,
+      rehydrateError: error,
+      persistence:
+        'Queue file in reports/missions (committed by daily runs). Render free disk is ephemeral, so approval bridges to a GitHub issue and the queue rehydrates from those issues after a restart.',
+    };
+  });
 
   app.get('/api/v1/advanced/missions/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
@@ -325,6 +358,34 @@ export function registerAdvancedRoutes(
           `Operator ${action} mission.`,
           { executionNote: `Mission ${to} by operator.` },
         );
+        // Close the bridged issue too, or rehydration after the next
+        // host restart would resurrect a cancelled mission as queued.
+        if (mission.issue && rt.config.githubToken) {
+          try {
+            const workspaceId = rt.store.listWorkspaces()[0]?.id;
+            const repo = workspaceId
+              ? rt.ecosystem.getMainRepoFullName(workspaceId)
+              : null;
+            if (repo) {
+              await fetch(
+                `https://api.github.com/repos/${repo}/issues/${mission.issue.number}`,
+                {
+                  method: 'PATCH',
+                  headers: {
+                    Accept: 'application/vnd.github+json',
+                    'User-Agent': 'VYNTHERYX-Mission-Control',
+                    Authorization: `Bearer ${rt.config.githubToken}`,
+                    'Content-Type': 'application/json',
+                  },
+                  body: JSON.stringify({ state: 'closed' }),
+                },
+              );
+            }
+          } catch {
+            // Best-effort; local cancelled record still blocks
+            // resurrection until the next disk reset.
+          }
+        }
         return { mission };
       } catch (err) {
         return reply.code(409).send({ error: err instanceof Error ? err.message : `${action} failed` });

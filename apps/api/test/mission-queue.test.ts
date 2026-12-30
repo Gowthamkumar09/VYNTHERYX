@@ -13,6 +13,7 @@ import {
   getMission,
   loadMissions,
   missionExecutionTasks,
+  rehydrateMissionsFromGithub,
   transitionMission,
 } from '../src/engine/mission-queue.js';
 
@@ -152,6 +153,92 @@ describe('mission control approval + execution queue', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('rehydrates queue from bridged GitHub issues after disk reset', async () => {
+    const dir = tempReports(); // empty: Render restart wiped queue.json
+    const issue = {
+      number: 56,
+      title: '[Mission] Add structured logging issue #54',
+      body:
+        '## Problem / Improvement\nOperator-approved Mission Control mission ' +
+        '8b57b9bb-5741-4acc-b9d7-a0e1faff6944. Goal: Add structured logging issue #54. ' +
+        'Plan stages: 1. Research and scope: Add structured logging issue #54 ' +
+        '2. Add structured logging with correlation IDs to shared modules ' +
+        '3. Implement smallest verified slice 4. Document honestly and draft release notes',
+      state: 'open',
+      html_url: 'https://github.com/Gowthamkumar09/VYNTHERYX/issues/56',
+      created_at: '2026-12-30T09:47:21Z',
+      updated_at: '2026-12-30T09:47:21Z',
+    };
+    const closed = {
+      ...issue,
+      number: 40,
+      title: '[Mission] Old finished mission',
+      body: issue.body.replace(
+        '8b57b9bb-5741-4acc-b9d7-a0e1faff6944',
+        '11111111-2222-4333-8444-555555555555',
+      ).replaceAll('Add structured logging issue #54', 'Old finished mission'),
+      state: 'closed',
+      html_url: 'https://github.com/Gowthamkumar09/VYNTHERYX/issues/40',
+    };
+    const noise = [
+      { ...issue, number: 54, title: 'Add structured logging', body: 'plain issue' },
+      { ...issue, number: 57, pull_request: { url: 'x' } },
+    ];
+    let calls = 0;
+    const fakeFetch = async () => {
+      calls++;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [issue, closed, ...noise],
+      };
+    };
+    const first = await rehydrateMissionsFromGithub(
+      dir, 'Gowthamkumar09/VYNTHERYX', 'tok', fakeFetch as any, 1_000_000,
+    );
+    assert.equal(first.error, null);
+    assert.equal(first.rehydrated, 2);
+    const restored = first.missions.find((m) => m.issue?.number === 56)!;
+    assert.equal(restored.status, 'queued'); // honest: not running
+    assert.equal(restored.goal, 'Add structured logging issue #54');
+    assert.equal(restored.plan.tasks.length, 4);
+    assert.equal(restored.nextTaskIndex, 0);
+    assert.match(restored.executionNote, /Recovered from GitHub issue #56/);
+    assert.match(restored.executionNote, /not running yet/);
+    assert.equal(
+      first.missions.find((m) => m.issue?.number === 40)!.status,
+      'done',
+    );
+    assert.equal(loadMissions(dir).length, 2);
+
+    // Throttled: immediate second poll does not hit GitHub again.
+    const second = await rehydrateMissionsFromGithub(
+      dir, 'Gowthamkumar09/VYNTHERYX', 'tok', fakeFetch as any, 1_001_000,
+    );
+    assert.equal(calls, 1);
+    assert.equal(second.missions.length, 2);
+
+    // Cancelled locally is never resurrected by a later rehydration.
+    transitionMission(dir, restored.id, 'cancelled', 'stop');
+    const third = await rehydrateMissionsFromGithub(
+      dir, 'Gowthamkumar09/VYNTHERYX', 'tok', fakeFetch as any, 2_000_000,
+    );
+    assert.equal(third.rehydrated, 0);
+    assert.equal(
+      third.missions.find((m) => m.id === restored.id)!.status,
+      'cancelled',
+    );
+
+    // GitHub failure keeps the local queue, surfaces the error.
+    const failing = await rehydrateMissionsFromGithub(
+      dir, 'Gowthamkumar09/VYNTHERYX', 'tok',
+      (async () => { throw new Error('network down'); }) as any,
+      3_000_000,
+    );
+    assert.equal(failing.missions.length, 2);
+    assert.match(failing.error ?? '', /network down/);
   });
 
   it('githubToken falls back to VYNTHERYX_GITHUB_PAT alias', () => {

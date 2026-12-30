@@ -270,6 +270,130 @@ export function missionCounts(
   return counts;
 }
 
+export interface BridgedMissionIssue {
+  number: number;
+  title: string;
+  body: string | null;
+  state: string;
+  html_url: string;
+  created_at: string;
+  updated_at?: string;
+  pull_request?: unknown;
+}
+
+type FetchLike = (
+  url: string,
+  init?: { headers?: Record<string, string> },
+) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+
+// Rehydration is best-effort and throttled: the queue UI polls every
+// 10s, and GitHub must not be hit on every poll.
+const rehydrateCache = new Map<string, number>();
+export const REHYDRATE_TTL_MS = 60_000;
+
+/**
+ * Rebuild queue records lost when the host disk reset (Render free
+ * tier) from the durable bridge: open/closed GitHub issues titled
+ * "[Mission] ..." whose body carries the operator-approved mission id.
+ * Open issue -> queued (never faked as running; the daily engine has
+ * not claimed it in this process). Closed issue -> done. Missions
+ * already known locally (including cancelled/rejected) are never
+ * resurrected or overwritten. Plan is regenerated deterministically
+ * from the goal, so stages match what was approved. Stage progress
+ * (nextTaskIndex) is not stored on the issue, so a rehydrated mission
+ * honestly restarts at stage 1 and says so.
+ */
+export async function rehydrateMissionsFromGithub(
+  reportsDir: string,
+  repoFullName: string,
+  githubToken: string,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+  now: number = Date.now(),
+): Promise<{ missions: MissionRecord[]; rehydrated: number; error: string | null }> {
+  const local = loadMissions(reportsDir);
+  const cacheKey = `${reportsDir}|${repoFullName}`;
+  if (now - (rehydrateCache.get(cacheKey) ?? 0) < REHYDRATE_TTL_MS) {
+    return { missions: local, rehydrated: 0, error: null };
+  }
+  rehydrateCache.set(cacheKey, now);
+  let issues: BridgedMissionIssue[];
+  try {
+    const res = await fetchFn(
+      `https://api.github.com/repos/${repoFullName}/issues?state=all&per_page=100&sort=created&direction=desc`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'VYNTHERYX-Mission-Control',
+          ...(githubToken ? { Authorization: `Bearer ${githubToken}` } : {}),
+        },
+      },
+    );
+    if (!res.ok) throw new Error(`GitHub issues HTTP ${res.status}`);
+    const data = await res.json();
+    issues = Array.isArray(data) ? (data as BridgedMissionIssue[]) : [];
+  } catch (err) {
+    return {
+      missions: local,
+      rehydrated: 0,
+      error: err instanceof Error ? err.message : 'GitHub rehydration failed',
+    };
+  }
+  const knownIds = new Set(local.map((m) => m.id));
+  const knownIssues = new Set(
+    local.map((m) => m.issue?.number).filter((n) => n != null),
+  );
+  const restored: MissionRecord[] = [];
+  for (const issue of issues) {
+    if (issue.pull_request) continue;
+    if (!issue.title?.startsWith('[Mission] ')) continue;
+    const body = issue.body ?? '';
+    const idMatch = body.match(
+      /Operator-approved Mission Control mission ([0-9a-f-]{36})/i,
+    );
+    if (!idMatch) continue;
+    const id = idMatch[1];
+    if (knownIds.has(id) || knownIssues.has(issue.number)) continue;
+    const goalMatch = body.match(/Goal: (.+?)\. Plan stages:/s);
+    const goal = redactAdvancedText(
+      (goalMatch?.[1] ?? issue.title.slice('[Mission] '.length)).trim(),
+    ).slice(0, 300);
+    if (!goal) continue;
+    const plan = planMission(goal);
+    const closed = issue.state === 'closed';
+    const createdAt = issue.created_at || new Date(now).toISOString();
+    restored.push({
+      id,
+      goal: plan.goal,
+      plan,
+      status: closed ? 'done' : 'queued',
+      createdAt,
+      updatedAt: issue.updated_at || createdAt,
+      approvedAt: createdAt,
+      nextTaskIndex: closed ? plan.tasks.length : 0,
+      issue: { number: issue.number, url: issue.html_url, created: false },
+      executionNote: closed
+        ? `Recovered from GitHub issue #${issue.number} after host restart; issue is closed.`
+        : `Recovered from GitHub issue #${issue.number} after host restart. Queued for the daily engine (not running yet); stage progress restarts at 1/${plan.tasks.length}.`,
+      audit: [
+        {
+          ts: new Date(now).toISOString(),
+          from: null,
+          to: closed ? 'done' : 'queued',
+          note: `Rehydrated from bridged GitHub issue #${issue.number}; local queue file was lost on host restart.`,
+        },
+      ],
+    });
+    knownIds.add(id);
+    knownIssues.add(issue.number);
+  }
+  if (!restored.length) return { missions: local, rehydrated: 0, error: null };
+  const merged = [...restored, ...local]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 200);
+  saveMissions(reportsDir, merged);
+  return { missions: merged, rehydrated: restored.length, error: null };
+}
+
 export interface MissionExecutionTask {
   repoFullName: string;
   title: string;
