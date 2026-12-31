@@ -47,12 +47,12 @@ test('solver proposal is a draft awaiting operator approval, never submitted', a
   const gateway = {
     generateJson: async () => ({
       data: {
-        summary: 'Parser drops trailing token.',
-        rootCauseHypotheses: ['off-by-one in tokenizer loop'],
+        summary: 'Parser drops the trailing token at end of input stream.',
+        rootCauseHypotheses: ['off-by-one error in the tokenizer loop bound'],
         filesToInspect: ['src/parser.ts'],
-        fixPlan: ['add failing test', 'fix loop bound'],
-        testPlan: ['npm test'],
-        risks: ['regression in empty input'],
+        fixPlan: ['add a failing regression test first', 'fix the tokenizer loop bound'],
+        testPlan: ['run the full npm test suite'],
+        risks: ['regression when input is empty'],
       },
       raw: { tokensIn: 1, tokensOut: 1 },
     }),
@@ -68,7 +68,7 @@ test('scout GET is public for issues, proposals operator-only, run stays locked'
   const [issue] = scoreScoutItems([item()] as never);
   fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
     lastRunAt: new Date().toISOString(), query: 'q', issues: [issue],
-    proposals: [{ issueUrl: issue.url, status: 'draft-awaiting-operator-approval', summary: 'secret draft', rootCauseHypotheses: [], filesToInspect: [], fixPlan: [], testPlan: [], risks: [], createdAt: new Date().toISOString() }],
+    proposals: [{ issueUrl: issue.url, status: 'draft-awaiting-operator-approval', summary: 'secret draft with a real and specific summary text', rootCauseHypotheses: ['hypothesis with enough detail'], filesToInspect: ['src/parser.ts'], fixPlan: ['first concrete fix step here', 'second concrete fix step here'], testPlan: ['run the regression test suite'], risks: ['a concrete regression risk'], createdAt: new Date().toISOString() }],
     error: null,
   }));
   const { app } = await buildApp({
@@ -116,9 +116,9 @@ test('run picks a random fresh issue and live stages reach awaiting approval', a
   const gateway = {
     generateJson: async () => ({
       data: {
-        summary: 'Root cause found.', rootCauseHypotheses: ['off-by-one'],
-        filesToInspect: ['src/parser.ts'], fixPlan: ['failing test first', 'fix bound'],
-        testPlan: ['npm test'], risks: ['empty input'],
+        summary: 'Root cause found in the parser loop boundary handling.', rootCauseHypotheses: ['off-by-one error in loop bound'],
+        filesToInspect: ['src/parser.ts'], fixPlan: ['write failing test first for the edge', 'fix the loop bound condition'],
+        testPlan: ['run the full npm test suite'], risks: ['empty input regression risk'],
       },
       raw: { tokensIn: 1, tokensOut: 1 },
     }),
@@ -148,4 +148,62 @@ test('solver failure is persisted on the run with a failed stage, not silent', a
   assert.match(failed?.error ?? '', /HTTP 403/);
   assert.ok(failed?.stages.some((stage) => stage.status === 'failed'));
   assert.equal(loadScoutState(dir).solveRun?.error, failed?.error);
+});
+
+const realDraft = {
+  summary: 'Keyboard focus is lost because interactive elements lack visible focus styles.',
+  rootCauseHypotheses: ['focus-visible styles were never defined for debate controls'],
+  filesToInspect: ['src/components/DebateInterface.tsx'],
+  fixPlan: ['add failing accessibility test for keyboard focus order', 'add focus-visible styles and roving tabindex'],
+  testPlan: ['run accessibility tests and manual keyboard walkthrough'],
+  risks: ['tab order changes could confuse existing mouse users'],
+};
+const emptyDraft = {
+  summary: 'ok', rootCauseHypotheses: [], filesToInspect: [], fixPlan: [], testPlan: [], risks: [],
+};
+
+test('empty proposal is rejected, retried with gaps, then real draft saved', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-retry-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  let calls = 0;
+  const prompts: string[] = [];
+  const gateway = {
+    generateJson: async (opts: any) => {
+      calls += 1;
+      prompts.push(opts.messages[0].content);
+      assert.ok(opts.jsonSchema.required.includes('fixPlan'));
+      return { data: calls === 1 ? emptyDraft : realDraft, raw: { tokensIn: 1, tokensOut: 1 } };
+    },
+  };
+  const proposal = await proposeSolution(dir, issue, 'body', gateway as never);
+  assert.equal(calls, 2);
+  assert.match(prompts[1], /REJECTED as empty\/incomplete/);
+  assert.equal(proposal.fixPlan.length, 2);
+  assert.equal(proposal.testPlan.length, 1);
+  assert.equal(loadScoutState(dir).proposals.length, 1);
+});
+
+test('always-empty proposal fails honestly after 3 attempts, nothing saved, stages not green', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-empty-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: new Date().toISOString(), query: 'q', issues: [issue],
+    // Pre-gate fake draft must be dropped on load, never shown as ready.
+    proposals: [{ issueUrl: issue.url, status: 'draft-awaiting-operator-approval', ...emptyDraft, createdAt: new Date().toISOString() }],
+    error: null,
+  }));
+  assert.equal(loadScoutState(dir).proposals.length, 0);
+  const { run } = createScoutSolveRun(dir, () => 0);
+  let calls = 0;
+  const gateway = {
+    generateJson: async () => { calls += 1; return { data: emptyDraft, raw: { tokensIn: 1, tokensOut: 1 } }; },
+  };
+  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => ({ body: 'issue body' }) });
+  const failed = await executeScoutSolveRun(dir, run!.id, gateway as never, fakeFetch as never);
+  assert.equal(calls, 3);
+  assert.equal(failed?.status, 'failed');
+  assert.match(failed?.error ?? '', /empty\/incomplete proposal after 3 attempts/);
+  assert.ok(!failed?.stages.some((s) => s.key === 'approval' && s.status === 'done'));
+  assert.ok(failed?.stages.some((s) => s.key === 'planning' && s.status === 'failed'));
+  assert.equal(loadScoutState(dir).proposals.length, 0);
 });

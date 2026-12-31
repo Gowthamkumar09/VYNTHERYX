@@ -28,6 +28,55 @@ function solveNodes(run: any, starting: boolean): WorkflowNode[] {
   }));
 }
 
+const PROPOSAL_SECTIONS = [
+  ['rootCauseHypotheses', 'Root-cause hypotheses'],
+  ['filesToInspect', 'Files to inspect'],
+  ['fixPlan', 'Fix plan'],
+  ['testPlan', 'Test plan'],
+  ['risks', 'Risks'],
+] as const;
+
+function isRealDraft(p: any): boolean {
+  return !!p && (p.fixPlan?.length ?? 0) >= 2 && (p.testPlan?.length ?? 0) >= 1
+    && (p.rootCauseHypotheses?.length ?? 0) >= 1 && String(p.summary ?? '').trim().length >= 40;
+}
+
+function ProposalCard({ p }: { p: any }) {
+  const real = isRealDraft(p);
+  return (
+    <article className={`rounded-2xl border bg-slate-900/60 p-4 ${real ? 'border-amber-400/30' : 'border-rose-400/40'}`}>
+      <a href={p.issueUrl} target="_blank" rel="noreferrer noopener noreferrer" className="text-sm font-medium text-amber-200 hover:underline">
+        {p.issueUrl}
+      </a>
+      <p className="mt-1 text-xs text-slate-400">
+        {p.assignedAgent ? `${p.assignedAgent} · ` : ''}
+        {(p.fixPlan ?? []).length} fix step(s) · {(p.testPlan ?? []).length} test step(s)
+        {p.createdAt ? ` · ${new Date(p.createdAt).toLocaleString()}` : ''}
+      </p>
+      {!real && (
+        <p className="mt-2 text-sm text-rose-300">
+          Empty/incomplete draft — not a real proposal. It is not ready for approval; press Run scout to retry.
+        </p>
+      )}
+      <p className="mt-2 text-sm text-slate-200">{p.summary}</p>
+      {PROPOSAL_SECTIONS.map(([k, label]) => (
+        <div key={k} className="mt-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+            {label} ({(p[k] ?? []).length})
+          </h3>
+          {(p[k] ?? []).length > 0 ? (
+            <ol className="mt-1 list-decimal pl-5 text-sm text-slate-300">
+              {(p[k] ?? []).map((line: string, i: number) => <li key={`${k}-${i}`}>{line}</li>)}
+            </ol>
+          ) : (
+            <p className="mt-1 text-sm text-rose-300">Empty — solver produced nothing here.</p>
+          )}
+        </div>
+      ))}
+    </article>
+  );
+}
+
 export function IssueScoutPage() {
   const [state, setState] = useState<any>(null);
   const [locked, setLocked] = useState(false);
@@ -137,11 +186,21 @@ export function IssueScoutPage() {
           {state?.solveRun?.status === 'failed' && (
             <p className="text-sm text-rose-300">Solver failed: {state.solveRun.error}</p>
           )}
-          {state?.solveRun?.status === 'done' && (
-            <p className="text-sm text-emerald-300">
-              Draft proposal ready below — nothing was commented or submitted externally. You approve, human submits.
-            </p>
-          )}
+          {state?.solveRun?.status === 'done' && (() => {
+            const draft = (state.proposals ?? []).find((p: any) => p.issueUrl === state.solveRun.issueUrl);
+            return isRealDraft(draft) ? (
+              <>
+                <p className="text-sm text-emerald-300">
+                  Draft proposal ready — nothing was commented or submitted externally. You approve, human submits.
+                </p>
+                <ProposalCard p={draft} />
+              </>
+            ) : (
+              <p className="text-sm text-rose-300">
+                Run finished without a real draft (empty fix/test steps). Not ready — press Run scout to retry.
+              </p>
+            );
+          })()}
         </section>
       )}
       <section className="space-y-3">
@@ -180,20 +239,7 @@ export function IssueScoutPage() {
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-white">Solver proposals (awaiting your approval)</h2>
           {state.proposals.map((p: any) => (
-            <article key={p.issueUrl} className="rounded-2xl border border-amber-400/30 bg-slate-900/60 p-4">
-              <a href={p.issueUrl} target="_blank" rel="noreferrer noopener noreferrer" className="text-sm font-medium text-amber-200 hover:underline">
-                {p.issueUrl}
-              </a>
-              <p className="mt-2 text-sm text-slate-200">{p.summary}</p>
-              {(['rootCauseHypotheses', 'filesToInspect', 'fixPlan', 'testPlan', 'risks'] as const).map((k) => (
-                <div key={k} className="mt-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">{k}</h3>
-                  <ul className="mt-1 list-disc pl-5 text-sm text-slate-300">
-                    {(p[k] ?? []).map((line: string) => <li key={line}>{line}</li>)}
-                  </ul>
-                </div>
-              ))}
-            </article>
+            <ProposalCard key={p.issueUrl} p={p} />
           ))}
         </section>
       )}
