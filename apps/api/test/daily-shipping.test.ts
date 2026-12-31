@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  canStartDiscovery,
   canStartTask,
   canStartWithMissionReserve,
   isMissionTask,
@@ -15,6 +16,7 @@ import {
   formatElapsed,
   shouldCommitDailyReport,
   shouldCountTestFailure,
+  shouldRunCoreReview,
   syntaxCheckTargets,
   shouldSkipBaselineTest,
 } from '../src/engine/daily-engineering.js';
@@ -229,10 +231,48 @@ test('syntax check targets every changed plain-JS file, imported or not', () => 
 
 test('mission interleave does not starve seeded issues', () => {
   const tasks = [
-    { title: '[Mission] A' }, { title: '[Mission] B' },
-    { title: 'issue 45' }, { title: 'issue 52' },
-    { title: 'issue 53' }, { title: 'issue 54' },
+    { title: '[Mission] A', sourceIssueNumber: 52 },
+    { title: '[Mission] B', sourceIssueNumber: 53 },
+    { title: 'issue 45', sourceIssueNumber: 45 },
+    { title: 'issue 41', sourceIssueNumber: 41 },
+    { title: 'issue 54', sourceIssueNumber: 54 },
   ];
   assert.deepEqual(orderMissionFirst(tasks).map((x) => x.title),
-    ['[Mission] A', 'issue 45', 'issue 52', '[Mission] B', 'issue 53', 'issue 54']);
+    ['[Mission] A', 'issue 45', 'issue 41', '[Mission] B', 'issue 54']);
+});
+
+test('self-improve filler never outranks seeded issues or missions', () => {
+  // 2026-12-31 run: ML order interleaved invented filler ahead of
+  // seeded #41/#54; budget died after 2 tasks, real issues unrun.
+  const tasks = [
+    { title: '[Mission] secrets', sourceIssueNumber: 52 },
+    { title: 'filler duplicate scanner' },
+    { title: '[Mission] errors', sourceIssueNumber: 53 },
+    { title: 'filler autofix' },
+    { title: 'issue 41', sourceIssueNumber: 41 },
+    { title: '[Mission] js test', sourceIssueNumber: 55 },
+    { title: 'issue 54', sourceIssueNumber: 54 },
+    { title: 'issue 45', sourceIssueNumber: 45 },
+  ];
+  assert.deepEqual(orderMissionFirst(tasks).map((x) => x.title), [
+    '[Mission] secrets', 'issue 41', 'issue 54',
+    '[Mission] errors', 'issue 45',
+    '[Mission] js test',
+    'filler duplicate scanner', 'filler autofix',
+  ]);
+});
+
+test('discovery and core review cannot burn the task budget', () => {
+  const budget = 12 * 60_000;
+  assert.equal(canStartDiscovery(60_000, budget), true);
+  assert.equal(canStartDiscovery(180_000, budget), true);
+  assert.equal(canStartDiscovery(181_000, budget), false);
+  const base = {
+    enabled: true, calls: 0, maxCalls: 4,
+    hasProvider: true, canStart: true, unavailableBefore: false,
+  };
+  assert.equal(shouldRunCoreReview(base), true);
+  // First unavailable result circuit-breaks the rest of the run.
+  assert.equal(shouldRunCoreReview({ ...base, unavailableBefore: true }), false);
+  assert.equal(shouldRunCoreReview({ ...base, calls: 4 }), false);
 });

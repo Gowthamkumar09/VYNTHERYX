@@ -134,7 +134,11 @@ export const NON_MISSION_TASK_CAP_MS = 210_000;
 /** Approved missions get a larger, still bounded, per-task cap. */
 export const MISSION_TASK_CAP_MS = 5 * 60_000;
 
-export interface MissionTaskLike { title: string; missionId?: string }
+export interface MissionTaskLike {
+  title: string;
+  missionId?: string;
+  sourceIssueNumber?: number;
+}
 
 /** Approved mission = claimed queue task or bridged `[Mission]` issue. */
 export function isMissionTask(task: MissionTaskLike): boolean {
@@ -149,17 +153,58 @@ export function isMissionTask(task: MissionTaskLike): boolean {
  */
 export function orderMissionFirst<T extends MissionTaskLike>(tasks: T[]): T[] {
   // Fair interleave (anti-starvation): first mission still runs first,
-  // then two non-mission tasks per mission, so old seeded issues
+  // then two seeded-issue tasks per mission, so old seeded issues
   // (#45/#52/#53/#54) are attempted even when missions are pending
-  // instead of being deferred run after run.
+  // instead of being deferred run after run. Self-improve/discovery
+  // filler (no source issue) goes last: on 2026-12-31 ML order put
+  // invented filler ahead of seeded #41/#54 and the 12min budget died
+  // after 2 attempted tasks, so real open issues never ran.
   const missions = tasks.filter(isMissionTask);
-  const others = tasks.filter((t) => !isMissionTask(t));
+  const seeded = tasks.filter(
+    (t) => !isMissionTask(t) && t.sourceIssueNumber !== undefined,
+  );
+  const filler = tasks.filter(
+    (t) => !isMissionTask(t) && t.sourceIssueNumber === undefined,
+  );
   const out: T[] = [];
-  while (missions.length || others.length) {
+  while (missions.length || seeded.length) {
     if (missions.length) out.push(missions.shift()!);
-    out.push(...others.splice(0, 2));
+    out.push(...seeded.splice(0, 2));
   }
+  out.push(...filler);
   return out;
+}
+
+/**
+ * AI discovery only fills leftover slots with self-improve filler, so
+ * it must not burn the task budget: skip it once inspection/seeding
+ * already ate more than a quarter of the run (2026-12-31: pre-task
+ * phase + first task passed 6.5min, then 6 of 10 tasks deferred).
+ */
+export function canStartDiscovery(elapsedMs: number, budgetMs: number): boolean {
+  return elapsedMs <= Math.floor(budgetMs / 4);
+}
+
+/**
+ * Core-agent pre-review is advisory; when the provider is down every
+ * call burns its full timeout (both calls unavailable 2026-12-31).
+ * Circuit-break after the first unavailable result for the run.
+ */
+export function shouldRunCoreReview(params: {
+  enabled: boolean;
+  calls: number;
+  maxCalls: number;
+  hasProvider: boolean;
+  canStart: boolean;
+  unavailableBefore: boolean;
+}): boolean {
+  return (
+    params.enabled &&
+    params.calls < params.maxCalls &&
+    params.hasProvider &&
+    params.canStart &&
+    !params.unavailableBefore
+  );
 }
 
 /** Reserve held for pending missions: 4min each, at most a third of the run (anti-starvation). */
@@ -679,7 +724,11 @@ export class DailyEngineeringEngine {
 
       // ── STEP 3: AI DISCOVERY FOR REMAINING SLOTS ─────────────────────────
       let proposedTasks: ProposedImprovement[] = [...seededTasks, ...missionTasks];
-      if (remainingSlots > 0 && this.gateway.hasConfiguredProvider()) {
+      if (
+        remainingSlots > 0 &&
+        this.gateway.hasConfiguredProvider() &&
+        canStartDiscovery(Date.now() - startedAt, budgetMs)
+      ) {
        try {
         const analysis = await this.gateway.generateJson<{
           improvements: ProposedImprovement[];
@@ -824,9 +873,13 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           proposedTasks = [...seededTasks, ...missionTasks, ...fill.kept].slice(0, maxCommits);
         }
        }
-      } else if (remainingSlots > 0) {
+      } else if (remainingSlots > 0 && !this.gateway.hasConfiguredProvider()) {
         failedOperations.push(
           'No AI model provider configured; discovery synthesis skipped (issue-driven queue still runs).',
+        );
+      } else if (remainingSlots > 0) {
+        pendingWork.push(
+          `AI discovery skipped to protect the task budget (${formatElapsed(Date.now() - startedAt)} already elapsed); seeded/mission queue runs first.`,
         );
       }
 
@@ -875,6 +928,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
       // Core agents live-wired: one of the five reviews each task before
       // patch generation (bounded calls, non-blocking failures).
       let coreCalls = 0;
+      let coreUnavailable = false;
       const coreVerdicts: string[] = [];
       // ── STEP 4–9: ISSUE CREATION, DEVELOPMENT, TESTING, COMMIT & VERIFY ───
       for (const [taskIdx, task] of proposedTasks.entries()) {
@@ -993,11 +1047,18 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         // core-agent failure/timeout never blocks the task.
         let coreGuidance = '';
         let coreVote: DebateVote | null = null;
+        // Task clock starts before core review so the repair cap and
+        // ML duration include the advisory call, not just patch gen.
+        const taskStartedAt = Date.now();
         if (
-          coreAgentsEnabled() &&
-          coreCalls < coreAgentMaxCalls() &&
-          this.gateway.hasConfiguredProvider() &&
-          canStartTask(Date.now() - startedAt, budgetMs)
+          shouldRunCoreReview({
+            enabled: coreAgentsEnabled(),
+            calls: coreCalls,
+            maxCalls: coreAgentMaxCalls(),
+            hasProvider: this.gateway.hasConfiguredProvider(),
+            canStart: canStartTask(Date.now() - startedAt, budgetMs),
+            unavailableBefore: coreUnavailable,
+          })
         ) {
           const slug = selectCoreAgentSlug(task);
           coreCalls++;
@@ -1027,6 +1088,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
               `task ${taskIdx + 1} core agent ${slug}: verdict=${review.output.verdict}`,
             );
           } else {
+            coreUnavailable = true;
             coreVerdicts.push(`${slug}:unavailable`);
             log(
               `task ${taskIdx + 1} core agent ${slug}: unavailable (non-blocking)`,
@@ -1063,7 +1125,6 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         }
 
         const backups = new Map<string, string | null>();
-        const taskStartedAt = Date.now();
         // ML dataset row for the current attempt; filled as stages pass.
         let attemptCtx: {
           attempt: number;
