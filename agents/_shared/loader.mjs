@@ -9,6 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadManifest } from './validate-manifest.mjs';
+import { createLogger } from './logger.mjs';
+
+const log = createLogger('loader');
 
 export function loadValidatedManifest(manifestPathOrDir) {
   if (!manifestPathOrDir) {
@@ -20,5 +23,8 @@ export function loadValidatedManifest(manifestPathOrDir) {
   let p = manifestPathOrDir instanceof URL ? fileURLToPath(manifestPathOrDir) : String(manifestPathOrDir);
   p = path.resolve(p);
   if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'manifest.json');
-  return loadManifest(p);
+  log.info('manifest.loading', { path: p });
+  const manifest = loadManifest(p);
+  log.info('manifest.loaded', { agent: manifest?.name ?? null });
+  return manifest;
 }

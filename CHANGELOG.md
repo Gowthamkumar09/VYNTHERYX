@@ -2,6 +2,10 @@
 
 All notable changes to **VYNTHERYX — Autonomous Intelligence. Infinite Engineering.** are documented here.
 
+## [Unreleased] - 2026-12-31
+### Added
+- Structured JSON logging with one correlationId per run across shared agent modules (loader -> CLI -> validation), `--trace-id` flag honoured, UUID auto-generated when omitted. See `docs/STRUCTURED_LOGGING.md` for honest v1 limits. (Issues #54/#56; #56 had been closed without this code and was reopened before implementing.)
+
 ## [Unreleased] - 2026-12-30
 ### Fixed
 - Mechanical completion-evidence gate: issue closure now requires a real diff, passing tests/typecheck, a hashed build artifact and a verified commit; website work also needs verified human screenshot approval.

@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createLogger, parseTraceIdFlag, withCorrelationId } from './logger.mjs';
+
+const log = createLogger('cli');
 
 /**
  * Sanitizes a message string by replacing any sensitive environment variable values
@@ -33,7 +36,25 @@ export function sanitizeErrorMessage(message) {
  * Reads JSON payload from argv[2] (or stdin when piped) and invokes `runAgent`.
  */
 export async function runAgentCli(runAgentFn, validationSchema = null) {
-  let raw = process.argv[2] || '';
+  // --trace-id is honoured wherever it appears; without it a UUID is
+  // auto-generated. Either way the whole run (loader, validation, agent)
+  // logs JSON lines carrying that one correlationId (issues #54/#56).
+  let traceId = null;
+  let args = process.argv.slice(2);
+  try {
+    ({ traceId, rest: args } = parseTraceIdFlag(args));
+  } catch (e) {
+    const err = { status: 'failed', error: 'Unknown CLI flag', details: sanitizeErrorMessage(e.message) };
+    process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  return withCorrelationId(traceId, () => runAgentCliInner(runAgentFn, validationSchema, args));
+}
+
+async function runAgentCliInner(runAgentFn, validationSchema, args) {
+  log.info('cli.start');
+  let raw = args[0] || '';
   
   if (raw.startsWith('-')) {
     const err = { status: 'failed', error: 'Unknown CLI flag', details: sanitizeErrorMessage(`Flag ${raw} is not supported`) };
@@ -59,6 +80,7 @@ export async function runAgentCli(runAgentFn, validationSchema = null) {
   try {
     validateCliInput(input, validationSchema);
     sanitizeCliInput(input);
+    log.info('cli.input_validated');
   } catch (e) {
     const err = { status: 'failed', error: 'CLI argument validation failed', details: sanitizeErrorMessage(e.message) };
     process.stdout.write(`${JSON.stringify(err, null, 2)}\n`);
@@ -68,6 +90,7 @@ export async function runAgentCli(runAgentFn, validationSchema = null) {
 
   try {
     const result = await runAgentFn(input);
+    log.info('cli.done', { status: result?.status ?? null });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     if (result && result.status === 'failed') {
       process.exitCode = 1;

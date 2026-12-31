@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createLogger } from './logger.mjs';
+
+const log = createLogger('validation');
 
 const SCHEMA_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'manifest.schema.json');
 const MANIFEST_SCHEMA = JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8'));
@@ -9,7 +12,7 @@ const MANIFEST_SCHEMA = JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8'));
  * Validates an agent manifest object against agents/_shared/manifest.schema.json.
  * Throws a descriptive Error when required properties are missing or malformed.
  */
-export function validateManifest(manifest) {
+function validateManifestInner(manifest) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     throw new Error('Invalid manifest: expected a JSON object');
   }
@@ -72,6 +75,17 @@ export function validateManifest(manifest) {
   }
 
   return manifest;
+}
+
+export function validateManifest(manifest) {
+  try {
+    const result = validateManifestInner(manifest);
+    log.info('manifest.validated', { agent: manifest?.name ?? null });
+    return result;
+  } catch (err) {
+    log.error('manifest.invalid', { error: err.message });
+    throw err;
+  }
 }
 
 /**
