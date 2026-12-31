@@ -1,5 +1,5 @@
 {
-  "name": "VYNTHERYX — Infinite Engineering",
+  "name": "VYNTHERYX \u2014 Infinite Engineering",
   "short_name": "VYNTHERYX",
   "description": "VYNTHERYX is an open-source autonomous AI software engineering organisation by Gowtham Kumar Pittu: 25 specialist agents, Issue Scout, Mission Control, and a mechanical evidence gate requiring a real diff, passing tests and a hashed build before work is called done.",
   "start_url": "/",
@@ -8,7 +8,29 @@
   "background_color": "#050506",
   "theme_color": "#050506",
   "icons": [
-    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/og.svg", "sizes": "1200x630", "type": "image/svg+xml", "purpose": "any" }
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
   ]
 }

@@ -178,3 +178,18 @@ test('indexable SEO pages are linked in sitemap with GitHub button', () => {
     assert.match(read('public/sitemap.xml'), new RegExp(page.replace('.', '\\.')));
   }
 });
+
+test('favicon set: ico/png/svg/apple/manifest icons for Google + browsers', () => {
+  const html = read('index.html');
+  assert.match(html, /rel="icon" href="\/favicon\.ico" sizes="16x16 32x32 48x48"/);
+  assert.match(html, /favicon-48x48\.png/);
+  assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png"/);
+  assert.doesNotMatch(html, /apple-touch-icon" href="\/favicon\.svg"/);
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  const srcs = manifest.icons.map((i) => i.src);
+  assert.ok(srcs.includes('/icon-192.png'));
+  assert.ok(srcs.includes('/icon-512.png'));
+  assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
+  assert.match(read('scripts/generate-icons.mjs'), /favicon\.ico/);
+  assert.match(read('public/about.html'), /favicon\.ico/);
+});
