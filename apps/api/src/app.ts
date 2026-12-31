@@ -49,6 +49,7 @@ import { registerGrowthRoutes } from './routes/growth.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMemoryRoutes } from './routes/memory.js';
 import { registerOrchestrationRoutes } from './routes/orchestrations.js';
+import { registerPublicUserRoutes } from './routes/public-users.js';
 import { registerProviderRoutes } from './routes/providers.js';
 import { registerSchedulerRoutes } from './routes/scheduler.js';
 import { registerThinkSpaceRoutes } from './routes/thinkspaces.js';
@@ -502,7 +503,7 @@ export async function buildApp(
     }
     if (!pathname.startsWith('/api/v1/')) return;
     // Session endpoints validate/clear the token themselves.
-    if (pathname === '/api/v1/auth/session') return;
+    if (pathname === '/api/v1/auth/session' || pathname.startsWith('/api/v1/public/')) return;
     if (isPublicReadOnly(req.method, pathname)) return;
     if (req.method === 'OPTIONS') return;
 
@@ -738,6 +739,7 @@ export async function buildApp(
   });
 
   registerHealthRoutes(app, runtime);
+  registerPublicUserRoutes(app, runtime);
   registerProviderRoutes(app, runtime);
   registerWorkspaceRoutes(app, runtime);
   registerCognitiveRoutes(app, runtime);

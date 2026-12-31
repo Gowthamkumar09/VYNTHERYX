@@ -17,6 +17,7 @@ import { t } from './lib/i18n';
 
 // Speed: only the default Command Center ships in the first bundle. Every
 // other page (and the markdown renderer they pull in) loads on first visit.
+const PublicLoginGuide = lazy(() => import('./components/PublicLoginGuide').then(m => ({ default: m.PublicLoginGuide })));
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
 );
@@ -143,6 +144,7 @@ export function App() {
   const [submittingToken, setSubmittingToken] = useState(false);
   const [publicView, setPublicView] = useState(false);
   const [showUnlock, setShowUnlock] = useState(false);
+  const [showPublicGuide, setShowPublicGuide] = useState(false);
 
   const refreshBootstrap = async () => {
     setBootstrapStatus('loading');
@@ -309,8 +311,8 @@ export function App() {
 
         {publicView && bootstrapStatus === 'ready' && (
           <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 flex items-center justify-between gap-3 shrink-0">
-            <span>Public read-only view — you can explore, controls are locked.</span>
-            <button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-amber-400/50 cursor-pointer shrink-0">Operator unlock</button>
+            <span>Public read-only view — login or guest demo with guided missions. Operator controls stay locked.</span>
+            <span className="flex gap-2 shrink-0"><button type="button" onClick={() => setShowPublicGuide(true)} className="px-3 py-1 rounded-full bg-[#00e5a0] text-black font-bold cursor-pointer">Login / Guide</button><button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-amber-400/50 cursor-pointer">Operator unlock</button></span>
           </div>
         )}
         <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto">
@@ -517,6 +519,7 @@ export function App() {
         </main>
       </div>
 
+      {showPublicGuide && <Suspense fallback={null}><PublicLoginGuide onClose={() => setShowPublicGuide(false)} /></Suspense>}
       {showUnlock && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setShowUnlock(false)}>
           <form onSubmit={handleSubmitToken} onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3">

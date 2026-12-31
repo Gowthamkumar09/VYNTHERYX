@@ -192,7 +192,7 @@ describe('gateway durable token accounting', () => {
         const versions = db2
           .prepare('SELECT version FROM schema_migrations ORDER BY version')
           .all() as Array<{ version: number }>;
-        assert.equal(versions[versions.length - 1].version, 7);
+        assert.equal(versions[versions.length - 1].version, 8);
       } finally {
         db2.close();
       }

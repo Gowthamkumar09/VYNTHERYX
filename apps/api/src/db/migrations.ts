@@ -634,6 +634,23 @@ const MIGRATIONS: Migration[] = [
         ON token_usage_events(provider_id, model, created_at DESC);
     `,
   },
+  {
+    version: 8,
+    name: 'public_users_demo_missions_v8',
+    sql: `
+      CREATE TABLE IF NOT EXISTS public_users (
+        id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+        password_hash TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS public_missions (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, ip_hash TEXT NOT NULL,
+        title TEXT NOT NULL, goal TEXT NOT NULL, status TEXT NOT NULL,
+        plan_json TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_public_missions_user ON public_missions(user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_public_missions_ip ON public_missions(ip_hash, created_at DESC);
+    `,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {
