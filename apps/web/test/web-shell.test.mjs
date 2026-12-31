@@ -171,3 +171,10 @@ test('SEO detail: JSON-LD, crawlable content, robots, sitemap, llms and about pa
   assert.match(read('public/llms.txt'), /Evidence rule/);
   assert.match(read('public/about.html'), /Mechanical evidence gate/);
 });
+
+test('indexable SEO pages are linked in sitemap with GitHub button', () => {
+  for (const page of ['agents.html','architecture.html','issue-scout.html','evidence-gate.html','faq.html']) {
+    assert.match(read(`public/${page}`), /View VYNTHERYX on GitHub/);
+    assert.match(read('public/sitemap.xml'), new RegExp(page.replace('.', '\\.')));
+  }
+});

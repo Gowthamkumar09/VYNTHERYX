@@ -17,3 +17,8 @@ Work is not called done without a real diff, passing tests/typecheck, hashed bui
 
 ## Limits
 Evolving open-source project. Free hosting/quotas can delay work, ML predictor is untrained until 200+ real attempts, and human judgement remains necessary.
+https://vyntheryx.onrender.com/agents.html
+https://vyntheryx.onrender.com/architecture.html
+https://vyntheryx.onrender.com/issue-scout.html
+https://vyntheryx.onrender.com/evidence-gate.html
+https://vyntheryx.onrender.com/faq.html
