@@ -362,7 +362,13 @@ export async function buildApp(
       'Permissions-Policy',
       'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
     );
-    if (runtime.config.isProduction) {
+    // HSTS on any HTTPS transport, not only NODE_ENV=production: a
+    // mis-set NODE_ENV on the host must not silently drop it.
+    const secureTransport =
+      runtime.config.isProduction ||
+      req.protocol === 'https' ||
+      req.headers['x-forwarded-proto'] === 'https';
+    if (secureTransport) {
       reply.header(
         'Strict-Transport-Security',
         'max-age=31536000; includeSubDomains',
@@ -509,7 +515,7 @@ export async function buildApp(
     const cookieValue = operatorSessions.create(apiToken || 'dev-loopback');
     reply.header(
       'Set-Cookie',
-      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isProduction ? '; Secure' : ''}`,
+      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isProduction || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`,
     );
     return { operator: true };
   });
