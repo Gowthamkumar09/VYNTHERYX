@@ -589,6 +589,18 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_agent_evals_ws ON agent_evaluations(workspace_id, created_at DESC);
     `,
   },
+  {
+    version: 6,
+    name: 'application_tombstones_v6',
+    sql: `
+      CREATE TABLE IF NOT EXISTS application_tombstones (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        slug TEXT NOT NULL,
+        deleted_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, slug)
+      );
+    `,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

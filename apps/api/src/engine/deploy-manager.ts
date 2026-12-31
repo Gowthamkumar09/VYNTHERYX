@@ -27,9 +27,15 @@ export class DeployManagerEngine {
       },
       {
         provider: 'render',
-        configured: Boolean(process.env.RENDER_DEPLOY_HOOK_URL || hasWebhook),
+        configured: Boolean(
+          process.env.RENDER_DEPLOY_HOOK_URL ||
+            process.env.RENDER_EXTERNAL_URL ||
+            hasWebhook,
+        ),
         requiredConfig: 'RENDER_DEPLOY_HOOK_URL or Settings -> deployWebhookUrl',
-        note: 'Supported via render.yaml blueprint & Render deploy hook.',
+        note: process.env.RENDER_EXTERNAL_URL
+          ? `This service is live on Render at ${process.env.RENDER_EXTERNAL_URL} (env injected by Render).`
+          : 'Supported via render.yaml blueprint & Render deploy hook.',
       },
       {
         provider: 'vercel',

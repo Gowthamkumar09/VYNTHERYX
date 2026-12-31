@@ -1777,9 +1777,11 @@ export class VyntheryxStore {
     rootPath: string;
     githubRepo: string;
     readmeMarkdown?: string;
+    /** Disk-rehydrated apps keep their original creation time. */
+    createdAt?: string;
   }): GeneratedApplicationDTO {
     const id = newId('app');
-    const ts = nowIso();
+    const ts = params.createdAt || nowIso();
     this.db
       .prepare(
         `INSERT INTO generated_applications
@@ -1872,10 +1874,30 @@ export class VyntheryxStore {
   }
 
   deleteApplication(id: string): boolean {
+    const app = this.getApplication(id);
+    if (!app) return false;
+    // Tombstone the slug so disk rehydration does not resurrect an app
+    // the operator deliberately removed from the library.
+    this.db
+      .prepare(
+        `INSERT INTO application_tombstones (workspace_id, slug, deleted_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(workspace_id, slug) DO UPDATE SET deleted_at = excluded.deleted_at`,
+      )
+      .run(app.workspaceId, app.slug, nowIso());
     return (
       this.db.prepare('DELETE FROM generated_applications WHERE id = ?').run(id)
         .changes > 0
     );
+  }
+
+  listApplicationTombstoneSlugs(workspaceId: string): string[] {
+    const rows = this.db
+      .prepare(
+        'SELECT slug FROM application_tombstones WHERE workspace_id = ?',
+      )
+      .all(workspaceId) as Array<{ slug: string }>;
+    return rows.map((r) => String(r.slug));
   }
 
   private mapAppRow(r: Record<string, unknown>): GeneratedApplicationDTO {

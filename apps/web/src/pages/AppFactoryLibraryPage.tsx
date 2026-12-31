@@ -88,6 +88,14 @@ export function AppFactoryLibraryPage({
       note: string;
     }>;
     targets: DeploymentTargetDTO[];
+    applications: Array<{
+      id: string;
+      name: string;
+      slug: string;
+      language: string;
+      deployable: boolean;
+      reason: string;
+    }>;
   } | null>(null);
 
   const [actionBanner, setActionBanner] = useState<string | null>(null);
@@ -109,7 +117,7 @@ export function AppFactoryLibraryPage({
     ]);
     setApps(res.applications);
     if (dep) {
-      setDeployOverview({ providers: dep.providers, targets: dep.targets });
+      setDeployOverview({ providers: dep.providers, targets: dep.targets, applications: dep.applications ?? [] });
     }
     const target =
       (selectId && res.applications.find((a) => a.id === selectId)) ||
@@ -339,6 +347,82 @@ export function AppFactoryLibraryPage({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+
+      {/* Real deployment targets + honest deployability (deployment mode) */}
+      {mode === 'deployment' && deployOverview && (
+        <div className="rounded-2xl border border-slate-800 bg-[#0C1018] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-semibold text-white">
+              Deployment Targets ({deployOverview.targets.length})
+            </h2>
+            <span className="text-[11px] font-mono text-slate-400">
+              {deployOverview.applications.filter((a) => a.deployable).length} of{' '}
+              {deployOverview.applications.length} applications deployable now
+            </span>
+          </div>
+          {deployOverview.targets.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              No deployment targets yet. Targets appear only from a real deploy
+              (verified local preview, configured webhook, or this platform
+              running on Render) — never fabricated.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {deployOverview.targets.map((t) => (
+                <div
+                  key={t.id}
+                  className="rounded-xl bg-[#07090F] border border-slate-800 p-3 flex flex-wrap items-center gap-2 text-xs"
+                >
+                  <span className="font-semibold text-white">
+                    {t.applicationId === 'vyntheryx-platform'
+                      ? 'VYNTHERYX platform'
+                      : (apps.find((a) => a.id === t.applicationId)?.name ??
+                        t.applicationId)}
+                  </span>
+                  <span className="font-mono text-slate-400">{t.provider}</span>
+                  <StatusBadge status={t.status} size="xs" />
+                  {t.liveUrl && (
+                    <a
+                      href={t.liveUrl}
+                      target="_blank"
+                      rel="noreferrer noopener noreferrer"
+                      className="text-cyan-400 hover:underline font-mono inline-flex items-center gap-1"
+                    >
+                      {t.liveUrl}
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                  <span className="w-full text-[10px] text-slate-500">{t.note}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {deployOverview.applications.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
+                Application deployability
+              </div>
+              {deployOverview.applications.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex flex-wrap items-baseline gap-x-2 text-[11px]"
+                >
+                  <span className="text-slate-200">{a.name}</span>
+                  <span className="font-mono text-slate-500">
+                    applications/{a.slug} · {a.language}
+                  </span>
+                  <StatusBadge
+                    status={a.deployable ? 'ready' : 'cancelled'}
+                    size="xs"
+                  />
+                  <span className="text-slate-500">{a.reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

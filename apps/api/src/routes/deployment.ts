@@ -1,6 +1,11 @@
 import type { DeploymentTargetDTO } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import {
+  listDeployableApplications,
+  platformDeploymentTarget,
+  rehydrateApplicationsFromDisk,
+} from '../engine/application-rehydrate.js';
 
 export function registerDeploymentRoutes(
   app: FastifyInstance,
@@ -10,11 +15,22 @@ export function registerDeploymentRoutes(
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
     if (!wsId) {
-      return { providers: [], targets: [], usage: rt.gateway.getUsageMetrics() };
+      return {
+        providers: [],
+        targets: [],
+        applications: [],
+        usage: rt.gateway.getUsageMetrics(),
+      };
     }
+    rehydrateApplicationsFromDisk(rt.store, rt.config, wsId);
+    const platform = platformDeploymentTarget(wsId);
+    const stored = rt.store.listDeploymentTargets(wsId);
     return {
       providers: rt.deployManager.getProviderReadiness(wsId),
-      targets: rt.store.listDeploymentTargets(wsId),
+      // Stored targets plus the env-proven live platform deployment;
+      // no target is invented when neither exists.
+      targets: platform ? [platform, ...stored] : stored,
+      applications: listDeployableApplications(rt.store, wsId),
       usage: rt.gateway.getUsageMetrics(),
     };
   });

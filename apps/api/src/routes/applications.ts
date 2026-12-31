@@ -1,6 +1,7 @@
 import { CreateApplicationSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { rehydrateApplicationsFromDisk } from '../engine/application-rehydrate.js';
 
 export function registerApplicationRoutes(
   app: FastifyInstance,
@@ -9,6 +10,8 @@ export function registerApplicationRoutes(
   app.get('/api/v1/applications', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    // Self-heal after a DB reset / newly committed app on disk.
+    if (wsId) rehydrateApplicationsFromDisk(rt.store, rt.config, wsId);
     return {
       applications: wsId ? rt.store.listApplications(wsId) : [],
     };

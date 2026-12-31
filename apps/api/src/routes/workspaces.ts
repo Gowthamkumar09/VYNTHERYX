@@ -3,6 +3,7 @@ import {
   UpdateWorkspaceSettingsSchema,
 } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
+import { rehydrateApplicationsFromDisk } from '../engine/application-rehydrate.js';
 import { persistedStats } from '../engine/persisted-stats.js';
 import {
   persistedReportEvents,
@@ -28,6 +29,7 @@ export function registerWorkspaceRoutes(
     const { id } = req.params as { id: string };
     const ws = rt.store.getWorkspace(id);
     if (!ws) return reply.code(404).send({ error: 'Workspace not found' });
+    rehydrateApplicationsFromDisk(rt.store, rt.config, id);
     // Render free disk resets SQLite on restart: live reports/events
     // vanish while committed daily reports survive in the repo.
     // Rehydrate History from reports/daily/*.md (labelled persisted)

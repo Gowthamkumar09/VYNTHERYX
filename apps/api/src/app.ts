@@ -19,6 +19,7 @@ import { openDatabase } from './db/connection.js';
 import { VyntheryxStore } from './db/repositories.js';
 import { AgentRegistryService } from './engine/agent-registry.js';
 import { AutonomousAppFactory } from './engine/app-factory.js';
+import { rehydrateApplicationsFromDisk } from './engine/application-rehydrate.js';
 import { AppRunner } from './engine/app-runner.js';
 import { BotPublisherEngine } from './engine/bot-publisher.js';
 import { BugIntelligenceEngine } from './engine/bug-repair.js';
@@ -143,6 +144,15 @@ export function createRuntime(options: BuildAppOptions = {}): VyntheryxRuntime {
   const vault = new SecretVault(options.masterKeyBuffer ?? config.keyPath);
   const store = new VyntheryxStore(db, vault);
   store.bootstrapDefaults();
+  // Ephemeral host disk wipes generated_applications on restart; the
+  // committed applications/ folders are the durable truth. Rebuild the
+  // DB index from disk so Library/App Repo/Factory/Deployment show the
+  // real apps instead of 0. Never block startup on a scan failure.
+  try {
+    rehydrateApplicationsFromDisk(store, config);
+  } catch (err) {
+    console.error('[applications] disk rehydration failed:', err);
+  }
 
   const gateway = new ModelGateway(store, config, options.customAdapters);
   const embeddings = new EmbeddingService(gateway);
