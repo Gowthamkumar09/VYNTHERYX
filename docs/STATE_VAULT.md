@@ -10,7 +10,8 @@ therefore snapshotted to GitHub and restored on startup.
 - The only host credential required is the existing fine-grained
   `GITHUB_TOKEN` scoped to **Issues read/write** on this repo (the Mission
   Control bridge token). No Contents permission, no card, no external DB.
-- On every operator mutation the server snapshots those tables plus traces,
+- On the first configured startup (initial snapshot) and on every operator
+  mutation the server snapshots those tables plus traces,
   scrubs known secrets, gzips, and encrypts with AES-256-GCM. The key is
   derived with scrypt from `VYNTHERYX_API_TOKEN`.
 - Ciphertext is stored as chunked comments on one dedicated issue:

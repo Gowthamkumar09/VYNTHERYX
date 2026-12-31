@@ -224,6 +224,23 @@ describe('encrypted operator-state vault', () => {
     assert.equal(listTraces()[0]?.kind, 'restart-trace');
     clearTracesForTest();
   });
+
+  it('first configured startup writes the initial snapshot without an operator edit', async () => {
+    clearTracesForTest();
+    const github = fakeGithub();
+    const store = makeStore();
+    const vault = vaultFor(store, github.fetchFn);
+    const hydrated = await vault.hydrate(true);
+    assert.equal(hydrated.lastError, null);
+    assert.equal(hydrated.pending, true);
+    // scheduleSync debounces 1.5s; wait for the initial write to land.
+    await new Promise((r) => setTimeout(r, 2200));
+    assert.ok(github.comments.length >= 2, 'initial snapshot parts + manifest posted');
+    assert.ok(github.comments.some((c) => c.body.includes('vyntheryx-state-vault-manifest')));
+    assert.equal(vault.status().lastError, null);
+    assert.ok(vault.status().revision);
+    clearTracesForTest();
+  });
 });
 
 describe('encoded-path auth + growth public stripping', () => {

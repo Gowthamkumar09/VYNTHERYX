@@ -27,7 +27,9 @@ import {
  * gzipped and AES-256-GCM encrypted with a key derived (scrypt) from
  * the operator API token, then stored as chunked comments on one
  * dedicated GitHub issue. The public repo only ever sees ciphertext
- * plus collection counts. Writes are operator-route triggered only;
+ * plus collection counts. Writes happen on the first configured startup
+ * (initial snapshot, so persistence is proven before any operator edit)
+ * and after operator mutations;
  * hydration merges by id + updated_at with tombstones, so concurrent
  * writers converge instead of clobbering.
  *
@@ -469,6 +471,11 @@ export class OperatorStateVault {
           if (snapshotRevision(merged) !== remote.revision) {
             this.scheduleSync();
           }
+        } else {
+          // No snapshot yet: write the initial encrypted snapshot now so
+          // a configured host proves GitHub write-back immediately,
+          // instead of only after the first operator edit.
+          this.scheduleSync();
         }
         this.hydratedOnce = true;
         this.lastHydratedAt = new Date().toISOString();
