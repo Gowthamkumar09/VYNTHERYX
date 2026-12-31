@@ -105,16 +105,18 @@ VYNTHERYX_GITHUB_PAT=<your token, only in .env / host env, never in git>
 # VYNTHERYX_GITHUB_OWNER=Gowthamkumar09
 ```
 
-## Optional operator approval gate
+## Operator approval gate (default on)
 
-By default a verified app that passes guardrails + the publish quality
-gate is published autonomously. To require explicit human approval per
-app, set:
+A verified app that passes guardrails + the publish quality gate is
+published only if its slug is explicitly approved:
 
 ```bash
-VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=1
 VYNTHERYX_PUBLISH_APPROVED_SLUGS=my-app,other-app
 ```
+
+Approval is default-on (unset counts as on). To restore autonomous
+publishing after the quality gates, explicitly opt out with
+`VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=0`.
 
 Unapproved slugs are skipped before any GitHub API call, with the reason
 in the daily report. PAT scope stays least-privilege either way:

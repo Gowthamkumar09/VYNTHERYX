@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { GeneratedApplicationDTO } from '@vyntheryx/shared';
 import type { VyntheryxStore } from '../db/repositories.js';
 import { buildChildEnv } from '../security/child-env.js';
+import { fetchPublicUrl, readResponseTextCapped } from '../security/ssrf.js';
 import { redactSecrets, safeResolveWithin } from '../security/validation.js';
 
 interface RunningProcess {
@@ -85,9 +86,7 @@ export class AppRunner {
 
     const proc = spawn(process.execPath, ['--max-old-space-size=256', entryFile], {
       cwd: app.rootPath,
-      // Allowlist only: generated apps never inherit host secrets.
-      // NOTE: process isolation only — no container/network isolation
-      // is claimed on free hosting; previews bind loopback.
+      // Allowlist env only: generated apps never see host secrets.
       env: buildChildEnv({
         PORT: String(port),
         HOST: '127.0.0.1',
@@ -150,7 +149,7 @@ export class AppRunner {
     const running = this.processes.get(appId);
     if (running) {
       running.proc.kill('SIGTERM');
-      setTimeout(() => { try { running.proc.kill('SIGKILL'); } catch {} }, 3000).unref();
+      setTimeout(() => { try { running.proc.kill('SIGKILL'); } catch { /* already gone */ } }, 3000).unref();
       this.processes.delete(appId);
     }
     const updated = this.store.updateApplication(appId, {
@@ -189,30 +188,43 @@ export class AppRunner {
       };
     }
 
-    const res = await fetch(settings.deployWebhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        source: 'VYNTHERYX',
-        application: {
-          id: app.id,
-          name: app.name,
-          slug: app.slug,
-          githubRepo: app.githubRepo,
-          buildStatus: app.buildStatus,
-          testStatus: app.testStatus,
-        },
-      }),
-    });
+    // Operator-configured URL is still SSRF-checked (DNS + IP ranges,
+    // per-redirect revalidation): a stored webhook must not be usable
+    // to POST into loopback/metadata/internal services.
+    let res: Response;
+    try {
+      ({ res } = await fetchPublicUrl(settings.deployWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'VYNTHERYX',
+          application: {
+            id: app.id,
+            name: app.name,
+            slug: app.slug,
+            githubRepo: app.githubRepo,
+            buildStatus: app.buildStatus,
+            testStatus: app.testStatus,
+          },
+        }),
+        signal: AbortSignal.timeout(10000),
+      }));
+    } catch (err) {
+      return {
+        ok: false,
+        message: `Deploy webhook refused/failed: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
 
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
+      const body = (await readResponseTextCapped(res, 8192).catch(() => ({ text: '' }))).text;
       return {
         ok: false,
         message: `Deploy webhook failed (${res.status}): ${body || res.statusText}`,
       };
     }
 
+    await readResponseTextCapped(res, 8192).catch(() => undefined);
     this.store.updateApplication(appId, { deploymentStatus: 'deployed' });
     this.store.appendExecutionEvent({
       workspaceId: app.workspaceId,

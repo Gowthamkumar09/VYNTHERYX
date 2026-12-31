@@ -1,0 +1,4 @@
+# Default owner for everything; add narrower rules above this line if
+# contributors take over areas. Enforcement needs branch protection
+# (owner setting) — this file alone only requests reviews.
+* @Gowthamkumar09

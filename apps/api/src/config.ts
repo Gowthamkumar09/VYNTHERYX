@@ -56,9 +56,10 @@ export interface AppRepoConfig {
   /** VYNTHERYX_GITHUB_OWNER; empty = derive from the main repo full name. */
   owner: string;
   /**
-   * VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=1: publish only slugs explicitly
-   * approved via VYNTHERYX_PUBLISH_APPROVED_SLUGS (comma-separated).
-   * Default off = current autonomous behaviour after quality gates.
+   * Publish only slugs explicitly approved via
+   * VYNTHERYX_PUBLISH_APPROVED_SLUGS (comma-separated). Default ON:
+   * only VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=0 restores autonomous
+   * publishing after quality gates.
    */
   requireApproval?: boolean;
   approvedSlugs?: string[];
@@ -127,6 +128,11 @@ export interface AppConfig {
 
 export function parseBooleanEnv(value: string | undefined): boolean {
   return ['1', 'true', 'yes', 'on'].includes((value || '').trim().toLowerCase());
+}
+
+/** Default-on boolean: only an explicit 0/false/no/off disables it. */
+export function parseBooleanEnvDefaultOn(value: string | undefined): boolean {
+  return !['0', 'false', 'no', 'off'].includes((value || '').trim().toLowerCase());
 }
 
 /** Parse an integer env var, falling back and clamping to [min, max]. */
@@ -222,7 +228,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       enabled: parseBooleanEnv(process.env.VYNTHERYX_CREATE_APP_REPOS),
       pat: (process.env.VYNTHERYX_GITHUB_PAT || '').trim(),
       owner: (process.env.VYNTHERYX_GITHUB_OWNER || '').trim(),
-      requireApproval: parseBooleanEnv(process.env.VYNTHERYX_PUBLISH_REQUIRE_APPROVAL),
+      requireApproval: parseBooleanEnvDefaultOn(process.env.VYNTHERYX_PUBLISH_REQUIRE_APPROVAL),
       approvedSlugs: (process.env.VYNTHERYX_PUBLISH_APPROVED_SLUGS || '')
         .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
     },

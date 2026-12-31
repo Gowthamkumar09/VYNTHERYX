@@ -2,6 +2,7 @@ import type { DeploymentTargetDTO } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
+import { fetchPublicUrl, readResponseTextCapped } from '../security/ssrf.js';
 
 export class DeployManagerEngine {
   constructor(
@@ -148,19 +149,34 @@ export class DeployManagerEngine {
       });
     }
 
-    const res = await fetch(hookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        source: 'VYNTHERYX',
-        application: app.slug,
-        repo: `${settings.githubOwner}/${settings.githubRepo}`,
-        commitSha: app.latestCommitSha || this.config.port,
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
+    // Deploy hooks are operator/env configured, but still SSRF-checked
+    // with per-redirect revalidation so a stored hook URL cannot POST
+    // into loopback/metadata/internal services.
+    let res: Response;
+    try {
+      ({ res } = await fetchPublicUrl(hookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'VYNTHERYX',
+          application: app.slug,
+          repo: `${settings.githubOwner}/${settings.githubRepo}`,
+          commitSha: app.latestCommitSha || this.config.port,
+        }),
+        signal: AbortSignal.timeout(10000),
+      }));
+    } catch (err) {
+      return this.store.upsertDeploymentTarget({
+        workspaceId: params.workspaceId,
+        applicationId: app.id,
+        provider: params.provider,
+        status: 'failed',
+        note: `Deploy webhook refused/failed: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
 
     if (!res.ok) {
+      await readResponseTextCapped(res, 8192).catch(() => undefined);
       return this.store.upsertDeploymentTarget({
         workspaceId: params.workspaceId,
         applicationId: app.id,
@@ -170,7 +186,9 @@ export class DeployManagerEngine {
       });
     }
 
-    const data = (await res.json().catch(() => ({}))) as { url?: string };
+    const rawData = (await readResponseTextCapped(res, 65536).catch(() => ({ text: '{}' }))).text;
+    let data: { url?: string } = {};
+    try { data = JSON.parse(rawData || '{}') as { url?: string }; } catch { data = {}; }
     return this.store.upsertDeploymentTarget({
       workspaceId: params.workspaceId,
       applicationId: app.id,

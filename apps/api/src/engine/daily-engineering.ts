@@ -93,6 +93,7 @@ import { formatAllAgentsSection, runAllAgents } from './all-agents.js';
 import { recordSweep, sweepHistorySummary } from './sweep-history.js';
 import { loadScoutState, runIssueScout } from './issue-scout.js';
 import { formatFailureTrace } from './failure-traces.js';
+import { buildChildEnv } from '../security/child-env.js';
 import {
   claimQueuedMissions,
   missionAuditPath,
@@ -441,7 +442,7 @@ export async function runNpmCommand(
     'bin',
     'npm-cli.js',
   );
-  const opts = { cwd, timeout, maxBuffer: 10 * 1024 * 1024 };
+  const opts = { cwd, timeout, maxBuffer: 10 * 1024 * 1024, env: buildChildEnv() };
   try {
     if (fs.existsSync(bundledNpmCli)) {
       return await execFileAsync(process.execPath, [bundledNpmCli, ...args], opts);
@@ -715,7 +716,7 @@ export class DailyEngineeringEngine {
             await execFileAsync(
               process.execPath,
               ['--test', 'test/agent.test.mjs'],
-              { cwd: info.path, timeout: 20000 },
+              { cwd: info.path, timeout: 20000, env: buildChildEnv() },
             );
           }
           testsPassed++;
@@ -1671,6 +1672,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
               await execFileAsync(process.execPath, ['--check', rel], {
                 cwd: targetRepoInfo.path,
                 timeout: 10000,
+                env: buildChildEnv(),
               });
             } catch (err) {
               const detail =
@@ -1728,7 +1730,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             const tr = await execFileAsync(
               process.execPath,
               ['--test', 'test/agent.test.mjs'],
-              { cwd: targetRepoInfo.path, timeout: 20000 },
+              { cwd: targetRepoInfo.path, timeout: 20000, env: buildChildEnv() },
             );
             verifyOut = tr.stdout.trim();
             testsPassedEvidence = true;
@@ -2008,7 +2010,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
       let allAgentsSection = 'All-agents sweep did not run.';
       try {
         const commitMessages = await execFileAsync(
-          'git', ['log', '-20', '--format=%s'], { cwd: this.config.rootDir },
+          'git', ['log', '-20', '--format=%s'], { cwd: this.config.rootDir, env: buildChildEnv() },
         ).then((r) => r.stdout.split('\n').filter(Boolean)).catch(() => [] as string[]);
         const scoutedWork = loadScoutState(this.config.reportsDir).issues.map((i) => ({
           slug: i.assignedAgent ?? 'javascript-engineer',

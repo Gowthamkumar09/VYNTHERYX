@@ -41,6 +41,42 @@ test('runAgent surfaces coverage gaps as uncertainties, no corpus stays honest',
   assert.equal(bare.analysis, null);
 });
 
+test('SSRF alignment: IPv6, DNS-private, redirect-to-loopback, body cap', async () => {
+  assert.equal(isPrivateHost('::ffff:127.0.0.1'), true);
+  assert.equal(isPrivateHost('fe80::1'), true);
+  assert.equal(isPrivateHost('fd00::1'), true);
+  const publicResolve = async () => [{ address: '93.184.216.34' }];
+  // Public name resolving to a private address is refused before fetch.
+  await assert.rejects(
+    () => runAgent({ url: 'https://evil.example/' }, {
+      resolve: async () => [{ address: '169.254.169.254' }],
+      fetchFn: async () => { throw new Error('must not fetch'); },
+    }),
+    /private or reserved/,
+  );
+  // Redirect bounce to loopback is refused; target never fetched.
+  let fetches = 0;
+  await assert.rejects(
+    () => runAgent({ url: 'https://ok.example/' }, {
+      resolve: publicResolve,
+      fetchFn: async () => {
+        fetches++;
+        return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:4310/health' } });
+      },
+    }),
+    /Blocked private/,
+  );
+  assert.equal(fetches, 1);
+  // Oversized body is capped while streaming and flagged truncated.
+  const big = new Response('word '.repeat(400_000), { status: 200 });
+  const res = await runAgent({ url: 'https://ok.example/big' }, {
+    resolve: publicResolve,
+    fetchFn: async () => big,
+  });
+  assert.equal(res.truncated, true);
+  assert.ok(res.excerpt.length <= 1200);
+});
+
 import { isPrivateAddress, assertPublicHttpUrl, fetchPublicText } from '../src/agent.mjs';
 
 test('SSRF: IPv6/mapped/DNS-rebind/redirect-to-private blocked', async () => {
@@ -50,7 +86,7 @@ test('SSRF: IPv6/mapped/DNS-rebind/redirect-to-private blocked', async () => {
   assert.equal(isPrivateAddress('8.8.8.8'), false);
   await assert.rejects(
     () => assertPublicHttpUrl('https://rebind.example/', { lookup: async () => [{ address: '10.0.0.5', family: 4 }] }),
-    /private address/,
+    /private or reserved/,
   );
   const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
   const fetchImpl = async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });

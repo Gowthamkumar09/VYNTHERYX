@@ -15,14 +15,14 @@ the review · **Partial** = real but bounded by free hosting/owner action ·
 | 5 | SSRF in generated Research Agent | **TRUE → Fixed** in both `agents/research-agent` and the bot-publisher blueprint template: DNS-resolved addresses, IPv4+IPv6 private/reserved incl. IPv4-mapped, manual redirects revalidated (max 3), credentials in URL blocked, 10 s timeout, 1 MiB response cap. Residual: DNS-rebinding TOCTOU needs IP-pinned connect; documented in code. |
 | 6 | GitHub publishing permissions | **Partial/Already.** Publishing is opt-in env + separate PAT, dedupe fail-closed, quality gate, refuses non-VYNTHERYX repos. Fine-grained token scope is owner-side; per-publish approval gate is in the concurrent slice. |
 | 7 | Secret exposure in logs | **Mostly Already → strengthened.** `redactSecrets` covered errors/GitHub paths; generated-app preview logs now redacted too. |
-| 8 | Missing rate limits | **TRUE → Fixed.** Per-IP in-memory limits: auth 10/10 min, writes 120/min, reads 600/min → 429. Single-instance brake; resets on restart. |
+| 8 | Missing rate limits | **TRUE → Fixed.** Per-IP in-memory limits: failed logins 10/15 min, writes 240/min, reads 1200/min → 429 + Retry-After. Single-instance brake; resets on restart. |
 | 9 | Missing request-size limits | **TRUE → Fixed.** Fastify `bodyLimit` 1 MiB → 413; research fetch capped 1 MiB. |
 | 10 | Missing process resource limits | **Partial → improved.** Timeouts existed; added heap cap, preview concurrency cap, output `maxBuffer` caps, SIGTERM→SIGKILL. No CPU/disk cgroup limits on free host. |
-| 11 | Weak authentication lifecycle | **TRUE → Fixed/Partial.** Cookie no longer contains the raw operator token: HMAC-signed, 12 h expiry, HttpOnly/SameSite=Strict/Secure in production, CSRF header on writes. Revocation = rotate `VYNTHERYX_API_TOKEN` (invalidates all sessions); no per-session revocation list. |
+| 11 | Weak authentication lifecycle | **TRUE → Fixed/Partial.** Cookie no longer contains the raw operator token: HMAC-signed, 12 h expiry, HttpOnly/SameSite=Strict/Secure in production, CSRF header on writes. Per-session revocation shipped in Slice 2: server-side session store, logout revokes, login rotates; rotating `VYNTHERYX_API_TOKEN` also invalidates all. |
 | 12 | CORS / proxy trust | **Already.** CORS allowlist only (`VYNTHERYX_CORS_ORIGINS`), disallowed origins not reflected (tested); `trustProxy` defaults off, opt-in env. |
 | 13 | Untrusted AI output | **Already/Partial.** Patch guardrails, evidence gate (diff+tests+typecheck+hashed artifact+verified commit), judge advisory only. Strict `generateJson` is the concurrent slice. |
 | 14 | Path traversal | **Mostly Already → strengthened.** Relative-path validation + workspace confinement existed; added symlink-escape rejection (`safeResolveWithin`) used by app entrypoint and bug-repair read/write. |
-| 15 | Dependency/supply-chain security | **Partial.** Lockfile committed, CI build/typecheck/test. No SBOM/dependency-vuln scan gate yet — roadmap. |
+| 15 | Dependency/supply-chain security | **Partial.** Lockfile committed, CI build/typecheck/test. Dependabot config shipped in Slice 2 (npm + actions weekly); no SBOM/CodeQL/`npm audit` CI gate yet — roadmap/owner paste. |
 
 ## Items 16–145 (summary classification)
 

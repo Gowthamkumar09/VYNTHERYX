@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import crypto from 'node:crypto';
-import { buildApp, mintOperatorSession, operatorSessionValid } from '../src/app.js';
+import { buildApp } from '../src/app.js';
+import { OperatorSessionStore } from '../src/security/auth-hardening.js';
 import { buildChildEnv } from '../src/security/child-env.js';
 import { safeResolveWithin } from '../src/security/validation.js';
 
@@ -21,14 +22,17 @@ test('child env allowlist never inherits host secrets', () => {
   assert.equal(env.NODE_OPTIONS, undefined);
 });
 
-test('operator session is signed, expiring, and not the raw token', () => {
+test('operator session is signed, expiring, revocable, not the raw token', () => {
   const token = 'operator-secret-value';
-  const session = mintOperatorSession(token, 1_000);
+  const store = new OperatorSessionStore();
+  const session = store.create(token, 1_000);
   assert.ok(!session.includes(token));
-  assert.equal(operatorSessionValid(session, token, 2_000), true);
-  assert.equal(operatorSessionValid(session, token, 1_000 + 13 * 3600_000), false);
-  assert.equal(operatorSessionValid(token, token, 2_000), false);
-  assert.equal(operatorSessionValid(session, 'rotated-token', 2_000), false);
+  assert.equal(store.verify(session, token, 2_000), true);
+  assert.equal(store.verify(session, token, 1_000 + 13 * 3600_000), false);
+  assert.equal(store.verify(token, token, 2_000), false);
+  assert.equal(store.verify(session, 'rotated-token', 2_000), false);
+  store.revoke(session);
+  assert.equal(store.verify(session, token, 2_000), false);
 });
 
 test('safeResolveWithin rejects traversal and symlink escape', () => {
@@ -67,12 +71,13 @@ test('body limit 413 and auth rate limit 429', async () => {
       last = res.statusCode;
     }
     assert.equal(last, 429);
-    // Signed cookie flow still works for a fresh app instance check via helper
-    const good = mintOperatorSession('test-operator-token');
+    // A cookie minted outside login is NOT accepted (server-side
+    // session store); only the login flow issues a valid session.
+    const forged = new OperatorSessionStore().create('test-operator-token');
     const res = await app.inject({
       method: 'GET', url: '/api/v1/providers',
-      headers: { cookie: `vyntheryx_operator=${encodeURIComponent(good)}` },
+      headers: { cookie: `vyntheryx_operator=${encodeURIComponent(forged)}` },
     });
-    assert.notEqual(res.statusCode, 401);
+    assert.equal(res.statusCode, 401);
   } finally { await app.close(); }
 });

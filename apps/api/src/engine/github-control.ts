@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { AppConfig } from '../config.js';
+import { buildChildEnv } from '../security/child-env.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import {
   assertBranchName,
@@ -111,6 +112,7 @@ All autonomously generated products live under \`applications/<slug>/\`.
       const { stdout } = await execFileAsync('git', args, {
         cwd: this.config.rootDir,
         timeout: 15000,
+        env: buildChildEnv(),
       });
       return stdout.trim();
     } catch (err) {

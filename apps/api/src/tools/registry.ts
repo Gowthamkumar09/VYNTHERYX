@@ -1,5 +1,3 @@
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import type { ToolDescriptorDTO } from '@vyntheryx/shared';
 import {
   computeLocalVector,
@@ -8,6 +6,19 @@ import {
 } from '../ai/embeddings.js';
 import type { ToolSchema } from '../ai/types.js';
 import type { VyntheryxStore } from '../db/repositories.js';
+import {
+  fetchPublicUrl,
+  readResponseTextCapped,
+  type HostResolver,
+} from '../security/ssrf.js';
+
+export {
+  assertPublicWebUrl,
+  fetchPublicUrl,
+  isBlockedIpAddress,
+  readResponseTextCapped,
+  type HostResolver,
+} from '../security/ssrf.js';
 
 export interface ToolContext {
   workspaceId: string;
@@ -213,97 +224,6 @@ export function safeEvaluateMath(expression: string): number {
     throw new Error('Expression evaluated to non-finite number');
   }
   return result;
-}
-
-/** True for loopback/private/link-local/reserved/documentation/multicast IPs. */
-export function isBlockedIpAddress(address: string): boolean {
-  const ip = address.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
-  if (net.isIPv4(ip)) {
-    const [a, b, c] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && (b === 168 || b === 0 || (b === 88 && c === 99))) ||
-      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-      (a === 203 && b === 0 && c === 113);
-  }
-  if (!net.isIPv6(ip)) return true;
-  // Expand :: so range checks see the real leading groups; unwrap
-  // IPv4-mapped/compatible forms (::ffff:127.0.0.1) to the IPv4 check.
-  let addr = ip;
-  const mapped = addr.match(/^(?:::ffff:|::)(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isBlockedIpAddress(mapped[1]);
-  if (addr.includes('.')) {
-    const last = addr.slice(addr.lastIndexOf(':') + 1);
-    if (net.isIPv4(last)) {
-      const [a, b, c, d] = last.split('.').map(Number);
-      addr = `${addr.slice(0, addr.lastIndexOf(':') + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-    }
-  }
-  const [left, right] = addr.split('::');
-  const lg = left ? left.split(':').filter(Boolean) : [];
-  const rg = right ? right.split(':').filter(Boolean) : [];
-  const groups = addr.includes('::')
-    ? [...lg, ...Array(Math.max(0, 8 - lg.length - rg.length)).fill('0'), ...rg]
-    : addr.split(':');
-  const g = groups.map((x) => parseInt(x || '0', 16));
-  if (g.length !== 8 || g.some((x) => Number.isNaN(x))) return true;
-  if (g.every((x) => x === 0)) return true; // :: unspecified
-  if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true; // ::1
-  if (g[0] === 0x64 && g[1] === 0xff9b) return true; // NAT64 well-known prefix
-  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true; // 100::/64 discard
-  if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
-  if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
-  if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  if ((g[0] & 0xff00) === 0xff00) return true; // multicast
-  return false;
-}
-
-function isPrivateOrBlockedHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  if (lower === 'localhost' || lower.endsWith('.localhost') ||
-      lower.endsWith('.local') || lower.endsWith('.internal')) return true;
-  if (net.isIP(lower)) return isBlockedIpAddress(lower);
-  return false;
-}
-
-export type HostResolver = (hostname: string) => Promise<Array<{ address: string }>>;
-
-/**
- * SSRF gate for web_fetch: literal host check PLUS DNS resolution — every
- * resolved address must be public, so a public name pointing at
- * 127.0.0.1/169.254.169.254/fe80::… is refused. Residual risk: fetch
- * re-resolves (DNS-rebinding TOCTOU); pinning the IP would break TLS SNI,
- * so this is defence-in-depth, not a complete boundary.
- */
-export async function assertPublicWebUrl(
-  rawUrl: string,
-  resolve: HostResolver = async (h) => dns.lookup(h, { all: true, verbatim: true }),
-): Promise<URL> {
-  const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Only http and https URLs are allowed.');
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error('Refused to fetch URL with embedded credentials.');
-  }
-  const host = parsed.hostname.replace(/^\[|\]$/g, '');
-  if (isPrivateOrBlockedHost(host)) {
-    throw new Error(`Refused to fetch private or loopback host: ${host}`);
-  }
-  if (!net.isIP(host)) {
-    let addresses: Array<{ address: string }>;
-    try {
-      addresses = await resolve(host);
-    } catch {
-      throw new Error(`Refused to fetch unresolvable host: ${host}`);
-    }
-    if (addresses.length === 0 || addresses.some((a) => isBlockedIpAddress(a.address))) {
-      throw new Error(`Refused to fetch host resolving to private or reserved address: ${host}`);
-    }
-  }
-  return parsed;
 }
 
 export class ToolRegistry {
@@ -572,31 +492,24 @@ export class ToolRegistry {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 10000);
         try {
-          // Manual redirect loop: every hop is revalidated (DNS + IP
-          // ranges) before following, max 3 — a public URL cannot
-          // bounce the agent into loopback/metadata/internal hosts.
-          let current = await assertPublicWebUrl(rawUrl, this.webDeps.resolve);
-          const doFetch = this.webDeps.fetchFn ?? fetch;
-          let res: Response | null = null;
-          for (let hop = 0; hop <= 3; hop++) {
-            res = await doFetch(current.toString(), {
+          // Manual redirect loop inside fetchPublicUrl: every hop is
+          // revalidated (DNS + IP ranges) before following, max 3 — a
+          // public URL cannot bounce the agent into loopback/metadata.
+          const { res, url: parsed } = await fetchPublicUrl(
+            rawUrl,
+            {
               signal: controller.signal,
-              redirect: 'manual',
               headers: {
                 'User-Agent': 'VYNTHERYX-Agent/1.0',
                 Accept: 'text/html,application/json,text/plain,*/*',
               },
-            });
-            if (![301, 302, 303, 307, 308].includes(res.status)) break;
-            const location = res.headers.get('location');
-            if (!location) break;
-            if (hop === 3) throw new Error('Refused to fetch: too many redirects.');
-            current = await assertPublicWebUrl(new URL(location, current).toString(), this.webDeps.resolve);
-          }
-          if (!res) throw new Error('Fetch failed.');
-          const parsed = current;
+            },
+            { resolve: this.webDeps.resolve, fetchFn: this.webDeps.fetchFn },
+          );
           const contentType = res.headers.get('content-type') || '';
-          const rawText = await res.text();
+          // Streaming byte cap: never buffer an unbounded body.
+          const { text: rawText, truncated: bodyTruncated } =
+            await readResponseTextCapped(res, 1_048_576);
           const cleaned = contentType.includes('html')
             ? rawText
                 .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -615,7 +528,7 @@ export class ToolRegistry {
             status: res.status,
             contentType,
             text: cleaned.slice(0, maxChars),
-            truncated: cleaned.length > maxChars,
+            truncated: bodyTruncated || cleaned.length > maxChars,
           };
         } finally {
           clearTimeout(timer);

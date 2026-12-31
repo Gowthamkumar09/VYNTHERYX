@@ -10,6 +10,7 @@ import type {
   PullRequestRecordDTO,
 } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
+import { buildChildEnv } from '../security/child-env.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import {
   assertBranchName,
@@ -867,7 +868,9 @@ export class GithubEcosystemEngine {
         cwd: repoPath,
         timeout: 25000,
         shell: false,
-        env: env ? { ...process.env, ...env } : process.env,
+        // Allowlist + only the explicit push-auth env the caller passes;
+        // git hooks in a generated repo must not see host secrets.
+        env: buildChildEnv(env ?? {}),
       });
       return stdout.trim();
     } catch (err) {

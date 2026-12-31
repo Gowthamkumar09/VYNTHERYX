@@ -51,12 +51,15 @@ import { registerProviderRoutes } from './routes/providers.js';
 import { registerSchedulerRoutes } from './routes/scheduler.js';
 import { registerThinkSpaceRoutes } from './routes/thinkspaces.js';
 import { registerWorkspaceRoutes } from './routes/workspaces.js';
+import {
+  OPERATOR_SESSION_TTL_MS as SESSION_TTL_MS,
+  OperatorSessionStore,
+  RateLimiter,
+} from './security/auth-hardening.js';
 import { redactSecrets, ValidationError } from './security/validation.js';
 import {
   canonicalPathname,
-  mintOperatorSession,
   OPERATOR_COOKIE,
-  operatorSessionValid,
   parseCookie,
   tokenMatches,
 } from './security/operator-session.js';
@@ -328,29 +331,25 @@ export async function buildApp(
     (publicGetPaths.has(pathname) ||
       /^\/api\/v1\/workspaces\/[^/]+\/metrics$/.test(pathname));
 
-  // In-memory per-IP rate limits (single-instance free host; resets on
-  // restart — abuse brake, not a distributed quota).
-  const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-  const rateLimited = (key: string, limit: number, windowMs: number): boolean => {
-    const now = Date.now();
-    if (rateBuckets.size > 5000) for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
-    const bucket = rateBuckets.get(key);
-    if (!bucket || bucket.resetAt <= now) { rateBuckets.set(key, { count: 1, resetAt: now + windowMs }); return false; }
-    bucket.count += 1;
-    return bucket.count > limit;
-  };
+  // Signed expiring server-side operator sessions (never the raw token
+  // in a cookie; logout revokes, login rotates) + per-IP rate limits.
+  // In-memory by design: restart = one re-login.
+  const operatorSessions = new OperatorSessionStore();
+  const authFailureLimiter = new RateLimiter(10, 15 * 60 * 1000);
+  const apiWriteLimiter = new RateLimiter(240, 60 * 1000);
+  const apiReadLimiter = new RateLimiter(1200, 60 * 1000);
   app.addHook('onRequest', async (req, reply) => {
     const ratePath = canonicalPathname(req.url) ?? '/api/v1/__malformed__';
     if (ratePath.startsWith('/api/v1/')) {
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const isAuth = ratePath === '/api/v1/auth/session' && req.method === 'POST';
-      const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-      const limited = isAuth
-        ? rateLimited(`auth:${ip}`, 10, 10 * 60 * 1000)
-        : isWrite
-          ? rateLimited(`write:${ip}`, 120, 60 * 1000)
-          : rateLimited(`read:${ip}`, 600, 60 * 1000);
-      if (limited) return reply.code(429).send({ code: 'RATE_LIMITED', error: 'Too many requests; retry later.' });
+      const limiter = ['GET', 'HEAD', 'OPTIONS'].includes(req.method)
+        ? apiReadLimiter
+        : apiWriteLimiter;
+      const retryAfter = limiter.hit(ip);
+      if (retryAfter > 0) {
+        reply.header('Retry-After', String(retryAfter));
+        return reply.code(429).send({ code: 'RATE_LIMITED', error: 'Too many requests; retry later.' });
+      }
     }
   });
 
@@ -359,6 +358,16 @@ export async function buildApp(
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
+    reply.header(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    );
+    if (runtime.config.isProduction) {
+      reply.header(
+        'Strict-Transport-Security',
+        'max-age=31536000; includeSubDomains',
+      );
+    }
     const pathname = canonicalPathname(req.url);
     if (pathname === null) {
       return reply.code(401).send({
@@ -387,7 +396,7 @@ export async function buildApp(
           req.headers['x-vyntheryx-operator'] === '1');
       const ok =
         tokenMatches(bearer, apiToken) ||
-        (cookieOk && operatorSessionValid(cookie, apiToken));
+        (cookieOk && operatorSessions.verify(cookie, apiToken));
       if (!ok) {
         return reply.code(401).send({
           code: 'UNAUTHORIZED',
@@ -463,14 +472,27 @@ export async function buildApp(
     });
   });
 
-  // Operator session: exchange the token once for an httpOnly cookie so
-  // page JS (and any XSS) can never read it from localStorage again.
+  // Operator session: exchange the token once for a signed, expiring,
+  // server-side session cookie (httpOnly) so page JS can never read
+  // the token, a leaked cookie expires/revokes, and login rotates
+  // (revokes) every previous session. Failed logins are rate-limited
+  // per IP so the token cannot be brute-forced at network speed.
   app.post('/api/v1/auth/session', async (req, reply) => {
     const { apiToken, isProduction } = runtime.config;
+    const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
+    const retryAfter = authFailureLimiter.retryAfter(clientKey);
+    if (retryAfter > 0) {
+      reply.header('Retry-After', String(retryAfter));
+      return reply.code(429).send({
+        code: 'RATE_LIMITED',
+        error: 'Too many failed login attempts; retry later.',
+      });
+    }
     const presented = String(
       (req.body as { token?: unknown } | null)?.token ?? '',
     ).trim();
     if (apiToken && !tokenMatches(presented, apiToken)) {
+      authFailureLimiter.hit(clientKey);
       return reply.code(401).send({
         code: 'UNAUTHORIZED',
         error: 'Missing or invalid API token',
@@ -483,14 +505,18 @@ export async function buildApp(
           'VYNTHERYX_API_TOKEN is not configured; production API access is disabled until it is set',
       });
     }
-    const cookieValue = apiToken ? mintOperatorSession(apiToken) : 'dev-loopback';
+    authFailureLimiter.reset(clientKey);
+    const cookieValue = operatorSessions.create(apiToken || 'dev-loopback');
     reply.header(
       'Set-Cookie',
-      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${isProduction ? '; Secure' : ''}`,
+      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isProduction ? '; Secure' : ''}`,
     );
     return { operator: true };
   });
-  app.delete('/api/v1/auth/session', async (_req, reply) => {
+  app.delete('/api/v1/auth/session', async (req, reply) => {
+    // Revoke server-side, not just clear the cookie: a copied cookie
+    // stops working the moment the operator logs out.
+    operatorSessions.revoke(parseCookie(req.headers.cookie, OPERATOR_COOKIE));
     reply.header(
       'Set-Cookie',
       `${OPERATOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,

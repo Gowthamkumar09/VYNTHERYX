@@ -1,18 +1,18 @@
 # ROADMAP 145 + 18 — audited checklist
 
-Audited against `main` at `a81b173` (2026-12-31, SSRF/strict-JSON/cost/sandbox-heap/publisher-gate fix) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
+Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`/`8072c76` + Slice 2 (child-env canary, revocable sessions, SSRF residuals, publisher default-on, Dependabot/CODEOWNERS) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
 
 **Honesty note on sources:** the verbatim ChatGPT-145 and Claude-18 lists were not committed to this repo. This file reconstructs every numbered item inside the given category ranges (security 1-15, agents 16-34, codegen 35-53, backend/infra 54-70, monitoring 71-84, GitHub/deploy 85-95, frontend 96-108, testing 109-120, AI gateway 121-130, long-term 131-145; Claude 1-18 individually), deduped for the 9 named overlaps (SSRF, generated apps inheriting secrets, sandbox isolation, GitHub token permissions, persistence, duplicate daily workflow, quarantined agents, rate limits, cookie/session security = Claude 1-9). If original wording differs, keep the numbers/status/evidence and swap titles — do not upgrade a status without new evidence.
 
 **Status meanings:** `Done` = in code with test/commit evidence. `Partial` = real but bounded/opt-in/in-memory/seeded-only. `Remaining` = feasible in code now, no owner/paid blocker. `External` = owner setting, paid service, third-party, or accumulated real-world data.
 
-**Counts:** ChatGPT 145 — Done 44 / Partial 58 / Remaining-feasible 27 / External-owner-paid 16. Claude 18 — Done 0 / Partial 11 / Remaining-feasible 4 / External-owner-paid 3. Deduped unique set (145 + Claude 10-18 = 154) — Done 44 / Partial 64 / Remaining-feasible 29 / External-owner-paid 17.
+**Counts:** ChatGPT 145 — Done 50 / Partial 55 / Remaining-feasible 24 / External-owner-paid 16. Claude 18 — Done 3 / Partial 10 / Remaining-feasible 2 / External-owner-paid 3. Deduped unique set (145 + Claude 10-18 = 154) — Done 50 / Partial 61 / Remaining-feasible 26 / External-owner-paid 17.
 
 **Top remaining feasible slices, priority order:**
-1. **P0 secrets inheritance (#2):** shared allowlist-env builder for `app-runner.ts`, `app-factory.ts` verify, `agent-registry.ts` verify; canary-secret regression test. Generated code currently receives every host secret.
-2. **Auth rate limit + session hardening (#5/#6):** limiter on `/auth/session` and writes, server-side session id (not raw token) with revoke/rotate, HSTS + Permissions-Policy (#8).
-3. **SSRF residuals (#1):** cap `web_fetch` body while streaming, SSRF-check deploy webhook URL, align research-agent with `assertPublicWebUrl`.
-4. **Publisher approval default-on (#44)** and **Dependabot + CODEOWNERS (#90)** — small, pushable, no owner paste.
+1. ~~P0 secrets inheritance (#2)~~ **Done** — `security/child-env.ts` allowlist at every spawn site + canary regression test.
+2. ~~Auth rate limit + session hardening (#5/#6/#8)~~ **Done** — signed expiring server-side session, revoke/rotate, per-IP limiters, HSTS + Permissions-Policy.
+3. ~~SSRF residuals (#1)~~ **Done except TOCTOU** — streaming body cap, deploy-webhook SSRF check, research-agent aligned (`agents/_shared/ssrf.mjs`).
+4. ~~Publisher approval default-on (#44) + Dependabot/CODEOWNERS (#90)~~ **Done**.
 5. **API structured logging + request IDs (#62/#63)**, deep health check (#71), failure alert webhook (#77).
 6. **Coverage gate + Playwright smoke (#112/#114)** and `applications/*` Python tests in CI (#115).
 7. **Split `repositories.ts` (#65)**, pagination (#67), compression (#69), DB backup/restore drill (#57).
@@ -23,20 +23,20 @@ Audited against `main` at `a81b173` (2026-12-31, SSRF/strict-JSON/cost/sandbox-h
 
 | # | Item | Status | Evidence / next step |
 |---|------|--------|----------------------|
-| 1 | [ ] SSRF: DNS, IPv6, redirect revalidation for web_fetch | Partial | `a81b173` `tools/registry.ts:assertPublicWebUrl` + `test/chatgpt-bugs.test.ts`; residual: DNS-rebinding TOCTOU (documented in code), unbounded `res.text()` before slice, deploy-webhook URL not SSRF-checked (`app-runner.ts:184`), research-agent still hostname-only |
-| 2 | [ ] Generated apps / spawned tests inheriting secrets | Remaining | P0: `app-runner.ts:84` spreads `...process.env`; same in `app-factory.ts` verify + `agent-registry.ts` verify (only NODE_TEST_CONTEXT deleted). Only sandbox (`next-level.ts`) strips env. Fix: shared allowlist env builder + regression test with a canary secret |
+| 1 | [ ] SSRF: DNS, IPv6, redirect revalidation for web_fetch | Partial | `security/ssrf.ts` shared gate: DNS/IPv6/redirect revalidation + streaming 1MiB body cap (web_fetch + research-agent), deploy webhooks (`app-runner`/`deploy-manager`) SSRF-checked with capped bodies; only residual is DNS-rebinding TOCTOU (documented in code, needs IP-pinned connect) |
+| 2 | [x] Generated apps / spawned tests inheriting secrets | Done | `security/child-env.ts:buildChildEnv` allowlist at every spawn site (app-runner, app-factory verify all languages, agent-registry, bot-publisher + templates, daily-engineering npm/agent tests, git) + canary-secret regression test (`test/slice2-security.test.ts`, `test/p0-security.test.ts`); no `...process.env` left in api src (test-enforced) |
 | 3 | [ ] Sandbox isolation for generated/untrusted code | Partial | `next-level.ts:sandboxPlan/runSandboxed` allowlist cmd, stripped env, 256MB heap cap (`a81b173`), timeout/output cap; honest limit in code: process-only, network NOT blocked, no container/VM/seccomp/fs jail |
 | 4 | [x] Operator auth, fail-closed in production | Done | `app.ts` onRequest hook: public GET allowlist only, writes/sensitive GET 401, prod without token fails closed; `test/web-api-auth.test.ts` |
-| 5 | [ ] Cookie / session security | Partial | HttpOnly+SameSite=Strict+Secure(prod)+CSRF custom header on cookie writes (`app.ts:402-432`), token purged from localStorage (`web/src/lib/api.ts`); but cookie value IS the raw operator token, 7-day Max-Age, no server-side session/revoke/rotation, no login rate limit |
-| 6 | [ ] API rate limiting (auth + writes + public reads) | Remaining | No limiter in `app.ts` (no @fastify/rate-limit, no 429 path); provider-429 classification in `ai/gateway.ts` is outbound only. `/auth/session` is brute-forceable at network speed |
+| 5 | [x] Cookie / session security | Done | Signed expiring (12h) server-side session id, never the raw token (`security/auth-hardening.ts`); HttpOnly+SameSite=Strict+Secure(prod)+CSRF header; logout revokes, login rotates/revokes previous, token rotation invalidates all; restart = one re-login (in-memory store, deliberate) |
+| 6 | [x] API rate limiting (auth + writes + public reads) | Done | Per-IP in-memory limiters in `app.ts`: failed logins 10/15min, writes 240/min, reads 1200/min, `429`+`Retry-After`; plus 1MiB `bodyLimit` (413). Single-instance brake, resets on restart |
 | 7 | [x] CORS allowlist | Done | `app.ts` + `config.ts:VYNTHERYX_CORS_ORIGINS`, never `origin:true`; `docs/SECURITY.md` |
-| 8 | [ ] Security headers (CSP etc.) | Partial | CSP self+fonts, nosniff, X-Frame-Options DENY, Referrer-Policy (`app.ts:303-306`); missing HSTS + Permissions-Policy |
+| 8 | [x] Security headers (CSP etc.) | Done | CSP self+fonts, nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy (camera/mic/geo/payment/usb off), HSTS in production |
 | 9 | [ ] Input validation on every route | Partial | Zod schemas (`packages/shared/src/schemas.ts`) on create/update routes + `security/validation.ts` GitHub/path allowlists; many advanced/action routes parse manually, `deployWebhookUrl` only max(500) |
 | 10 | [ ] Secret scanning + redaction before push | Partial | `redactSecrets` everywhere, `scanRepoFilesForSecrets` blocks staged secret patterns/.env/.key/.db (`github-ecosystem.ts`); no gitleaks/history scan, pattern list is finite |
 | 11 | [ ] Provider-key vault encryption at rest | Partial | AES-256-GCM `security/vault.ts`, masked previews only, `test/db-vault.test.ts`; master key file sits beside DB on same disk, so disk compromise = both |
 | 12 | [x] Path traversal guards | Done | `security/validation.ts` + app-factory resolve checks; `test/security.test.ts`, `test/audit-fixes.test.ts` |
 | 13 | [ ] Command-injection surface | Partial | execFile/spawn shell:false + arg validation in agents/git; risk remains by design: generated code and agent tests execute on host (see #2/#3) |
-| 14 | [ ] Dependency vulnerability scanning in CI | Remaining | No Dependabot/CodeQL/`npm audit` gate in `.github/workflows/ci.yml`; dependency-management agent audits specs, not CVEs |
+| 14 | [ ] Dependency vulnerability scanning in CI | Partial | `.github/dependabot.yml` (npm + actions weekly) shipped; still no CodeQL/`npm audit` CI gate (workflow paste is owner-only) and Dependabot alerts are an owner setting |
 | 15 | [ ] GitHub token least-privilege + secrets separation | External | Docs specify fine-grained PAT (`docs/DEPLOY_24_7.md`, `render.yaml`); actual token scope unverifiable from repo, both engine workflows receive ALL provider secrets + PAT with contents/issues/PR write. Owner steps below |
 
 ## ChatGPT 16-34: Agents
@@ -76,7 +76,7 @@ Audited against `main` at `a81b173` (2026-12-31, SSRF/strict-JSON/cost/sandbox-h
 | 41 | [x] Generated-app dedupe | Done | `engine/app-dedupe.ts` + test, checks existing apps/repos table |
 | 42 | [x] Generated apps ship tests/README/LICENSE/example | Done | 21 `applications/*` each with tests/README/LICENSE/SECURITY/ARCHITECTURE; gate enforces |
 | 43 | [ ] Duplicate/similar generated apps cleaned up | Partial | Near-duplicates still committed (e.g. stridekv-sdk vs stridekv-python-sdk, solo-sdk family); dedupe prevents new, does not merge old |
-| 44 | [ ] Publisher approval gate default-on | Partial | Gate shipped `a81b173` but opt-in: `.env.example VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=0`; flip default or set env on host |
+| 44 | [x] Publisher approval gate default-on | Done | Default ON incl. unset env and omitted config flag; only explicit `VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=0` opts out; unapproved slugs skipped with zero GitHub API calls (tested) |
 | 45 | [x] Strict generateJson (never schema-invalid) | Done | `a81b173` `ai/gateway.ts:validateJsonAgainstSchema`, `test/chatgpt-bugs.test.ts` |
 | 46 | [x] Repair retry fed with real failure output | Done | Daily loop repair retry + self-healing CI diagnosis (`docs/ADVANCED_FEATURES.md`) |
 | 47 | [ ] ML patch predictor trained | Partial | `engine/patch-ml.ts`, 84 rows in `reports/ml/patch-attempts.jsonl`, gate is 200+; explicitly not trained yet |
@@ -137,12 +137,12 @@ Audited against `main` at `a81b173` (2026-12-31, SSRF/strict-JSON/cost/sandbox-h
 | 87 | [ ] Workflow secrets separation | External | Both engine jobs get every provider key + PAT; split per job/step, owner paste below |
 | 88 | [x] CI build + typecheck + test on push/PR | Done | `.github/workflows/ci.yml` npm ci/build/typecheck/test |
 | 89 | [ ] Branch protection on main | External | Owner setting, unverifiable from repo; direct-to-main bot flow conflicts, needs deliberate rule design |
-| 90 | [ ] CODEOWNERS + Dependabot config | Remaining | Neither file exists; both are pushable (not workflow files), dependabot for npm+actions |
+| 90 | [x] CODEOWNERS + Dependabot config | Done | `.github/CODEOWNERS` (`* @Gowthamkumar09`) + `.github/dependabot.yml` (npm + github-actions weekly, PR limits); enforcement still needs branch protection (owner, #89) |
 | 91 | [ ] CodeQL + GitHub secret scanning/push protection | External | Owner enables in Settings>Security; CodeQL workflow file is owner-paste |
 | 92 | [ ] Release process (tags, notes) | Partial | Release-manager drafts notes/CHANGELOG (`advanced.ts`), no tag/release automation, version stuck 2.0.0/1.0.0 mix |
 | 93 | [ ] Render deploy config matches live | Partial | `render.yaml` scheduler=0 + service name vyntrix-core vs live scheduler on; blueprint drift risks resetting live settings on sync |
 | 94 | [ ] Rename leftovers (VYNTRIX->VYNTHERYX) | Partial | README/code renamed; workflow names, repo About, Render service still VYNTRIX/vyntrix-core (owner steps in WORKFLOW_OWNER_PASTE) |
-| 95 | [ ] Generated-repo publishing safety | Partial | Quality gate + opt-in approval (#44); PAT scope + create-repo permission are owner/external |
+| 95 | [ ] Generated-repo publishing safety | Partial | Quality gate + default-on approval (#44); PAT scope + create-repo permission are owner/external |
 
 ## ChatGPT 96-108: Frontend
 
@@ -177,7 +177,7 @@ Audited against `main` at `a81b173` (2026-12-31, SSRF/strict-JSON/cost/sandbox-h
 | 117 | [ ] Load/performance tests | Remaining | Route-latency telemetry exists, no load test or perf budget gate |
 | 118 | [ ] Fuzz/property tests for parsers/validators | Remaining | SSRF/validation/math parsers have example tests only; ideal fuzz targets |
 | 119 | [ ] Mutation testing | Remaining | Benchmark seeded faults are adjacent, not mutation score of own suite |
-| 120 | [ ] Security regression suite | Partial | `security.test.ts`+`chatgpt-bugs.test.ts`+`web-api-auth.test.ts`; no auth rate-limit/session-revoke tests because features absent (#5/#6) |
+| 120 | [ ] Security regression suite | Partial | `security.test.ts`+`chatgpt-bugs.test.ts`+`web-api-auth.test.ts`+`p0-security.test.ts`+`slice2-security.test.ts` (canary env, session revoke/rotate, rate-limit 429, streaming cap, webhook SSRF, publisher default); no fuzz/property coverage yet (#118) |
 
 ## ChatGPT 121-130: AI gateway
 
@@ -218,20 +218,20 @@ Audited against `main` at `a81b173` (2026-12-31, SSRF/strict-JSON/cost/sandbox-h
 
 | # | Item | Status | Evidence / next step |
 |---|------|--------|----------------------|
-| C1 | [ ] SSRF DNS/IPv6/redirect (=ChatGPT #1) | Partial | Same evidence as #1; `a81b173` landed, TOCTOU/webhook/body-cap residuals remain |
-| C2 | [ ] Generated apps inheriting secrets (=#2) | Remaining | Same P0 as #2: app-runner/app-factory/agent-registry spread process.env |
+| C1 | [ ] SSRF DNS/IPv6/redirect (=ChatGPT #1) | Partial | Same evidence as #1; webhook/body-cap/research residuals done, only DNS-rebinding TOCTOU remains |
+| C2 | [x] Generated apps inheriting secrets (=#2) | Done | Same evidence as #2: allowlist child env everywhere + canary test |
 | C3 | [ ] Sandbox isolation (=#3) | Partial | Same as #3: stripped env+heap cap, no network/container isolation |
 | C4 | [ ] GitHub token permissions (=#15) | External | Same as #15; owner fine-grained token steps below |
 | C5 | [ ] Persistence on ephemeral disk (=#54/#55) | Partial | Rehydration code done (`a4754b2`,`ebeb028`,`394fb7f`); durable disk/Postgres external |
 | C6 | [ ] Duplicate daily workflow (=#85) | External | Owner paste below; connector cannot push workflow files |
 | C7 | [ ] Quarantined agent folders (=#17) | Partial | Quarantine enforced in CI; folders still present, deletion owner step below |
-| C8 | [ ] Rate limits (=#6) | Remaining | No API/auth limiter in `app.ts` |
-| C9 | [ ] Cookie/session security (=#5) | Partial | HttpOnly/Strict/CSRF done; raw-token cookie, no revoke/rotate/rate-limit |
+| C8 | [x] Rate limits (=#6) | Done | Same evidence as #6 |
+| C9 | [x] Cookie/session security (=#5) | Done | Same evidence as #5: signed expiring server-side session, revoke/rotate, login rate limit |
 | C10 | [ ] God files, esp. repositories.ts (=#65) | Remaining | 3825-line repositories.ts is the top split target |
 | C11 | [ ] No e2e / no coverage gate (=#112/#114) | Remaining | Source-level web tests only; no Playwright, no coverage threshold |
 | C12 | [ ] API structured logging + request IDs (=#62/#63) | Partial | Agent logging done `224771d`; API logger:false, no request-id |
 | C13 | [ ] Observability persistence + alerting (=#73/#77) | Partial | Persisted fallbacks exist; traces in-memory, failures silent |
-| C14 | [ ] Dependabot/CodeQL/branch protection (=#89-#91) | External | Settings + owner-paste workflow; CODEOWNERS/dependabot.yml themselves are Remaining-feasible (#90) |
+| C14 | [ ] Dependabot/CodeQL/branch protection (=#89-#91) | External | CODEOWNERS/dependabot.yml shipped (#90); alerts/CodeQL/branch protection remain owner settings + owner-paste workflow |
 | C15 | [ ] Duplicate generated apps (=#43) | Partial | Dedupe prevents new; committed near-duplicates remain |
 | C16 | [ ] README claims vs reality | Partial | README/docs mostly honest (limits labelled, provenance); legacy VYNTRIX names + 24/7 wording need continued care, About still stale |
 | C17 | [ ] Frontend a11y + mobile visual QA (=#98/#99/#113) | Partial | Source audit only; no axe, no pixel/mobile browser gate |

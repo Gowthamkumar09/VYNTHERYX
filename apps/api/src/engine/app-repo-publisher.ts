@@ -5,7 +5,7 @@ import {
   redactSecrets,
   ValidationError,
 } from '../security/validation.js';
-import { parseBooleanEnv, type AppRepoConfig } from '../config.js';
+import { parseBooleanEnv, parseBooleanEnvDefaultOn, type AppRepoConfig } from '../config.js';
 
 export type { AppRepoConfig };
 import {
@@ -41,7 +41,7 @@ export function appRepoConfigFromEnv(
     enabled: parseBooleanEnv(env.VYNTHERYX_CREATE_APP_REPOS ?? env.VYNTRIX_CREATE_APP_REPOS),
     pat: env.VYNTHERYX_GITHUB_PAT || env.VYNTRIX_GITHUB_PAT || '',
     owner: (env.VYNTHERYX_GITHUB_OWNER || env.VYNTRIX_GITHUB_OWNER || '').trim(),
-    requireApproval: parseBooleanEnv(env.VYNTHERYX_PUBLISH_REQUIRE_APPROVAL),
+    requireApproval: parseBooleanEnvDefaultOn(env.VYNTHERYX_PUBLISH_REQUIRE_APPROVAL),
     approvedSlugs: (env.VYNTHERYX_PUBLISH_APPROVED_SLUGS || '')
       .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
   };
@@ -155,13 +155,14 @@ export class AppRepoPublisher {
       );
     }
     if (input.files.length === 0) return skipped('app has no files to publish');
-    // Optional human approval gate (default off): when required, only
-    // operator-approved slugs may leave the monorepo — checked before
-    // any GitHub API call, so an unapproved app makes zero requests.
-    if (this.config.requireApproval &&
+    // Human approval gate (default ON, including when the config omits
+    // the flag): only operator-approved slugs may leave the monorepo —
+    // checked before any GitHub API call, so an unapproved app makes
+    // zero requests. Explicit requireApproval=false opts out.
+    if (this.config.requireApproval !== false &&
         !(this.config.approvedSlugs ?? []).includes(slug.toLowerCase())) {
       return skipped(
-        `operator approval required: "${slug}" is not in VYNTHERYX_PUBLISH_APPROVED_SLUGS (VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=1)`,
+        `operator approval required: "${slug}" is not in VYNTHERYX_PUBLISH_APPROVED_SLUGS (approval is default-on; set VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=0 to opt out)`,
       );
     }
 

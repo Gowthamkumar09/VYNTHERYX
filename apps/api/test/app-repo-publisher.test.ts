@@ -53,7 +53,7 @@ const input = {
   topics: ['Python'],
   files,
 };
-const enabled = { enabled: true, pat: 'github_pat_testsecret123456', owner: '' };
+const enabled = { enabled: true, pat: 'github_pat_testsecret123456', owner: '', requireApproval: false };
 
 test('config is opt-in and reads PAT from env', () => {
   assert.equal(appRepoConfigFromEnv({}).enabled, false);

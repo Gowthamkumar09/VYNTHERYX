@@ -152,12 +152,12 @@ export class AgentRegistryService {
         await execFileAsync(process.execPath, ['--check', 'src/agent.mjs'], {
           cwd: dir,
           timeout: 30000,
+          env: buildChildEnv(),
         });
-        const cleanEnv = buildChildEnv();
         const res = await execFileAsync(
           process.execPath,
           ['--test', 'test/agent.test.mjs'],
-          { cwd: dir, env: cleanEnv, timeout: 90000 },
+          { cwd: dir, env: buildChildEnv(), timeout: 90000 },
         );
         output = `${res.stdout}\n${res.stderr}`.trim();
       } catch (err) {
