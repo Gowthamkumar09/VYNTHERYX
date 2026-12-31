@@ -30,6 +30,8 @@ import {
   runIssueScout,
 } from '../engine/issue-scout.js';
 import { loadAlwaysOnState } from '../engine/always-on.js';
+import { TOP12, continuousImprovement, dashboardSnapshot, devopsDecision, independentQaGate, planOrchestration, routeModel, selfCorrectionDecision } from '../engine/top12.js';
+import { readSweepHistory } from '../engine/sweep-history.js';
 import { persistedObservability } from '../engine/repo-history.js';
 import {
   approveMission,
@@ -93,11 +95,36 @@ export function registerAdvancedRoutes(
 
   app.get('/api/v1/advanced/status', async () => {
     await rehydrateMissions();
+    const alwaysOn = loadAlwaysOnState(rt.config.reportsDir);
+    const missions = missionCounts(rt.config.reportsDir);
     return {
       features: [...advancedStatus(), ...nextLevelStatus()],
-      missions: missionCounts(rt.config.reportsDir),
-      alwaysOn: loadAlwaysOnState(rt.config.reportsDir),
+      missions,
+      alwaysOn,
+      top12: {
+        systems: TOP12,
+        dashboard: dashboardSnapshot({
+          missionsQueued: missions.queued, missionsDone: missions.done,
+          sweepClean: alwaysOn.sweepClean, scoutIssues: alwaysOn.scoutIssues ?? 0,
+          heartbeatAt: alwaysOn.heartbeatAt || null, lastError: alwaysOn.lastError,
+        }),
+        improvement: continuousImprovement(readSweepHistory(rt.config.reportsDir), loadAttempts(rt.config.reportsDir)),
+        honestLimits: 'Sandbox is process isolation (no container/network block on free host); operator write persistence needs external DB/GitHub write-back.',
+      },
       note: 'Controls are operator-only; visitors see this status only.',
+    };
+  });
+
+  // Top-12 evaluate: operator-only deterministic gates (QA/router/
+  // self-correction/DevOps/orchestrator plan). No writes, no publishing.
+  app.post('/api/v1/advanced/top12/evaluate', async (req) => {
+    const b = (req.body || {}) as any;
+    return {
+      plan: b.goal ? planOrchestration(String(b.goal).slice(0, 500), Array.isArray(b.agents) ? b.agents.slice(0, 25) : []) : null,
+      qa: b.qa ? independentQaGate(b.qa) : null,
+      router: Array.isArray(b.models) ? routeModel(b.models.slice(0, 20), b.task ?? { complexity: 'medium' }) : null,
+      selfCorrection: Array.isArray(b.attempts) ? selfCorrectionDecision(b.attempts.slice(0, 10), b.maxAttempts) : null,
+      devops: b.devops ? devopsDecision(b.devops) : null,
     };
   });
 
