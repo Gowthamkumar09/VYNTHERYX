@@ -27,9 +27,9 @@ test('app shell keeps public view + honest persisted empty state', () => {
   assert.match(cc, /hasConfiguredProvider/);
 });
 
-test('index.html has no inline script (strict CSP compatible)', () => {
-  const html = read('index.html');
-  assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), 'inline script would break CSP');
+test('index.html has no executable inline script (strict CSP compatible)', () => {
+  const html = read('index.html').replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '');
+  assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), 'executable inline script would break CSP');
 });
 
 test('futuristic hero keeps rotating ring + reduced motion', () => {
@@ -156,4 +156,18 @@ test('app shell has keyboard skip link to main content (a11y #99)', () => {
   assert.match(read('src/lib/i18n.ts'), /Skip to main content/);
   assert.match(app, /<main id="main-content" tabIndex=\{-1\}/);
   assert.match(app, /sr-only focus:not-sr-only/);
+});
+
+test('SEO detail: JSON-LD, crawlable content, robots, sitemap, llms and about page', () => {
+  const html = read('index.html');
+  assert.match(html, /application\/ld\+json/);
+  assert.match(html, /SoftwareApplication/);
+  assert.match(html, /FAQPage/);
+  assert.match(html, /Gowtham Kumar Pittu/);
+  assert.match(html, /The 25 agents/);
+  assert.match(html, /Honest limits/);
+  assert.match(read('public/robots.txt'), /Sitemap: https:\/\/vyntheryx\.onrender\.com\/sitemap\.xml/);
+  assert.match(read('public/sitemap.xml'), /about\.html/);
+  assert.match(read('public/llms.txt'), /Evidence rule/);
+  assert.match(read('public/about.html'), /Mechanical evidence gate/);
 });

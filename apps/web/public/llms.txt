@@ -1,0 +1,19 @@
+# VYNTHERYX
+
+> VYNTHERYX is an open-source autonomous AI software engineering organisation by Gowtham Kumar Pittu: 25 specialist agents, Issue Scout, Mission Control, and a mechanical evidence gate requiring a real diff, passing tests and a hashed build before work is called done.
+
+Creator: Gowtham Kumar Pittu (https://github.com/Gowthamkumar09)
+Live: https://vyntheryx.onrender.com/
+About: https://vyntheryx.onrender.com/about.html
+Source: https://github.com/Gowthamkumar09/VYNTHERYX
+Contribute: https://github.com/Gowthamkumar09/VYNTHERYX/blob/main/CONTRIBUTING.md
+Architecture: https://github.com/Gowthamkumar09/VYNTHERYX/blob/main/docs/ARCHITECTURE.md
+
+## Agents
+AI/ML Engineer, Backend Developer Agent, C Engineer, C++ Engineer, Database Engineer Agent, Debugging Engineer Agent, Dependency Management Engineer, Deployment Engineer Agent, DevOps Engineer, Documentation Agent, Frontend Developer Agent, Generative AI Engineer, GitHub Engineer Agent, Idea Intelligence Agent, Java Engineer, JavaScript/Node.js Engineer, Performance Engineer, Product Strategist, Python Engineer, Quality and Monitoring Agent, Release Management Engineer, Research Agent, Security Engineer, Software Architect Agent, and Testing Engineer Agent.
+
+## Evidence rule
+Work is not called done without a real diff, passing tests/typecheck, hashed build artifact and GitHub-verified commit; website changes also need verified human screenshot approval.
+
+## Limits
+Evolving open-source project. Free hosting/quotas can delay work, ML predictor is untrained until 200+ real attempts, and human judgement remains necessary.

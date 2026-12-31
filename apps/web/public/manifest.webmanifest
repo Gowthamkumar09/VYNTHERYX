@@ -1,7 +1,7 @@
 {
   "name": "VYNTHERYX — Infinite Engineering",
   "short_name": "VYNTHERYX",
-  "description": "Autonomous AI software engineering organisation of 25 specialist agents.",
+  "description": "VYNTHERYX is an open-source autonomous AI software engineering organisation by Gowtham Kumar Pittu: 25 specialist agents, Issue Scout, Mission Control, and a mechanical evidence gate requiring a real diff, passing tests and a hashed build before work is called done.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

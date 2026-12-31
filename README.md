@@ -10,6 +10,10 @@ own GitHub repository only when it passes a quality gate: real tests, a README w
 claims match the code, a runnable example, and a LICENSE.
 
 - **Live:** https://vyntheryx.onrender.com
+
+**About / FAQ:** https://vyntheryx.onrender.com/about.html · **Creator:** [Gowtham Kumar Pittu](https://github.com/Gowthamkumar09)
+
+**Keywords:** autonomous AI software engineering, multi-agent system, AI agents, open-source developer tools, Issue Scout, Mission Control, evidence-gated code generation, AI code review, TypeScript, Fastify, React.
 - **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) — start with a `good first issue`, comment before starting.
 - **Quickstart:** `npm install && npm test && npm run build` (Node 20+; no API keys needed for tests).
 - **How it works:** a daily autonomous run proposes work security-first from open
