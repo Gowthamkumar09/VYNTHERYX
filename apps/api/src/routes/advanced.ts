@@ -41,6 +41,7 @@ import { loadAlwaysOnState } from '../engine/always-on.js';
 import { TOP12, buildHandoff, continuousImprovement, dashboardSnapshot, dependencySbomScan, devopsDecision, independentQaGate, planOrchestration, projectAccessGuard, routeModel, sandboxPolicy, securityEngineerReport, selfCorrectionDecision } from '../engine/top12.js';
 import { readSweepHistory } from '../engine/sweep-history.js';
 import { persistedObservability } from '../engine/repo-history.js';
+import { logEvent, paginate } from '../observability.js';
 import {
   approveMission,
   attachMissionIssue,
@@ -170,9 +171,15 @@ export function registerAdvancedRoutes(
   };
   app.get('/api/v1/advanced/scout', async (req) => {
     const scout = loadScoutState(rt.config.reportsDir);
-    return {
-      scout: isOperator(req) ? scout : { ...scout, proposals: [], solveRun: null },
-    };
+    const visible = isOperator(req)
+      ? scout
+      : { ...scout, proposals: [], solveRun: null };
+    // Opt-in pagination over scouted issues; default returns all.
+    const { items, pagination } = paginate(
+      visible.issues ?? [],
+      req.query as Record<string, unknown>,
+    );
+    return { scout: { ...visible, issues: items }, pagination };
   });
 
   // Run scout = refresh external issues, randomly pick ONE, and start
@@ -194,7 +201,13 @@ export function registerAdvancedRoutes(
     if (!alreadyRunning) {
       void executeScoutSolveRun(
         rt.config.reportsDir, run.id, rt.gateway, fetch, rt.config.githubToken,
-      ).catch(() => { /* failure is persisted on the run itself */ });
+      ).catch((err) => {
+        // Failure is persisted on the run itself; still log it so a
+        // solver crash is visible in server logs, not only in state.
+        logEvent('error', 'scout_solve_run_failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
     }
     return reply.code(202).send({ scout: state, solveRun: run, alreadyRunning });
   });
@@ -315,10 +328,16 @@ export function registerAdvancedRoutes(
     }
   });
 
-  app.get('/api/v1/advanced/missions', async () => {
-    const { missions, rehydrated, error } = await rehydrateMissions();
+  app.get('/api/v1/advanced/missions', async (req) => {
+    const { missions: allMissions, rehydrated, error } =
+      await rehydrateMissions();
+    const { items: missions, pagination } = paginate(
+      allMissions,
+      req.query as Record<string, unknown>,
+    );
     return {
       missions,
+      pagination,
       counts: missionCounts(rt.config.reportsDir),
       rehydrated,
       rehydrateError: error,
@@ -561,7 +580,13 @@ export function registerAdvancedRoutes(
     const ds = fineTuneDataset(loadAttempts(rt.config.reportsDir));
     return { count: ds.count, gate: ds.gate, readyToTrain: ds.readyToTrain, status: ds.status, config: ds.config };
   });
-  app.get('/api/v1/advanced/plugins', async () => ({ plugins: listPlugins() }));
+  app.get('/api/v1/advanced/plugins', async (req) => {
+    const { items, pagination } = paginate(
+      listPlugins(),
+      req.query as Record<string, unknown>,
+    );
+    return { plugins: items, pagination };
+  });
   app.post('/api/v1/advanced/plugins/call', async (req) => {
     const b = (req.body || {}) as any;
     return callPlugin(String(b.name ?? ''), b.input ?? {}, Array.isArray(b.scopes) ? b.scopes : []);

@@ -1,17 +1,24 @@
 import { CreateOrchestrationSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { paginate } from '../observability.js';
 
 export function registerOrchestrationRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/orchestrations', async (req) => {
-    const { workspaceId } = req.query as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    return {
-      runs: wsId ? rt.store.listOrchestrationRuns(wsId) : [],
+    const query = req.query as {
+      workspaceId?: string;
+      limit?: string;
+      offset?: string;
     };
+    const wsId = query.workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const { items, pagination } = paginate(
+      wsId ? rt.store.listOrchestrationRuns(wsId) : [],
+      query,
+    );
+    return { runs: items, pagination };
   });
 
   app.get('/api/v1/orchestrations/:id', async (req, reply) => {

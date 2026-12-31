@@ -1,6 +1,7 @@
 import { CognitiveRunRequestSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { paginate } from '../observability.js';
 
 export function registerCognitiveRoutes(
   app: FastifyInstance,
@@ -8,13 +9,19 @@ export function registerCognitiveRoutes(
 ): void {
   app.get('/api/v1/cognitive/sessions', async (req) => {
     await rt.stateVault.hydrate();
-    const { workspaceId } = req.query as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    const sessions = wsId ? rt.store.listCognitiveSessions(wsId) : [];
+    const query = req.query as {
+      workspaceId?: string;
+      limit?: string;
+      offset?: string;
+    };
+    const wsId = query.workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const allSessions = wsId ? rt.store.listCognitiveSessions(wsId) : [];
+    const { items: sessions, pagination } = paginate(allSessions, query);
     return {
       sessions,
+      pagination,
       persistence: {
-        liveCount: sessions.length,
+        liveCount: allSessions.length,
         persisted: rt.stateVault.status().configured,
         note: 'Cognitive sessions/steps sync to the encrypted GitHub state vault and restore after a host restart when configured.',
         vault: rt.stateVault.status(),

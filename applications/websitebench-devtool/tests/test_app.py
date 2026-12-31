@@ -1,4 +1,7 @@
+import http.client
 import unittest
+import urllib.error
+from unittest.mock import patch
 from src.app import WebsiteExtractor
 
 class TestWebsiteExtractor(unittest.TestCase):
@@ -19,8 +22,17 @@ class TestWebsiteExtractor(unittest.TestCase):
         self.assertIn('html', code)
 
     def test_invalid_url_raises(self):
-        with self.assertRaises(ValueError):
-            self.extractor.fetch_page('http://nonexistent.invalid')
+        # Hermetic: mock urlopen so CI needs no network/DNS. Both the
+        # URLError path and the unwrapped HTTPException path must
+        # surface as ValueError.
+        with patch('src.app.urllib.request.urlopen',
+                   side_effect=urllib.error.URLError('no dns')):
+            with self.assertRaises(ValueError):
+                self.extractor.fetch_page('http://nonexistent.invalid')
+        with patch('src.app.urllib.request.urlopen',
+                   side_effect=http.client.BadStatusLine('garbage')):
+            with self.assertRaises(ValueError):
+                self.extractor.fetch_page('http://example.invalid')
 
 if __name__ == '__main__':
     unittest.main()

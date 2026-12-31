@@ -139,3 +139,19 @@ test('slice D counters: 25-agent placeholder, sweep + mission history, persisted
   assert.match(cc, /totalIssuesDiscovered/);
   assert.match(cc, /dailyReports\.slice\(0, 10\)/);
 });
+
+test('index.html carries OG/Twitter/canonical meta (roadmap #106)', () => {
+  const html = read('index.html');
+  assert.match(html, /property="og:title" content="VYNTHERYX/);
+  assert.match(html, /property="og:url" content="https:\/\/vyntheryx\.onrender\.com\/"/);
+  assert.match(html, /name="twitter:card"/);
+  assert.match(html, /rel="canonical" href="https:\/\/vyntheryx\.onrender\.com\/"/);
+});
+
+test('app shell has keyboard skip link to main content (a11y #99)', () => {
+  const app = read('src/App.tsx');
+  assert.match(app, /href="#main-content"/);
+  assert.match(app, /Skip to main content/);
+  assert.match(app, /<main id="main-content" tabIndex=\{-1\}/);
+  assert.match(app, /sr-only focus:not-sr-only/);
+});

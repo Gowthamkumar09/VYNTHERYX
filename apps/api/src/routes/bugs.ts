@@ -1,20 +1,25 @@
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
 import { bugRepairSummary } from '../engine/sidebar-rehydrate.js';
+import { paginate } from '../observability.js';
 
 export function registerBugRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/bugs', async (req) => {
-    const { workspaceId, applicationId } = req.query as {
+    const query = req.query as {
       workspaceId?: string;
       applicationId?: string;
+      limit?: string;
+      offset?: string;
     };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    return {
-      bugs: wsId ? rt.store.listBugReports(wsId, applicationId) : [],
-    };
+    const wsId = query.workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const { items, pagination } = paginate(
+      wsId ? rt.store.listBugReports(wsId, query.applicationId) : [],
+      query,
+    );
+    return { bugs: items, pagination };
   });
 
   // Public counts-only summary; titles/evidence/repair stay operator-only.

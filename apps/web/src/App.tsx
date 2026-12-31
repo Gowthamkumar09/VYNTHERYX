@@ -271,6 +271,14 @@ export function App() {
 
   return (
     <div className="h-screen w-full max-w-full overflow-hidden flex bg-[#07090F] text-slate-100">
+      {/* Keyboard/screen-reader skip link (a11y #99): visually hidden
+          until focused, jumps past the sidebar navigation. */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[#00e5a0] focus:text-black focus:text-sm focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       <Sidebar
         activeSection={section}
         onSelectSection={setSection}
@@ -304,7 +312,7 @@ export function App() {
             <button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-amber-400/50 cursor-pointer shrink-0">Operator unlock</button>
           </div>
         )}
-        <main className="flex-1 min-h-0 overflow-y-auto">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto">
           <ErrorBoundary>
           <Suspense fallback={<div className="h-full flex items-center justify-center text-xs font-mono text-slate-400 p-6">Loading section…</div>}>
           {bootstrapStatus === 'loading' ? (

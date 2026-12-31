@@ -151,10 +151,10 @@ export function AppFactoryLibraryPage({
           void api
             .readApplicationFile(selectedApp.id, first)
             .then((fr) => setActiveFileContent(fr.content))
-            .catch(() => {});
+            .catch((err) => console.warn('application file read failed', err));
         }
       })
-      .catch(() => {});
+      .catch((err) => console.warn('application load failed', err));
   }, [selectedApp?.id]);
 
   const handleGenerate = async (e: React.FormEvent) => {

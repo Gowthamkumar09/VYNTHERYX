@@ -16,7 +16,9 @@
     "typecheck": "npm run typecheck --workspace=@vyntheryx/shared && npm run typecheck --workspace=@vyntheryx/api && npm run typecheck --workspace=@vyntheryx/web",
     "start": "node apps/api/dist/index.js",
     "coverage": "node scripts/coverage.mjs",
-    "db:backup-drill": "node scripts/db-backup-drill.mjs"
+    "db:backup-drill": "node scripts/db-backup-drill.mjs",
+    "test:applications": "node scripts/run-application-tests.mjs",
+    "smoke": "node scripts/smoke.mjs"
   },
   "engines": {
     "node": ">=20"

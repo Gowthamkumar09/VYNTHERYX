@@ -2,14 +2,20 @@ import { CreateProviderSchema, UpdateProviderSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
 import { RECOMMENDED_GEMINI_MODELS } from '../ai/adapters/gemini.js';
+import { paginate } from '../observability.js';
 
 export function registerProviderRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
-  app.get('/api/v1/providers', async () => {
+  app.get('/api/v1/providers', async (req) => {
+    const { items, pagination } = paginate(
+      rt.gateway.listAllProviders(),
+      req.query as Record<string, unknown>,
+    );
     return {
-      providers: rt.gateway.listAllProviders(),
+      providers: items,
+      pagination,
       recommendedModels: {
         gemini: RECOMMENDED_GEMINI_MODELS,
         openai: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'],

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { logEvent } from '../observability.js';
 import { pathToFileURL } from 'node:url';
 import type { CoreAgentGateway } from './core-agents.js';
 import {
@@ -95,6 +96,7 @@ function readPatchAttemptDurations(rootDir: string): { present: boolean; samples
   const file = path.join(rootDir, 'reports', 'ml', 'patch-attempts.jsonl');
   if (!fs.existsSync(file)) return { present: false, samples: [] };
   const samples: number[] = [];
+  let malformed = 0;
   for (const line of readIf(file).split('\n')) {
     if (!line.trim()) continue;
     try {
@@ -102,7 +104,10 @@ function readPatchAttemptDurations(rootDir: string): { present: boolean; samples
       if (typeof row.durationMs === 'number' && Number.isFinite(row.durationMs) && row.durationMs >= 0) {
         samples.push(row.durationMs);
       }
-    } catch { /* malformed row: skipped, not counted */ }
+    } catch { malformed++; /* malformed row: skipped, not counted */ }
+  }
+  if (malformed > 0) {
+    logEvent('warn', 'patch_attempt_rows_malformed', { malformed });
   }
   return { present: true, samples };
 }

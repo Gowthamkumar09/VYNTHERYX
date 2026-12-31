@@ -4,6 +4,10 @@ import {
   type PatchFile,
 } from './patch-guardrails.js';
 import { formatSharedMemoryForPrompt, type SharedMemory } from './shared-memory.js';
+import {
+  fenceUntrustedContent,
+  UNTRUSTED_CONTENT_RULE,
+} from '../security/prompt-fencing.js';
 
 /**
  * Core agent framework: the five agents that get a real LLM brain first
@@ -208,7 +212,7 @@ export async function runCoreAgent(
   const def = CORE_AGENTS[slug];
   const deterministicFindings = runDeterministicTools(slug, opts.patchFiles);
   const memoryBlock = opts.memory
-    ? `\n${formatSharedMemoryForPrompt(opts.memory)}`
+    ? `\n${fenceUntrustedContent('core-agent-shared-memory', formatSharedMemoryForPrompt(opts.memory))}`
     : '';
   const findingsBlock =
     deterministicFindings.length > 0
@@ -218,11 +222,11 @@ export async function runCoreAgent(
     temperature: 0.2,
     maxTokens: Math.min(def.maxTokens, 2048),
     timeoutMs: opts.timeoutMs,
-    systemInstruction: `You are the VYNTHERYX ${def.role}. Mission: ${def.mission} Tools available: ${def.tools.join(', ')}. Reply with compact JSON only.`,
+    systemInstruction: `You are the VYNTHERYX ${def.role}. Mission: ${def.mission} Tools available: ${def.tools.join(', ')}. Reply with compact JSON only. ${UNTRUSTED_CONTENT_RULE}`,
     messages: [
       {
         role: 'user',
-        content: `Task: ${task}${memoryBlock}${findingsBlock}`,
+        content: `${fenceUntrustedContent('core-agent-task', `Task: ${task}`)}${memoryBlock}${findingsBlock}`,
       },
     ],
     jsonSchema: {

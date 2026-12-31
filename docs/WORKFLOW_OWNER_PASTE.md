@@ -60,6 +60,23 @@ the two workflows instead of running them at the same time.
 
 Replace `name: VYNTRIX CI` with `name: VYNTHERYX CI`.
 
+## 4. `.github/workflows/ci.yml` — applications Python tests + smoke (Slice 4, #115/#112)
+
+The scripts already exist and pass locally (`npm run test:applications`
+21/21 apps / 71 tests; `npm run smoke` 11/11 after build). CI runners
+already have Python 3, and the apps are stdlib-only, so no setup step
+or pip install is needed. In `ci.yml`, after the existing
+`- run: npm test` line, add exactly (same indentation):
+
+```yaml
+      - run: npm run test:applications
+      - run: npm run smoke
+```
+
+`npm run smoke` boots the built `apps/api/dist` on a temp DB/token, so
+it must stay after `npm run build`. Until this paste lands, both checks
+are local/manual only — do not claim per-push Python or smoke coverage.
+
 ## Owner-only leftovers (not workflow files)
 
 - Repo About description still starts with "VYNTRIX": repo page ->

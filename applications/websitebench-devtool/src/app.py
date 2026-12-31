@@ -1,3 +1,4 @@
+import http.client
 import sys, urllib.request, urllib.error
 from html.parser import HTMLParser
 
@@ -24,7 +25,10 @@ class WebsiteExtractor:
         try:
             with urllib.request.urlopen(url) as resp:
                 return resp.read().decode('utf-8')
-        except (urllib.error.URLError, ValueError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            # URLError covers DNS/refused; HTTPException (e.g.
+            # BadStatusLine) and OSError (timeouts/resets) escape
+            # urlopen unwrapped and must honour the same contract.
             raise ValueError(f'Unable to fetch URL {url}: {e}')
 
     def parse_components(self, html: str):

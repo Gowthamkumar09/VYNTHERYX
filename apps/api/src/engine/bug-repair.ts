@@ -7,6 +7,11 @@ import type { VyntheryxStore } from '../db/repositories.js';
 import { verifyMultiLanguageApplication } from './app-factory.js';
 import { SMALL_SLICE_PROMPT_CONTRACT } from './patch-guardrails.js';
 import { safeResolveWithin } from '../security/validation.js';
+import {
+  fenceUntrustedContent,
+  UNTRUSTED_CONTENT_RULE,
+} from '../security/prompt-fencing.js';
+import { logEvent } from '../observability.js';
 
 interface RepairPatchPlan {
   rootCause: string;
@@ -156,7 +161,15 @@ export class BugIntelligenceEngine {
       try {
         const full = safeResolveWithin(app.rootPath, rel);
         if (fs.existsSync(full)) filesContent[rel] = fs.readFileSync(full, 'utf8').slice(0, 60_000);
-      } catch { /* traversal/symlink escape: skip */ }
+      } catch (err) {
+        // Traversal/symlink escape: skip the file, but log it — a bug
+        // report pointing outside the app root is worth seeing.
+        logEvent('warn', 'bug_repair_unsafe_affected_file', {
+          bugId,
+          file: rel,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
 
     const branchName = `repair/${bug.id}`;
@@ -170,15 +183,18 @@ export class BugIntelligenceEngine {
       const res = await this.gateway.generateJson<RepairPatchPlan>({
         temperature: 0.1,
         systemInstruction:
-          `You are the VYNTHERYX Debugging Engineer Agent. Analyze the failing evidence and source files, identify the exact root cause, and output minimal corrected full file contents to make syntax checks and node:test pass. ${SMALL_SLICE_PROMPT_CONTRACT}`,
+          `You are the VYNTHERYX Debugging Engineer Agent. Analyze the failing evidence and source files, identify the exact root cause, and output minimal corrected full file contents to make syntax checks and node:test pass. ${SMALL_SLICE_PROMPT_CONTRACT} ${UNTRUSTED_CONTENT_RULE}`,
         messages: [
           {
             role: 'user',
             content: [
               `Application: ${app.name} (${app.slug})`,
-              `Bug Title: ${bug.title}`,
-              `Evidence:\n${bug.evidence}`,
-              `\nCurrent Source Files:\n${JSON.stringify(filesContent, null, 2)}`,
+              fenceUntrustedContent(
+                'bug-report',
+                `Bug Title: ${bug.title}\nEvidence:\n${bug.evidence}`,
+                20_000,
+              ),
+              `\nCurrent Source Files:\n${fenceUntrustedContent('bug-repair-source-files', JSON.stringify(filesContent, null, 2), 60_000)}`,
             ].join('\n'),
           },
         ],

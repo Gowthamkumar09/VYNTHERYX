@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { computeLocalVector, cosineSimilarity } from '../ai/embeddings.js';
 import { repoMemoryNodes } from '../engine/repo-history.js';
 import type { VyntheryxRuntime } from '../app.js';
+import { paginate } from '../observability.js';
 
 export function registerMemoryRoutes(
   app: FastifyInstance,
@@ -10,12 +11,22 @@ export function registerMemoryRoutes(
 ): void {
   app.get('/api/v1/memory', async (req) => {
     await rt.stateVault.hydrate();
-    const { workspaceId, q } = req.query as {
+    const reqQuery = req.query as {
       workspaceId?: string;
       q?: string;
+      limit?: string;
+      offset?: string;
     };
+    const { workspaceId, q } = reqQuery;
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    if (!wsId) return { items: [], liveCount: 0, persistedCount: 0 };
+    if (!wsId) {
+      return {
+        items: [],
+        pagination: paginate([], reqQuery).pagination,
+        liveCount: 0,
+        persistedCount: 0,
+      };
+    }
 
     // Memory Vault must not go empty on host restart: operator DB
     // memories reset with the free disk, so merge in read-only nodes
@@ -37,7 +48,8 @@ export function registerMemoryRoutes(
       vault: rt.stateVault.status(),
     };
     if (!q || !q.trim()) {
-      return { items: records, ...counts };
+      const { items, pagination } = paginate(records, reqQuery);
+      return { items, pagination, ...counts };
     }
 
     const query = q.trim();
@@ -76,7 +88,8 @@ export function registerMemoryRoutes(
       .filter((r) => (r.similarity ?? 0) >= 0.08)
       .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0));
 
-    return { items: scored, ...counts };
+    const { items, pagination } = paginate(scored, reqQuery);
+    return { items, pagination, ...counts };
   });
 
   app.post('/api/v1/memory', async (req, reply) => {

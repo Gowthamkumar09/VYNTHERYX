@@ -1,12 +1,12 @@
 # ROADMAP 145 + 18 — audited checklist
 
-Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`/`8072c76` + Slice 2 (child-env canary, revocable sessions, SSRF residuals, publisher default-on, Dependabot/CODEOWNERS) + Slice 3 (API structured logging/request IDs, deep health, failure-alert webhook, prompt fencing, token-budget hard stop, pagination/compression, DB backup drill, coverage script) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
+Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`/`8072c76` + Slice 2 (child-env canary, revocable sessions, SSRF residuals, publisher default-on, Dependabot/CODEOWNERS) + Slice 3 (API structured logging/request IDs, deep health, failure-alert webhook, prompt fencing, token-budget hard stop, pagination/compression, DB backup drill, coverage script) + Slice 4 (daily-loop/core/judge/bug-repair prompt fencing, pagination on all remaining list routes, applications Python test runner, builtin-agents extraction from repositories.ts, browserless smoke script, empty-catch logging, OG/skip-link) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
 
 **Honesty note on sources:** the verbatim ChatGPT-145 and Claude-18 lists were not committed to this repo. This file reconstructs every numbered item inside the given category ranges (security 1-15, agents 16-34, codegen 35-53, backend/infra 54-70, monitoring 71-84, GitHub/deploy 85-95, frontend 96-108, testing 109-120, AI gateway 121-130, long-term 131-145; Claude 1-18 individually), deduped for the 9 named overlaps (SSRF, generated apps inheriting secrets, sandbox isolation, GitHub token permissions, persistence, duplicate daily workflow, quarantined agents, rate limits, cookie/session security = Claude 1-9). If original wording differs, keep the numbers/status/evidence and swap titles — do not upgrade a status without new evidence.
 
 **Status meanings:** `Done` = in code with test/commit evidence. `Partial` = real but bounded/opt-in/in-memory/seeded-only. `Remaining` = feasible in code now, no owner/paid blocker. `External` = owner setting, paid service, third-party, or accumulated real-world data.
 
-**Counts (recounted from the tables below, Slice 3):** ChatGPT 145 — Done 53 / Partial 60 / Remaining-feasible 16 / External-owner-paid 16. Claude 18 — Done 4 / Partial 10 / Remaining-feasible 1 / External-owner-paid 3. Deduped set (145 + Claude 10-18 = 154 rows) — Done 54 / Partial 66 / Remaining-feasible 17 / External-owner-paid 17.
+**Counts (recounted from the tables below, Slice 4):** ChatGPT 145 — Done 53 / Partial 63 / Remaining-feasible 13 / External-owner-paid 16. Claude 18 — Done 4 / Partial 11 / Remaining-feasible 0 / External-owner-paid 3. Deduped set (145 + Claude 10-18 = 154 rows) — Done 54 / Partial 70 / Remaining-feasible 13 / External-owner-paid 17.
 
 **Top remaining feasible slices, priority order:**
 1. ~~P0 secrets inheritance (#2)~~ **Done** — `security/child-env.ts` allowlist at every spawn site + canary regression test.
@@ -14,9 +14,9 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 3. ~~SSRF residuals (#1)~~ **Done except TOCTOU** — streaming body cap, deploy-webhook SSRF check, research-agent aligned (`agents/_shared/ssrf.mjs`).
 4. ~~Publisher approval default-on (#44) + Dependabot/CODEOWNERS (#90)~~ **Done**.
 5. ~~API structured logging + request IDs (#62/#63), deep health (#71)~~ **Done**; failure alert webhook (#77) shipped opt-in (owner sets `VYNTHERYX_ALERT_WEBHOOK_URL`).
-6. **Playwright smoke (#112)** and `applications/*` Python tests in CI (#115); coverage measurement shipped (#114, `npm run coverage`), CI gate step is owner workflow paste.
-7. **Split `repositories.ts` (#65)**; pagination (#67)/compression (#69)/DB backup drill (#57) shipped bounded (see rows).
-8. ~~Prompt-injection fencing (#130) + token-budget hard stop (#126)~~ shipped bounded (see rows); duplicate generated-app cleanup (#43) remains.
+6. ~~Playwright smoke (#112) / `applications/*` Python tests (#115)~~ **Partial** — browserless `npm run smoke` (11 checks incl. login flow, no pixel rendering) + `npm run test:applications` (21/21 apps, 71 tests, scrubbed env); real Playwright and the CI steps remain owner workflow paste (see `docs/WORKFLOW_OWNER_PASTE.md`). Coverage measurement shipped (#114, `npm run coverage`), CI gate step is owner workflow paste.
+7. **Split god files further (#65/C10)** — `builtin-agents.ts` extracted Slice 4 (repositories.ts 4055→3729 lines); daily-engineering.ts (2312) is next. Pagination (#67) now on every list route; compression (#69)/DB backup drill (#57) shipped bounded (see rows).
+8. ~~Prompt-injection fencing (#130) + token-budget hard stop (#126)~~ shipped bounded — Slice 4 fenced daily discovery/patch, core agents, judge, bug-repair (see row); duplicate generated-app cleanup (#43) remains.
 
 
 ## ChatGPT 1-15: Security
@@ -102,9 +102,9 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 62 | [x] Structured logging in API (not just agents) | Done | `observability.ts:logEvent/formatLogLine` one redacted JSON line per request (route template, status, elapsed, requestId) + lifecycle/5xx events in `app.ts`/`index.ts`/`scheduler.ts`; `test/slice3-observability.test.ts` |
 | 63 | [x] Request/correlation IDs end-to-end in API | Done | Fastify `genReqId`: safe caller `x-request-id`/`x-correlation-id` honoured, else UUID; echoed on every response, in logs and 5xx bodies; tested |
 | 64 | [ ] Config validation fail-fast | Partial | `config.ts` parses env + `.env.example` documented; no schema that fails boot listing every bad/missing var |
-| 65 | [ ] Split god files | Remaining | `db/repositories.ts` 3825 lines, `daily-engineering.ts` 2263, `github-ecosystem.ts` 1268, `advanced.ts` 1059; split by domain with tests unchanged |
+| 65 | [ ] Split god files | Partial | Slice 4 extracted `db/builtin-agents.ts` (338 lines, 25 agent definitions, re-exported from repositories.ts for compat; repositories.ts 4055→3729 lines, tests in `test/slice4-roadmap.test.ts`); still large: `daily-engineering.ts` 2312, `github-ecosystem.ts` ~1276, `advanced.ts` 1059 — split further by domain with tests unchanged |
 | 66 | [x] API versioning | Done | All routes under `/api/v1/*` (113 route registrations) |
-| 67 | [ ] Pagination/filtering on list endpoints | Partial | Opt-in `?limit&offset` (clamped 200, `pagination` meta, full list by default for UI back-compat) on workspaces/agents/registry/applications/tools; other list routes still return whole collections |
+| 67 | [ ] Pagination/filtering on list endpoints | Partial | Opt-in `?limit&offset` (clamped 200, `pagination` meta, full list by default for UI back-compat) now on every list route: workspaces/agents/registry/applications/tools (Slice 3) + bugs/cognitive sessions/orchestrations/thinkspaces/providers/memory/ecosystem daily reports/advanced missions/plugins/scout issues (Slice 4, inject-tested); overview payloads still embed bounded arrays, no cursor/filter params beyond existing workspace/q filters |
 | 68 | [ ] HTTP caching / ETag for API reads | Partial | Static assets immutable+index no-cache (`app.ts:cacheControlForStaticPath`); API GETs uncached, no ETag |
 | 69 | [ ] Response compression | Partial | `onSend` gzip for JSON/text bodies >1KiB when client accepts gzip (`observability.ts:shouldGzip`); SSE/static streams/small bodies untouched, tested via inject+gunzip |
 | 70 | [ ] Docker image: non-root, healthcheck, pinned base | Partial | `Dockerfile` USER node + HEALTHCHECK + multi-stage; base `node:24-alpine` unpinned by digest, runtime copies src+workflows for sweep |
@@ -151,14 +151,14 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 96 | [x] Public read-only vs operator UI | Done | Public GET allowlist, operator cookie session, proposals stripped for visitors |
 | 97 | [ ] Sidebar/navigation structure | Partial | Grouped sidebar (`components/Sidebar.tsx`) + mobile open/close; concurrent sidebar fixes may still land, re-verify after |
 | 98 | [ ] Mobile responsive render verified | Partial | CSS safeguards + source visual-QA; real mobile pixel render needs human screenshot (no browser CI) |
-| 99 | [ ] Accessibility (aria, focus, contrast) | Partial | 21 aria/role usages, semantic nav; no axe/Lighthouse gate, focus-trap/keyboard audit not evidenced |
+| 99 | [ ] Accessibility (aria, focus, contrast) | Partial | aria/role usages, semantic nav, focus-visible outline, reduced-motion, Slice 4 keyboard skip-link to `#main-content`; no axe/Lighthouse gate, focus-trap/contrast audit not evidenced |
 | 100 | [x] Code splitting / lazy pages | Done | `App.tsx` React.lazy+Suspense for pages/palette |
 | 101 | [x] Error boundary | Done | `components/ErrorBoundary.tsx` |
 | 102 | [ ] Loading/empty/error states honest | Partial | Scout/missions show counts/errors + polling fallback (`dc3d5c9`,`b1abf82`); not uniform across all pages |
 | 103 | [x] Live agent workflow chart | Done | `6f4496d` n8n-style DAG, honest queued/running/done colours |
 | 104 | [x] Command palette | Done | `components/CommandPalette.tsx` lazy-loaded |
 | 105 | [ ] Design consistency (black/white + mint) | Partial | Hero approved 2026-12-30; inner pages still mix legacy styles, palette tweak != redesign risk |
-| 106 | [ ] SEO/meta/OG tags | Partial | Title/description/theme-color in `index.html`; no OG/Twitter/canonical |
+| 106 | [ ] SEO/meta/OG tags | Partial | Slice 4: OG + Twitter card + canonical (`https://vyntheryx.onrender.com/`) in `index.html`, web-shell tested; no og:image asset yet |
 | 107 | [ ] PWA / offline | Remaining | No service worker or web-app manifest |
 | 108 | [ ] i18n | Remaining | English-only UI strings |
 
@@ -169,10 +169,10 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 109 | [x] API test suite breadth | Done | 46 files in `apps/api/test/`, ~282 it/test blocks, runs in CI |
 | 110 | [x] Agent test suites in root test | Done | `scripts/run-agent-tests.mjs`, quarantine-aware, count enforced |
 | 111 | [ ] Web tests beyond source checks | Partial | `apps/web/test/web-shell.test.mjs` source-level only, explicitly not browser tests (`docs/TESTING.md`) |
-| 112 | [ ] Browser e2e (Playwright) | Remaining | No Playwright/Cypress anywhere; login->mission->queue flow untested in a real browser |
+| 112 | [ ] Browser e2e (Playwright) | Partial | Slice 4 browserless smoke (`scripts/smoke.mjs`, `npm run smoke`): boots built dist (temp DB/token) or `SMOKE_BASE_URL`, 11 checks — shell+hashed asset, deep health, public scout stripped+paginated, anon write 401, login→httpOnly cookie→missions, wrong token 401; deliberately no Playwright download, so pixel/mobile rendering still needs human screenshot or an owner-added Playwright CI job |
 | 113 | [ ] Visual regression tests | Remaining | No screenshot diffing; human screenshot is the gate |
 | 114 | [ ] Coverage measurement + gate | Partial | `scripts/coverage.mjs` (`npm run coverage`) runs API suite under Node coverage, writes `coverage/coverage-summary.json`, `COVERAGE_MIN_LINES` turns it into a gate; not yet a CI workflow step (owner paste), agent/web suites excluded |
-| 115 | [ ] applications/* tests in CI | Remaining | Python apps verified at publish only, not per push (`docs/TESTING.md` known gap); add Python matrix job |
+| 115 | [ ] applications/* tests in CI | Partial | Slice 4 `scripts/run-application-tests.mjs` (`npm run test:applications`): discovers all 21 apps, stdlib-only unittest per app, scrubbed env (no inherited secrets), 60s timeout, fails on missing tests; verified 21/21 apps, 71 tests (websitebench network test made hermetic + fetch error contract fixed); per-push CI step is owner workflow paste |
 | 116 | [ ] Compiled C/C++/Java tests | Partial | Node contract tests around agents; no gcc/JDK test binaries in CI |
 | 117 | [ ] Load/performance tests | Remaining | Route-latency telemetry exists, no load test or perf budget gate |
 | 118 | [ ] Fuzz/property tests for parsers/validators | Remaining | SSRF/validation/math parsers have example tests only; ideal fuzz targets |
@@ -192,7 +192,7 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 127 | [x] Smart provider routing by complexity | Done | Advanced smart router inside fallback, explicit choice/circuit breaker win |
 | 128 | [ ] Local Ollama / no-internet mode | Partial | `ai/adapters/ollama.ts` + qwen3:8b locally; deployed Render cannot reach laptop, wifi-off end-to-end unconfirmed |
 | 129 | [ ] Embeddings quality | Partial | Hashed 24-dim offline embeddings; no semantic model, recall approximate |
-| 130 | [ ] Prompt-injection fencing for untrusted content | Partial | `security/prompt-fencing.ts` random-nonce `<untrusted-content>` fences + hierarchy rule wired into scouted-issue solver, cognitive + orchestrator tool results (incl. web_fetch, now labelled `trust:untrusted`); other prompt paths (daily loop repo text) not yet fenced, model compliance not guaranteed |
+| 130 | [ ] Prompt-injection fencing for untrusted content | Partial | `security/prompt-fencing.ts` random-nonce fences + hierarchy rule: scouted-issue solver, cognitive/orchestrator tool results (Slice 3) + Slice 4 daily discovery (telemetry/queued issue titles/shared memory/security findings), daily patch (task text, repo files, core/advanced guidance, verification output), core agents (task+memory), patch judge (task+patch, score-begging = reject signal), bug-repair (report+source); behavioural tests with fake gateways; operator-input paths (app-factory/growth/thinkspace/scheduler ideas) unfenced, model compliance not guaranteed — approval/evidence gates remain downstream |
 
 ## ChatGPT 131-145: Long-term
 
@@ -227,7 +227,7 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | C7 | [ ] Quarantined agent folders (=#17) | Partial | Quarantine enforced in CI; folders still present, deletion owner step below |
 | C8 | [x] Rate limits (=#6) | Done | Same evidence as #6 |
 | C9 | [x] Cookie/session security (=#5) | Done | Same evidence as #5: signed expiring server-side session, revoke/rotate, login rate limit |
-| C10 | [ ] God files, esp. repositories.ts (=#65) | Remaining | 3825-line repositories.ts is the top split target |
+| C10 | [ ] God files, esp. repositories.ts (=#65) | Partial | Slice 4 first extraction done (`db/builtin-agents.ts`, repositories.ts 4055→3729); daily-engineering.ts 2312 is the next split target |
 | C11 | [ ] No e2e / no coverage gate (=#112/#114) | Partial | Coverage measurement shipped (`npm run coverage`, #114); still no Playwright e2e and no CI coverage gate step (owner workflow paste) |
 | C12 | [x] API structured logging + request IDs (=#62/#63) | Done | API JSON request logs + request/correlation IDs shipped (#62/#63), tested |
 | C13 | [ ] Observability persistence + alerting (=#73/#77) | Partial | Failure-alert webhook shipped opt-in (#77) + persisted fallbacks; traces still in-memory, Actions failures not alerted |

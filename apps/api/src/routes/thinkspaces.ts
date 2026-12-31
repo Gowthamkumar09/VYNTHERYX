@@ -8,6 +8,7 @@ import {
 } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { paginate } from '../observability.js';
 
 export function registerThinkSpaceRoutes(
   app: FastifyInstance,
@@ -15,13 +16,19 @@ export function registerThinkSpaceRoutes(
 ): void {
   app.get('/api/v1/thinkspaces', async (req) => {
     await rt.stateVault.hydrate();
-    const { workspaceId } = req.query as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    const thinkspaces = wsId ? rt.store.listThinkSpaces(wsId) : [];
+    const query = req.query as {
+      workspaceId?: string;
+      limit?: string;
+      offset?: string;
+    };
+    const wsId = query.workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const allThinkspaces = wsId ? rt.store.listThinkSpaces(wsId) : [];
+    const { items: thinkspaces, pagination } = paginate(allThinkspaces, query);
     return {
       thinkspaces,
+      pagination,
       persistence: {
-        liveCount: thinkspaces.length,
+        liveCount: allThinkspaces.length,
         persisted: rt.stateVault.status().configured,
         note: 'ThinkSpaces sync to the encrypted GitHub state vault and restore after a host restart when configured.',
         vault: rt.stateVault.status(),

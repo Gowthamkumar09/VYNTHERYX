@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { logEvent } from '../observability.js';
 
 /**
  * Real route-latency collection for the performance agent.
@@ -45,7 +46,13 @@ export function recordRouteLatency(
     try {
       fs.mkdirSync(reportsDir, { recursive: true });
       fs.appendFileSync(routeLatencyPath(reportsDir), `${JSON.stringify(entry)}\n`);
-    } catch { /* latency telemetry must never break a response */ }
+    } catch (err) {
+      // Latency telemetry must never break a response, but a broken
+      // reports dir should not fail silently forever.
+      logEvent('warn', 'route_latency_persist_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 }
 
@@ -60,11 +67,15 @@ export function readPersistedRouteLatency(reportsDir: string): RouteLatencySampl
     const lines = fs.readFileSync(routeLatencyPath(reportsDir), 'utf8')
       .split('\n').filter((l) => l.trim()).slice(-ROUTE_LATENCY_CAP);
     const out: RouteLatencySample[] = [];
+    let malformed = 0;
     for (const line of lines) {
       try {
         const row = JSON.parse(line) as RouteLatencySample;
         if (typeof row.elapsedMs === 'number' && Number.isFinite(row.elapsedMs)) out.push(row);
-      } catch { /* malformed row skipped, not counted */ }
+      } catch { malformed++; /* malformed row skipped, not counted */ }
+    }
+    if (malformed > 0) {
+      logEvent('warn', 'route_latency_rows_malformed', { malformed });
     }
     return out;
   } catch {

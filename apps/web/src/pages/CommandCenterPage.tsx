@@ -41,7 +41,13 @@ export function CommandCenterPage({
     let mounted = true;
     setLoading(true);
     setLocked(false);
-    api.health().then((h) => { if (mounted) setHealth(h); }).catch(() => {});
+    api.health()
+      .then((h) => { if (mounted) setHealth(h); })
+      .catch((err) => {
+        // Health unknown is shown as such; log why instead of hiding it.
+        console.warn('health check failed', err);
+        if (mounted) setHealth(null);
+      });
     api.getWorkspaceMetrics(workspaceId)
       .then((m) => { if (mounted) setMetricsData(m); })
       .catch(() => { if (mounted) setLocked(true); })

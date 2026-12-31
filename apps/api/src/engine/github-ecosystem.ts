@@ -11,6 +11,7 @@ import type {
 } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
 import { buildChildEnv } from '../security/child-env.js';
+import { logEvent } from '../observability.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import {
   assertBranchName,
@@ -255,7 +256,15 @@ export class GithubEcosystemEngine {
         method: 'POST',
         headers,
         body: JSON.stringify(lbl),
-      }).catch(() => {});
+      }).catch((err) => {
+        // Label creation is best-effort, but a persistent failure
+        // (bad token scope) must be visible, not swallowed.
+        logEvent('warn', 'github_label_create_failed', {
+          repo: repoFullName,
+          label: lbl.name,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
     }
   }
 

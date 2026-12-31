@@ -2,6 +2,7 @@ import { CreateGithubIssueSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import { persistedStats } from '../engine/persisted-stats.js';
 import type { VyntheryxRuntime } from '../app.js';
+import { paginate } from '../observability.js';
 
 export function registerEcosystemRoutes(
   app: FastifyInstance,
@@ -79,11 +80,20 @@ export function registerEcosystemRoutes(
   });
 
   app.get('/api/v1/ecosystem/daily/reports', async (req) => {
-    const { workspaceId } = req.query as { workspaceId?: string };
-    const wsId = rt.store.resolveWorkspaceId(workspaceId);
+    const query = req.query as {
+      workspaceId?: string;
+      limit?: string;
+      offset?: string;
+    };
+    const wsId = rt.store.resolveWorkspaceId(query.workspaceId);
     const persisted = persistedStats(rt.config.rootDir);
+    const { items, pagination } = paginate(
+      wsId ? rt.store.listDailyEngineeringReports(wsId) : [],
+      query,
+    );
     return {
-      reports: wsId ? rt.store.listDailyEngineeringReports(wsId) : [],
+      reports: items,
+      pagination,
       // DB report rows reset on restart; committed reports/daily/*.md
       // are the durable fallback (labelled, never passed off as live).
       persistedReports: persisted.dailyReports,
