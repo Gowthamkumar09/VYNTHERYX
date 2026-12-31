@@ -40,9 +40,9 @@ export function planOrchestration(goal: string, agents: AgentCapability[]) {
 // ── 2. Sandbox policy (honest: process isolation, not container) ─────
 export function sandboxPolicy(command: string, args: string[] = []) {
   const plan = sandboxPlan(command, args);
-  return { ...plan, isolation: 'process' as const, networkBlocked: false,
+  return { ...plan, isolation: 'node-permission+loopback-guard' as const, networkBlocked: 'loopback-only (Node preload guard, not kernel namespace)' as const,
     limits: { heapMb: 256, envAllowlist: true, shell: false },
-    honestLimit: 'No container/network isolation on free host; secrets stripped, heap/time capped. Container needs paid/host change.' };
+    honestLimit: 'Node permission model + loopback-only guard; still same-kernel, no container/VM on free host. Hard isolation needs paid/container host.' };
 }
 
 // ── 3. Self-correction: bounded, never repeat same failure ───────────
@@ -90,7 +90,7 @@ export function consolidateMemory(nodes: MemoryNode[], nowMs = Date.now()) {
     kept.push({ ...sorted[0], ageDays: Math.max(0, Math.floor((nowMs - Date.parse(sorted[0].at)) / 86400000)) });
   }
   return { kept, contradictions, droppedDuplicates: nodes.length - kept.length,
-    persistence: 'Repo/GitHub-backed nodes survive restart; operator SQLite nodes reset on free host (labelled, never fabricated back).' };
+    persistence: 'Repo/GitHub-backed nodes survive restart; operator Memory/Cognitive/ThinkSpace/Growth persist via encrypted GitHub state vault when GITHUB_TOKEN + VYNTHERYX_API_TOKEN are configured, otherwise labelled reset.' };
 }
 
 // ── 6. Structured collaboration handoff ──────────────────────────────
@@ -136,7 +136,7 @@ export function securityEngineerReport(files: PatchFile[]) {
   const bySeverity: Record<string, number> = {};
   for (const f of scan.findings) bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
   return { ...scan, bySeverity, verdict: scan.critical > 0 ? 'block' as const : scan.findings.length ? 'revise' as const : 'pass' as const,
-    scope: 'Secret/unsafe-pattern + unpinned-dependency scan. Not a substitute for dependency-vuln DB or container isolation.' };
+    scope: 'Secret/unsafe-pattern scan; dependency SBOM/risk scan is dependencySbomScan(). No live CVE database on free host.' };
 }
 
 // ── 11. Multi-project isolation ──────────────────────────────────────
@@ -166,6 +166,96 @@ export function continuousImprovement(rows: SweepHistoryRow[], attempts: Array<{
       ? 'Insufficient sweep history (<3 runs); collect data before prompt/model changes.'
       : repeated.length ? `Focus next slice on repeated weak agents: ${repeated.join(', ')}.` : 'No repeated weak agent; keep benchmark + sweep evidence before adopting changes.',
   };
+}
+
+
+// ── 1b. Orchestrator execution: dependency order + evidence handoffs ──
+export interface StageResult { key: string; agent: string | null; ok: boolean; summary: string; evidence: string[] }
+export async function executeOrchestration(
+  goal: string,
+  agents: AgentCapability[],
+  runner: (task: ReturnType<typeof planOrchestration>['tasks'][number], prior: StageResult[]) => Promise<{ ok: boolean; summary: string; evidence: string[] }>,
+) {
+  const plan = planOrchestration(goal, agents);
+  const results: StageResult[] = [];
+  const handoffs: unknown[] = [];
+  for (const task of plan.tasks) {
+    const depsOk = task.dependsOn.every((d) => results.find((r) => r.key === d)?.ok);
+    if (!depsOk) {
+      results.push({ key: task.key, agent: task.assignedAgent, ok: false, summary: 'blocked: dependency stage failed', evidence: [] });
+      break;
+    }
+    const out = await runner(task, [...results]);
+    const result: StageResult = { key: task.key, agent: task.assignedAgent, ok: out.ok && out.evidence.length > 0,
+      summary: out.evidence.length ? out.summary : `${out.summary} (rejected: no evidence)`, evidence: out.evidence };
+    results.push(result);
+    const next = plan.tasks[plan.tasks.indexOf(task) + 1];
+    if (result.ok && next?.assignedAgent && task.assignedAgent && next.assignedAgent !== task.assignedAgent) {
+      const h = buildHandoff({ from: task.assignedAgent, to: next.assignedAgent, taskKey: task.key,
+        summary: result.summary, evidence: result.evidence });
+      if (h.ok) handoffs.push(h.handoff);
+    }
+    if (!result.ok) break;
+  }
+  return { plan, results, handoffs, completed: results.length === plan.tasks.length && results.every((r) => r.ok) };
+}
+
+// ── 10b. Dependency SBOM + supply-chain risk scan ─────────────────────
+export interface SbomInput { path: string; packageJsonText: string }
+export function dependencySbomScan(inputs: SbomInput[]) {
+  const components: Array<{ name: string; version: string; scope: string; manifest: string; purl: string }> = [];
+  const findings: Array<{ severity: 'critical' | 'high' | 'medium' | 'low'; rule: string; manifest: string; detail: string }> = [];
+  const versions = new Map<string, Set<string>>();
+  for (const input of inputs.slice(0, 30)) {
+    let pkg: any;
+    try { pkg = JSON.parse(input.packageJsonText); }
+    catch { findings.push({ severity: 'high', rule: 'invalid-manifest', manifest: input.path, detail: 'package.json does not parse' }); continue; }
+    if (!pkg.license && !pkg.licenses) {
+      findings.push({ severity: 'low', rule: 'missing-license-field', manifest: input.path, detail: `${pkg.name ?? input.path} has no license field` });
+    }
+    for (const scope of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+      for (const [name, raw] of Object.entries(pkg[scope] ?? {})) {
+        const version = String(raw);
+        components.push({ name, version, scope, manifest: input.path,
+          purl: `pkg:npm/${encodeURIComponent(name)}@${encodeURIComponent(version)}` });
+        versions.set(name, new Set([...(versions.get(name) ?? []), version]));
+        if (/^(git\+|github:|https?:|file:|link:)/.test(version)) {
+          findings.push({ severity: 'high', rule: 'non-registry-dependency', manifest: input.path, detail: `${name}@${version} bypasses registry integrity` });
+        } else if (/^(\*|latest|x)$/i.test(version.trim())) {
+          findings.push({ severity: 'high', rule: 'unpinned-dependency', manifest: input.path, detail: `${name}@${version} is unpinned` });
+        } else if (/^[\^~]/.test(version.trim())) {
+          findings.push({ severity: 'low', rule: 'range-dependency', manifest: input.path, detail: `${name}@${version} floats within range; lockfile must pin the resolved version` });
+        }
+      }
+    }
+  }
+  for (const [name, vs] of versions) {
+    const exact = [...vs].filter((v) => /^\d+\.\d+\.\d+/.test(v));
+    if (new Set(exact).size > 1) {
+      findings.push({ severity: 'medium', rule: 'duplicate-versions', manifest: '(workspace)', detail: `${name} resolved at ${[...vs].join(', ')}` });
+    }
+  }
+  return {
+    sbom: { bomFormat: 'CycloneDX', specVersion: '1.5', version: 1,
+      metadata: { tools: [{ vendor: 'VYNTHERYX', name: 'dependencySbomScan' }] }, components },
+    components: components.length,
+    findings,
+    verdict: findings.some((f) => f.severity === 'critical' || f.severity === 'high') ? 'revise' as const : 'pass' as const,
+    scope: 'Manifest SBOM + pinning/source/license/duplicate scan. No live CVE database; Dependabot/CodeQL remain the CVE layer (owner workflow).',
+  };
+}
+
+// ── 11b. Project-scoped resource guard ────────────────────────────────
+export function assertProjectAccess<T extends { workspaceId?: string; projectId?: string }>(
+  resource: T | null | undefined,
+  actorProjectId: string,
+): T {
+  if (!resource) throw new Error('Resource not found.');
+  const owner = resource.workspaceId ?? resource.projectId;
+  if (owner && owner !== actorProjectId) {
+    throw new Error('Cross-project access denied (isolation).');
+  }
+  return resource;
 }
 
 export const TOP12 = [

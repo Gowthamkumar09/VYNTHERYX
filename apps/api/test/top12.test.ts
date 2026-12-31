@@ -24,9 +24,9 @@ test('top12: orchestrator assigns by capability with dependencies', () => {
 
 test('top12: sandbox honest isolation + self-correction bounds', () => {
   const s = sandboxPolicy('node', ['-e', '1']);
-  assert.equal(s.isolation, 'process');
-  assert.equal(s.networkBlocked, false);
-  assert.match(s.honestLimit, /No container/);
+  assert.equal(s.isolation, 'node-permission+loopback-guard');
+  assert.match(String(s.networkBlocked), /loopback-only/);
+  assert.match(s.honestLimit, /no container/);
   assert.equal(selfCorrectionDecision([{ error: 'TypeError x 1', patchChanged: true }]).action, 'retry');
   assert.equal(selfCorrectionDecision([
     { error: 'TypeError x 1', patchChanged: true },

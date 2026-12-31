@@ -51,4 +51,21 @@ export function registerDeploymentRoutes(
     });
     return { target };
   });
+
+  app.post('/api/v1/deployment/rollback', async (req) => {
+    const { workspaceId, applicationId, provider } = (req.body || {}) as {
+      workspaceId?: string;
+      applicationId: string;
+      provider: DeploymentTargetDTO['provider'];
+    };
+    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    if (!wsId) throw new Error('Workspace not found');
+    if (!applicationId) throw new Error('applicationId is required');
+    const target = await rt.deployManager.rollbackApplication({
+      workspaceId: wsId,
+      applicationId,
+      provider: provider || 'local_isolated',
+    });
+    return { target };
+  });
 }

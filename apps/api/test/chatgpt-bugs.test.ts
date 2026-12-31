@@ -103,12 +103,13 @@ describe('ChatGPT-review fixes: strict JSON + model cost', () => {
 
 describe('ChatGPT-review fixes: sandbox caps + publisher approval', () => {
   it('sandbox forces heap cap and rejects caller override', () => {
-    const plan = sandboxPlan('node', ['-e', '1']);
+    const plan = sandboxPlan('node', ['script.mjs']);
     assert.equal(plan.allowed, true);
-    assert.equal(plan.effectiveArgs[0], '--max-old-space-size=256');
+    assert.ok(plan.effectiveArgs.includes('--max-old-space-size=256'));
+    assert.ok(plan.effectiveArgs.includes('--permission'));
     assert.equal(plan.resourceLimits.maxOldSpaceMb, 256);
-    assert.match(plan.isolation, /network NOT blocked/);
-    assert.equal(sandboxPlan('node', ['--max-old-space-size=8192', '-e', '1']).allowed, false);
+    assert.match(plan.isolation, /loopback-only/);
+    assert.equal(sandboxPlan('node', ['--max-old-space-size=8192', 'script.mjs']).allowed, false);
   });
 
   it('publisher approval gate skips unapproved slug with zero API calls', async () => {

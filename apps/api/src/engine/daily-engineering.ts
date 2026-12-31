@@ -94,6 +94,8 @@ import { recordSweep, sweepHistorySummary } from './sweep-history.js';
 import { loadScoutState, runIssueScout } from './issue-scout.js';
 import { formatFailureTrace } from './failure-traces.js';
 import { buildChildEnv } from '../security/child-env.js';
+import { continuousImprovement, dependencySbomScan, planOrchestration, selfCorrectionDecision } from './top12.js';
+import { readSweepHistory } from './sweep-history.js';
 import {
   claimQueuedMissions,
   missionAuditPath,
@@ -1232,6 +1234,22 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           }
         }
 
+        // Top-12 orchestrator wiring: capability-scored stage plan for
+        // this task feeds the patch prompt; independent QA evidence
+        // (diff/tests/typecheck/artifact) still decides shipping.
+        try {
+          const plan = planOrchestration(task.title, [
+            { slug: task.assignedAgent, skills: [task.category, 'code', 'backend', 'frontend'] },
+            { slug: 'testing-agent', skills: ['testing', 'qa'] },
+            { slug: 'security-agent', skills: ['security', 'qa'] },
+            { slug: 'software-architect', skills: ['architecture', 'design', 'research', 'analysis'] },
+            { slug: 'devops-agent', skills: ['devops', 'deployment', 'release'] },
+          ]);
+          const stageLine = plan.tasks.map((t) => `${t.key}:${t.assignedAgent ?? 'unassigned'}`).join(' -> ');
+          advancedGuidance = [advancedGuidance, `Orchestrator plan: ${stageLine}. Self-correction is bounded (no same-failure repeat); QA rejects missing evidence.`]
+            .filter(Boolean).join('\n');
+        } catch { /* planning must never block a task */ }
+
         const backups = new Map<string, string | null>();
         // ML dataset row for the current attempt; filled as stages pass.
         let attemptCtx: {
@@ -2075,6 +2093,17 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
         `## Core Agents\n${coreReportLine}`,
         `## All 25 Agents (real-data sweep)\n${allAgentsSection}`,
         `## Advanced Features\nDebate/security scans: ${securityScans} patch(es) scanned; memory recalls: ${memoryRecalls}. ${debateLines.length ? debateLines.join(' · ') : 'No debate votes this run.'} Smart router, auto-tests, self-healing CI, PR reviewer, mission control, multi-repo and release drafts are available via /api/v1/advanced/* (operator-only writes; see docs/ADVANCED_FEATURES.md).`,
+        `## Top-12 Systems\n${(() => {
+          try {
+            const improvement = continuousImprovement(readSweepHistory(this.config.reportsDir), finalMlHistory);
+            const manifests = ['package.json', 'apps/api/package.json', 'apps/web/package.json', 'packages/shared/package.json']
+              .map((rel) => { try { return { path: rel, packageJsonText: fs.readFileSync(path.join(this.config.rootDir, rel), 'utf8') }; } catch { return null; } })
+              .filter(Boolean) as Array<{ path: string; packageJsonText: string }>;
+            const sbom = dependencySbomScan(manifests);
+            const correction = selfCorrectionDecision([], 2);
+            return `Orchestrator/QA/self-correction wired into task prompts and repair bounds (next repair: ${correction.action}). Improvement: ${improvement.recommendation} Dependency SBOM: ${sbom.components} component(s), ${sbom.findings.length} finding(s), verdict ${sbom.verdict} (no live CVE DB). Sandbox: Node permission model + loopback-only guard, same-kernel limit named.`;
+          } catch { return 'Top-12 summary unavailable this run.'; }
+        })()}`,
         `## ML Patch Predictor\n${mlReportLine}`,
         failedOperations.length > 0
           ? `## Failed Operations\n${failedOperations.map((f) => `- ${f}`).join('\n')}`

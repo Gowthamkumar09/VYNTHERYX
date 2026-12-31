@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   analyzeVisualQa, callPlugin, clearTracesForTest, dependencyUpgradePlan,
   draftDemoSocial, fineTuneDataset, listPlugins, nextLevelStatus,
@@ -27,8 +30,11 @@ test('multi-round debate bounded, security veto holds', async () => {
 test('sandbox plan allowlist + runner strips secrets', async () => {
   assert.equal(sandboxPlan('rm', ['-rf', '/']).allowed, false);
   assert.equal(sandboxPlan('node', ['-e', '1\nevil']).allowed, false);
-  const root = process.cwd();
-  const r = await runSandboxed({ command: 'node', args: ['-e', 'console.log(Object.keys(process.env).filter(k=>k.includes("API_KEY")).length===0 ? "no-secret" : "leaked")'], cwd: root, repoRoot: root, timeoutMs: 5000 });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vynth-next-level-'));
+  const script = path.join(root, 'probe.mjs');
+  fs.writeFileSync(script, 'console.log(Object.keys(process.env).filter(k=>k.includes("API_KEY")).length===0 ? "no-secret" : "leaked")');
+  const r = await runSandboxed({ command: 'node', args: [script], cwd: root, repoRoot: root, timeoutMs: 5000 });
+  fs.rmSync(root, { recursive: true, force: true });
   assert.equal(r.ok, true);
   assert.match(r.stdoutTail, /no-secret/);
 });

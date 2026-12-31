@@ -7,12 +7,14 @@ import type { VyntheryxStore } from '../db/repositories.js';
 import { buildChildEnv } from '../security/child-env.js';
 import { fetchPublicUrl, readResponseTextCapped } from '../security/ssrf.js';
 import { redactSecrets, safeResolveWithin } from '../security/validation.js';
+import { nodeSandboxArgs } from '../security/sandbox-guard.js';
 
 interface RunningProcess {
   appId: string;
   port: number;
   proc: ChildProcess;
   logs: string[];
+  expiry?: NodeJS.Timeout;
 }
 
 async function isPortFree(port: number): Promise<boolean> {
@@ -84,8 +86,16 @@ export class AppRunner {
       if (logs.length > 200) logs.splice(0, logs.length - 200);
     };
 
-    const proc = spawn(process.execPath, ['--max-old-space-size=256', entryFile], {
+    const proc = spawn(process.execPath, [
+      ...nodeSandboxArgs({
+        readPaths: [app.rootPath],
+        writePaths: [app.rootPath, process.env.TMPDIR || '/tmp'],
+        heapMb: 256,
+      }),
+      entryFile,
+    ], {
       cwd: app.rootPath,
+      detached: process.platform !== 'win32',
       // Allowlist env only: generated apps never see host secrets.
       env: buildChildEnv({
         PORT: String(port),
@@ -99,9 +109,13 @@ export class AppRunner {
     proc.stderr?.on('data', appendLog);
 
     const record: RunningProcess = { appId, port, proc, logs };
+    // Preview lifetime cap: generated code never runs forever on the host.
+    record.expiry = setTimeout(() => { void this.stopApp(appId); }, 30 * 60_000);
+    record.expiry.unref();
     this.processes.set(appId, record);
 
     proc.once('exit', (code) => {
+      if (record.expiry) clearTimeout(record.expiry);
       this.processes.delete(appId);
       const latest = this.store.getApplication(appId);
       if (latest && latest.deploymentStatus === 'running_local') {
@@ -115,7 +129,8 @@ export class AppRunner {
 
     const healthy = await waitForHealth(port, 7000);
     if (!healthy) {
-      proc.kill();
+      if (record.expiry) clearTimeout(record.expiry);
+      this.killTree(proc, 'SIGKILL');
       this.processes.delete(appId);
       const updated = this.store.updateApplication(appId, {
         deploymentStatus: 'failed',
@@ -148,8 +163,9 @@ export class AppRunner {
   async stopApp(appId: string): Promise<GeneratedApplicationDTO | null> {
     const running = this.processes.get(appId);
     if (running) {
-      running.proc.kill('SIGTERM');
-      setTimeout(() => { try { running.proc.kill('SIGKILL'); } catch { /* already gone */ } }, 3000).unref();
+      if (running.expiry) clearTimeout(running.expiry);
+      this.killTree(running.proc, 'SIGTERM');
+      setTimeout(() => this.killTree(running.proc, 'SIGKILL'), 3000).unref();
       this.processes.delete(appId);
     }
     const updated = this.store.updateApplication(appId, {
@@ -167,6 +183,13 @@ export class AppRunner {
       });
     }
     return updated;
+  }
+
+  private killTree(proc: ChildProcess, signal: NodeJS.Signals): void {
+    try {
+      if (process.platform !== 'win32' && proc.pid) process.kill(-proc.pid, signal);
+      else proc.kill(signal);
+    } catch { try { proc.kill(signal); } catch { /* already gone */ } }
   }
 
   getLogs(appId: string): string[] {

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { redactAdvancedText, runDebate, type DebateResult, type DebateVote } from './advanced.js';
+import { networkGuardPath, nodeSandboxArgs, SANDBOX_ISOLATION_NOTE } from '../security/sandbox-guard.js';
 import { textEmbedding, type PatchAttemptRow } from './patch-ml.js';
 
 /**
@@ -76,37 +77,72 @@ export async function runMultiRoundDebate(params: {
 // timeout + output cap, cwd must stay inside repo. Honest limit: process
 // isolation only — not a container/VM; network is not blocked by Node.
 const SANDBOX_COMMANDS = new Set(['node', 'npm']);
+const NPM_ALLOWED = new Set(['test', 'run', 'run-script']);
+const NODE_DENIED_FLAGS = [
+  '-e', '--eval', '-p', '--print', '--import', '--require', '-r',
+  '--inspect', '--inspect-brk', '--permission', '--experimental-permission',
+  '--allow-fs-read', '--allow-fs-write', '--allow-child-process',
+  '--allow-worker', '--allow-addons', '--loader', '--experimental-loader',
+  '--input-type', '--max-old-space-size',
+];
 export const SANDBOX_MAX_OLD_SPACE_MB = 256;
 export interface SandboxResult { ok: boolean; exitCode: number | null; timedOut: boolean; stdoutTail: string; stderrTail: string; durationMs: number; note: string }
-export function sandboxPlan(command: string, args: string[] = []) {
+export function sandboxPlan(command: string, args: string[] = [], opts: { cwd?: string; repoRoot?: string } = {}) {
   const clean = args.slice(0, 20);
-  // Resource cap is forced, not caller-tunable: a caller-supplied
-  // --max-old-space-size (or NODE_OPTIONS via env, never passed through)
-  // must not raise the heap ceiling.
-  const allowed = SANDBOX_COMMANDS.has(command) &&
-    clean.every((a) => !/[\0\n\r]/.test(a) && !a.startsWith('--max-old-space-size'));
-  const effectiveArgs = command === 'node'
-    ? [`--max-old-space-size=${SANDBOX_MAX_OLD_SPACE_MB}`, ...clean]
-    : clean;
-  return { allowed, command, args: clean, effectiveArgs, envKeys: ['PATH', 'HOME', 'TMPDIR', 'LANG'], timeoutMs: 120_000, outputCapChars: 20_000, resourceLimits: { maxOldSpaceMb: SANDBOX_MAX_OLD_SPACE_MB, timeoutMs: 120_000, outputCapChars: 20_000 }, isolation: 'process-only (not container/VM); secrets + NODE_OPTIONS stripped from env; heap capped 256MB; network NOT blocked — do not run untrusted code expecting network isolation' };
+  const deniedFlag = clean.some((a) => NODE_DENIED_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)));
+  const npmOk = command !== 'npm' || (NPM_ALLOWED.has(clean[0] ?? '') &&
+    !clean.some((a) => /^(install|i|ci|exec|publish|link|rebuild)$/.test(a)));
+  const allowed = SANDBOX_COMMANDS.has(command) && !deniedFlag && npmOk &&
+    clean.every((a) => !/[\0\n\r]/.test(a));
+  const cwd = path.resolve(opts.cwd ?? process.cwd());
+  const repoRoot = path.resolve(opts.repoRoot ?? cwd);
+  const guardArgs = nodeSandboxArgs({
+    readPaths: [repoRoot],
+    writePaths: [cwd, process.env.TMPDIR || '/tmp'],
+    heapMb: SANDBOX_MAX_OLD_SPACE_MB,
+  });
+  const effectiveArgs = command === 'node' ? [...guardArgs, ...clean] : clean;
+  return { allowed, command, args: clean, effectiveArgs, envKeys: ['PATH', 'HOME', 'TMPDIR', 'LANG'], timeoutMs: 120_000, outputCapChars: 20_000,
+    resourceLimits: { maxOldSpaceMb: SANDBOX_MAX_OLD_SPACE_MB, timeoutMs: 120_000, outputCapChars: 20_000, processGroupKill: true },
+    networkGuard: command === 'node' ? 'loopback-only preload' : 'loopback-only NODE_OPTIONS preload for npm-spawned Node',
+    isolation: SANDBOX_ISOLATION_NOTE };
 }
 export async function runSandboxed(params: { command: string; args?: string[]; cwd: string; repoRoot: string; timeoutMs?: number }): Promise<SandboxResult> {
   const started = Date.now();
-  const plan = sandboxPlan(params.command, params.args ?? []);
-  const cwd = path.resolve(params.cwd);
-  if (!plan.allowed || !cwd.startsWith(path.resolve(params.repoRoot))) {
-    return { ok: false, exitCode: null, timedOut: false, stdoutTail: '', stderrTail: 'sandbox: command not allowlisted or cwd outside repo', durationMs: 0, note: plan.isolation };
+  const plan = sandboxPlan(params.command, params.args ?? [], { cwd: params.cwd, repoRoot: params.repoRoot });
+  const repoRoot = path.resolve(params.repoRoot);
+  let cwd = path.resolve(params.cwd);
+  try { cwd = fs.realpathSync(cwd); } catch { /* existence checked by spawn */ }
+  let realRoot = repoRoot;
+  try { realRoot = fs.realpathSync(repoRoot); } catch { /* keep resolved */ }
+  const inside = cwd === realRoot || cwd.startsWith(realRoot + path.sep);
+  // Node entrypoint (first non-flag arg) must also stay inside the repo.
+  const entry = params.command === 'node' ? (params.args ?? []).find((a) => !a.startsWith('-')) : undefined;
+  const entryInside = !entry || (() => {
+    const full = path.resolve(cwd, entry);
+    return full === realRoot || full.startsWith(realRoot + path.sep);
+  })();
+  if (!plan.allowed || !inside || !entryInside) {
+    return { ok: false, exitCode: null, timedOut: false, stdoutTail: '', stderrTail: 'sandbox: command/flags not allowlisted or cwd/entrypoint outside repo', durationMs: 0, note: plan.isolation };
   }
   const env: NodeJS.ProcessEnv = {};
   for (const k of plan.envKeys) if (process.env[k]) env[k] = process.env[k];
   env.CI = '1'; env.NO_COLOR = '1';
-  // Controlled value only (parent NODE_OPTIONS is never inherited): caps
-  // npm-spawned node heaps the same way the node flag caps direct runs.
-  env.NODE_OPTIONS = `--max-old-space-size=${SANDBOX_MAX_OLD_SPACE_MB}`;
+  // Controlled value only (parent NODE_OPTIONS never inherited). For npm,
+  // spawned Node processes inherit the heap cap + loopback network guard;
+  // npm itself cannot use --permission because it must spawn scripts.
+  const guardImport = networkGuardPath();
+  env.NODE_OPTIONS = `--max-old-space-size=${SANDBOX_MAX_OLD_SPACE_MB}${params.command === 'npm' && guardImport ? ` --import=${guardImport}` : ''}`;
   return new Promise((resolve) => {
-    const child = spawn(params.command, plan.effectiveArgs, { cwd, env, shell: false });
+    const child = spawn(params.command, plan.effectiveArgs, { cwd, env, shell: false, detached: process.platform !== 'win32' });
     let out = '', err = '', timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, clamp(params.timeoutMs ?? 120_000, 1_000, 300_000));
+    const killTree = () => {
+      try {
+        if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
+    };
+    const timer = setTimeout(() => { timedOut = true; killTree(); }, clamp(params.timeoutMs ?? 120_000, 1_000, 300_000));
     child.stdout.on('data', (d) => { out = (out + d).slice(-20_000); });
     child.stderr.on('data', (d) => { err = (err + d).slice(-20_000); });
     child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, exitCode: null, timedOut, stdoutTail: redactAdvancedText(out), stderrTail: redactAdvancedText(String(e)), durationMs: Date.now() - started, note: plan.isolation }); });

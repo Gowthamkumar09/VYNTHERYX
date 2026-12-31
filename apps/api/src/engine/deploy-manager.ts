@@ -3,8 +3,12 @@ import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
 import { fetchPublicUrl, readResponseTextCapped } from '../security/ssrf.js';
+import { assertProjectAccess } from './top12.js';
 
 export class DeployManagerEngine {
+  /** Last healthy target per app+provider, for safe rollback execution. */
+  private readonly previousHealthy = new Map<string, { status: string; liveUrl: string | null; note: string }>();
+
   constructor(
     private readonly store: VyntheryxStore,
     private readonly runner: AppRunner,
@@ -66,8 +70,17 @@ export class DeployManagerEngine {
     applicationId: string;
     provider: DeploymentTargetDTO['provider'];
   }): Promise<DeploymentTargetDTO> {
-    const app = this.store.getApplication(params.applicationId);
-    if (!app) throw new Error(`Application "${params.applicationId}" not found.`);
+    const app = assertProjectAccess(
+      this.store.getApplication(params.applicationId),
+      params.workspaceId,
+    );
+    const prior = this.store.listDeploymentTargets(params.workspaceId)
+      .find((t) => t.applicationId === app.id && t.provider === params.provider);
+    if (prior?.status === 'deployed') {
+      this.previousHealthy.set(`${app.id}:${params.provider}`, {
+        status: prior.status, liveUrl: prior.liveUrl, note: prior.note,
+      });
+    }
 
     if (app.buildStatus !== 'passed' || app.testStatus !== 'passed') {
       return this.store.upsertDeploymentTarget({
@@ -198,6 +211,69 @@ export class DeployManagerEngine {
       note: data.url
         ? `Webhook accepted; live URL reported at ${data.url}`
         : `Webhook accepted (HTTP ${res.status}); awaiting provider build completion.`,
+    });
+  }
+
+  /**
+   * Safe rollback execution. Local: stop the preview process and restore
+   * the recorded healthy target state. Cloud: POST the provider rollback
+   * hook only when explicitly configured (env); otherwise hold with the
+   * exact blocker instead of pretending a rollback happened.
+   */
+  async rollbackApplication(params: {
+    workspaceId: string;
+    applicationId: string;
+    provider: DeploymentTargetDTO['provider'];
+  }): Promise<DeploymentTargetDTO> {
+    const app = assertProjectAccess(
+      this.store.getApplication(params.applicationId),
+      params.workspaceId,
+    );
+    const previous = this.previousHealthy.get(`${app.id}:${params.provider}`);
+    if (params.provider === 'local_isolated') {
+      await this.runner.stopApp(app.id);
+      const target = this.store.upsertDeploymentTarget({
+        workspaceId: params.workspaceId,
+        applicationId: app.id,
+        provider: params.provider,
+        status: previous ? 'ready' : 'failed',
+        liveUrl: null,
+        note: previous
+          ? `Rollback executed: preview stopped; previous healthy state recorded (${previous.liveUrl ?? 'local'}). Redeploy to restore service.`
+          : 'Rollback executed: preview stopped. No previous healthy target was recorded.',
+      });
+      this.store.appendExecutionEvent({
+        workspaceId: params.workspaceId, sourceType: 'deployment', sourceId: app.id,
+        eventType: 'deployment.rollback', payload: { provider: params.provider, hadPrevious: Boolean(previous) },
+      });
+      return target;
+    }
+    const hook = process.env[`${params.provider.toUpperCase()}_ROLLBACK_HOOK_URL`];
+    if (!hook) {
+      return this.store.upsertDeploymentTarget({
+        workspaceId: params.workspaceId,
+        applicationId: app.id,
+        provider: params.provider,
+        status: 'failed',
+        note: `Rollback held: ${params.provider.toUpperCase()}_ROLLBACK_HOOK_URL is not configured, so no provider rollback was executed. Configure the provider rollback hook or roll back in the provider dashboard.`,
+      });
+    }
+    const { res } = await fetchPublicUrl(hook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'VYNTHERYX', action: 'rollback', application: app.slug }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) await readResponseTextCapped(res, 8192).catch(() => undefined);
+    return this.store.upsertDeploymentTarget({
+      workspaceId: params.workspaceId,
+      applicationId: app.id,
+      provider: params.provider,
+      status: res.ok ? 'deploying' : 'failed',
+      liveUrl: previous?.liveUrl ?? null,
+      note: res.ok
+        ? 'Rollback hook accepted by provider; awaiting provider completion.'
+        : `Rollback hook returned HTTP ${res.status}; no rollback confirmed.`,
     });
   }
 }

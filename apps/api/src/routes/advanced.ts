@@ -36,7 +36,7 @@ import {
   runIssueScout,
 } from '../engine/issue-scout.js';
 import { loadAlwaysOnState } from '../engine/always-on.js';
-import { TOP12, continuousImprovement, dashboardSnapshot, devopsDecision, independentQaGate, planOrchestration, routeModel, selfCorrectionDecision } from '../engine/top12.js';
+import { TOP12, buildHandoff, continuousImprovement, dashboardSnapshot, dependencySbomScan, devopsDecision, independentQaGate, planOrchestration, projectAccessGuard, routeModel, sandboxPolicy, securityEngineerReport, selfCorrectionDecision } from '../engine/top12.js';
 import { readSweepHistory } from '../engine/sweep-history.js';
 import { persistedObservability } from '../engine/repo-history.js';
 import {
@@ -116,7 +116,15 @@ export function registerAdvancedRoutes(
           heartbeatAt: alwaysOn.heartbeatAt || null, lastError: alwaysOn.lastError,
         }),
         improvement: continuousImprovement(readSweepHistory(rt.config.reportsDir), loadAttempts(rt.config.reportsDir)),
-        honestLimits: 'Sandbox is process isolation (no container/network block on free host); operator state persists via encrypted GitHub state vault (see docs/STATE_VAULT.md).',
+        sandbox: sandboxPolicy('node', ['--version']),
+        dependencySbom: (() => {
+          const manifests = ['package.json', 'apps/api/package.json', 'apps/web/package.json', 'packages/shared/package.json']
+            .map((rel) => ({ path: rel, packageJsonText: (() => { try { return fs.readFileSync(path.join(repoRoot, rel), 'utf8'); } catch { return ''; } })() }))
+            .filter((m) => m.packageJsonText);
+          const scan = dependencySbomScan(manifests);
+          return { components: scan.components, findings: scan.findings, verdict: scan.verdict, scope: scan.scope };
+        })(),
+        honestLimits: 'Sandbox is Node permission model + loopback-only network guard (same-kernel, no container/VM on free host); operator state persists via encrypted GitHub state vault when configured (see docs/STATE_VAULT.md).',
       },
       note: 'Controls are operator-only; visitors see this status only.',
     };
@@ -132,6 +140,11 @@ export function registerAdvancedRoutes(
       router: Array.isArray(b.models) ? routeModel(b.models.slice(0, 20), b.task ?? { complexity: 'medium' }) : null,
       selfCorrection: Array.isArray(b.attempts) ? selfCorrectionDecision(b.attempts.slice(0, 10), b.maxAttempts) : null,
       devops: b.devops ? devopsDecision(b.devops) : null,
+      handoff: b.handoff ? buildHandoff(b.handoff) : null,
+      security: Array.isArray(b.files) ? securityEngineerReport(b.files.slice(0, 50)) : null,
+      sbom: Array.isArray(b.manifests) ? dependencySbomScan(b.manifests.slice(0, 30)) : null,
+      projectGuard: b.projectGuard ? projectAccessGuard(b.projectGuard) : null,
+      sandbox: b.sandbox ? sandboxPolicy(String(b.sandbox.command ?? 'node'), Array.isArray(b.sandbox.args) ? b.sandbox.args.slice(0, 20) : []) : null,
     };
   });
 
