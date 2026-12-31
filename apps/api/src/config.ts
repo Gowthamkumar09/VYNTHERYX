@@ -54,6 +54,13 @@ export interface AppRepoConfig {
   pat: string;
   /** VYNTHERYX_GITHUB_OWNER; empty = derive from the main repo full name. */
   owner: string;
+  /**
+   * VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=1: publish only slugs explicitly
+   * approved via VYNTHERYX_PUBLISH_APPROVED_SLUGS (comma-separated).
+   * Default off = current autonomous behaviour after quality gates.
+   */
+  requireApproval?: boolean;
+  approvedSlugs?: string[];
 }
 
 export interface AppConfig {
@@ -207,6 +214,9 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       enabled: parseBooleanEnv(process.env.VYNTHERYX_CREATE_APP_REPOS),
       pat: (process.env.VYNTHERYX_GITHUB_PAT || '').trim(),
       owner: (process.env.VYNTHERYX_GITHUB_OWNER || '').trim(),
+      requireApproval: parseBooleanEnv(process.env.VYNTHERYX_PUBLISH_REQUIRE_APPROVAL),
+      approvedSlugs: (process.env.VYNTHERYX_PUBLISH_APPROVED_SLUGS || '')
+        .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
     },
     envProviders: {
       groqApiKey: (process.env.GROQ_API_KEY || '').trim() || '',

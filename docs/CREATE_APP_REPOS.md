@@ -105,6 +105,22 @@ VYNTHERYX_GITHUB_PAT=<your token, only in .env / host env, never in git>
 # VYNTHERYX_GITHUB_OWNER=Gowthamkumar09
 ```
 
+## Optional operator approval gate
+
+By default a verified app that passes guardrails + the publish quality
+gate is published autonomously. To require explicit human approval per
+app, set:
+
+```bash
+VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=1
+VYNTHERYX_PUBLISH_APPROVED_SLUGS=my-app,other-app
+```
+
+Unapproved slugs are skipped before any GitHub API call, with the reason
+in the daily report. PAT scope stays least-privilege either way:
+fine-grained, Administration + Contents read/write, Metadata read-only,
+90-day expiry — never a broad classic token, never pasted in chat/git.
+
 ## Turning it off
 
 Set the `VYNTHERYX_CREATE_APP_REPOS` variable to `0` (or delete it).

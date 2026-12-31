@@ -634,20 +634,18 @@ Mandatory files:
             },
           },
         },
-        required: [
-          'name',
-          'slug',
-          'description',
-          'category',
-          'language',
-          'techStack',
-          'readmeMarkdown',
-          'files',
-        ],
+        // Only essential fields are schema-required. generateJson is
+        // strict now, so fields this caller can default explicitly
+        // (language/category/techStack/readme) are optional here and
+        // normalised below — never accepted via invalid JSON.
+        required: ['name', 'slug', 'description', 'files'],
       },
     });
 
     const bp = blueprintRes.data;
+    bp.category = bp.category || input.category || 'SaaS Platform';
+    bp.techStack = Array.isArray(bp.techStack) ? bp.techStack : [];
+    bp.readmeMarkdown = bp.readmeMarkdown || '';
     const resolvedLang =
       requestedLang !== 'auto' && requestedLang !== 'typescript'
         ? requestedLang

@@ -358,7 +358,7 @@ export function OperationsCenterPage({
                     </div>
                   </div>
                   <div className="rounded-xl bg-[#07090F] border border-slate-800 p-2.5">
-                    <div className="text-slate-500 text-[10px]">Est. Cost (USD)</div>
+                    <div className="text-slate-500 text-[10px]">Estimated cost (USD, model-rate estimate)</div>
                     <div className="text-emerald-300 font-semibold mt-0.5">
                       ${providerUsage.estimatedCostUsd.toFixed(4)}
                     </div>

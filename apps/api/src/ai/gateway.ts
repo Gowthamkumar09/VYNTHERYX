@@ -204,16 +204,41 @@ export interface ProviderUsageMetrics {
   >;
 }
 
-function estimateCallCostUsd(
+/**
+ * Indicative per-model rates, USD per 1M tokens [in, out]. Estimates only:
+ * free tiers often cost $0 and providers change pricing, so the UI labels
+ * every figure "estimated". Unknown models fall back to a labelled blend.
+ */
+const MODEL_COST_RATES: Array<[RegExp, number, number]> = [
+  [/gpt-oss/i, 0.15, 0.6],
+  [/llama-3\.3-70b|llama-3\.1-70b/i, 0.59, 0.79],
+  [/llama-3\.1-8b|llama-3\.2/i, 0.05, 0.08],
+  [/gemini.*flash/i, 0.3, 2.5],
+  [/gemini/i, 1.25, 10],
+  [/gpt-4o-mini/i, 0.15, 0.6],
+  [/gpt-4o/i, 2.5, 10],
+  [/gpt-4\.1-mini/i, 0.4, 1.6],
+  [/gpt-4\.1/i, 2, 8],
+  [/claude.*haiku/i, 1, 5],
+  [/claude.*sonnet/i, 3, 15],
+  [/claude.*opus/i, 15, 75],
+  [/mistral.*small/i, 0.1, 0.3],
+  [/mistral|mixtral/i, 0.7, 0.7],
+  [/qwen/i, 0.2, 0.6],
+  [/openrouter\/free|:free$/i, 0, 0],
+];
+export function estimateCallCostUsd(
   providerType: ProviderType,
   tokensIn: number,
   tokensOut: number,
+  model = '',
 ): number {
   if (providerType === 'ollama') return 0;
-  // Conservative indicative blend ($0.15/1M in, $0.60/1M out for flash/mini tiers; adjusted for larger tiers)
-  const inRate = providerType === 'gemini' ? 0.00000025 : 0.0000015;
-  const outRate = providerType === 'gemini' ? 0.000001 : 0.000005;
-  return Number((tokensIn * inRate + tokensOut * outRate).toFixed(6));
+  const hit = MODEL_COST_RATES.find(([re]) => re.test(model));
+  const [inPerM, outPerM] = hit
+    ? [hit[1], hit[2]]
+    : providerType === 'gemini' ? [0.25, 1] : [1.5, 5];
+  return Number(((tokensIn * inPerM + tokensOut * outPerM) / 1_000_000).toFixed(6));
 }
 
 export class ModelGateway {
@@ -582,6 +607,7 @@ export class ModelGateway {
       provider.type,
       result.tokensIn,
       result.tokensOut,
+      result.model || provider.defaultModel,
     );
     this.telemetry.estimatedCostUsd = Number(
       (this.telemetry.estimatedCostUsd + cost).toFixed(6),
@@ -613,7 +639,6 @@ export class ModelGateway {
     // of the same mistake), with a stricter reminder naming the errors.
     const excluded: string[] = [];
     let lastError: Error | null = null;
-    let lastParsed: { data: T; raw: GenerateResult; provider: ResolvedProvider } | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       let res;
       try {
@@ -627,18 +652,15 @@ export class ModelGateway {
         ],
         });
       } catch (err) {
-        // Fallbacks all failed: a parsed-but-imperfect reply from an
-        // earlier provider still beats failing the whole task.
-        if (lastParsed) return lastParsed;
-        throw err;
+        // Never substitute schema-invalid JSON from an earlier attempt:
+        // downstream code trusts the schema. Surface the failure; callers
+        // that can tolerate missing fields define explicit defaults.
+        throw lastError ?? err;
       }
       try {
         const data = extractJsonObject<T>(res.text);
         const errors = validateJsonAgainstSchema(data, options.jsonSchema);
         if (errors.length > 0) {
-          // Retry on another provider, but keep the parsed result: callers
-          // default some schema-required fields, so best-effort beats failing.
-          lastParsed = { data, raw: res, provider: res.provider };
           throw new Error(`JSON schema validation failed: ${errors.join('; ')}`);
         }
         return { data, raw: res, provider: res.provider };
@@ -652,7 +674,6 @@ export class ModelGateway {
         }
       }
     }
-    if (lastParsed) return lastParsed;
     throw lastError ?? new Error('Model did not return valid JSON');
   }
 

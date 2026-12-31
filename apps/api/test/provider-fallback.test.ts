@@ -110,7 +110,7 @@ describe('9-provider fallback chain', () => {
     assert.equal(provider.id, 'env_gemini');
   });
 
-  it('generateJson returns parsed-but-imperfect JSON when fallbacks all fail', async () => {
+  it('generateJson never returns schema-invalid JSON when fallbacks all fail', async () => {
     const calls: string[] = [];
     const down = new Error('401 invalid api key');
     const gw = gatewayWith({
@@ -119,16 +119,17 @@ describe('9-provider fallback chain', () => {
       env_mistral: down, env_openrouter: down, env_together: down,
       env_sambanova: down, env_huggingface: down,
     }, calls);
-    const { data, provider } = await gw.generateJson<{ name: string }>({
-      messages: msg,
-      jsonSchema: {
-        type: 'object',
-        required: ['name', 'count'],
-        properties: { name: { type: 'string' }, count: { type: 'number' } },
-      },
-    });
-    assert.equal(data.name, 'x');
-    assert.equal(provider.id, 'env_groq');
+    await assert.rejects(
+      gw.generateJson<{ name: string }>({
+        messages: msg,
+        jsonSchema: {
+          type: 'object',
+          required: ['name', 'count'],
+          properties: { name: { type: 'string' }, count: { type: 'number' } },
+        },
+      }),
+      /schema validation failed.*count/,
+    );
   });
 
   it('classifies errors and validates schema shapes', () => {

@@ -76,10 +76,19 @@ export async function runMultiRoundDebate(params: {
 // timeout + output cap, cwd must stay inside repo. Honest limit: process
 // isolation only — not a container/VM; network is not blocked by Node.
 const SANDBOX_COMMANDS = new Set(['node', 'npm']);
+export const SANDBOX_MAX_OLD_SPACE_MB = 256;
 export interface SandboxResult { ok: boolean; exitCode: number | null; timedOut: boolean; stdoutTail: string; stderrTail: string; durationMs: number; note: string }
 export function sandboxPlan(command: string, args: string[] = []) {
-  const allowed = SANDBOX_COMMANDS.has(command) && args.every((a) => !/[\0\n\r]/.test(a)) // shell:false, metachars are inert;
-  return { allowed, command, args: args.slice(0, 10), envKeys: ['PATH', 'HOME', 'TMPDIR', 'LANG'], timeoutMs: 120_000, outputCapChars: 20_000, isolation: 'process-only (not container/VM); secrets stripped from env; network not blocked' };
+  const clean = args.slice(0, 20);
+  // Resource cap is forced, not caller-tunable: a caller-supplied
+  // --max-old-space-size (or NODE_OPTIONS via env, never passed through)
+  // must not raise the heap ceiling.
+  const allowed = SANDBOX_COMMANDS.has(command) &&
+    clean.every((a) => !/[\0\n\r]/.test(a) && !a.startsWith('--max-old-space-size'));
+  const effectiveArgs = command === 'node'
+    ? [`--max-old-space-size=${SANDBOX_MAX_OLD_SPACE_MB}`, ...clean]
+    : clean;
+  return { allowed, command, args: clean, effectiveArgs, envKeys: ['PATH', 'HOME', 'TMPDIR', 'LANG'], timeoutMs: 120_000, outputCapChars: 20_000, resourceLimits: { maxOldSpaceMb: SANDBOX_MAX_OLD_SPACE_MB, timeoutMs: 120_000, outputCapChars: 20_000 }, isolation: 'process-only (not container/VM); secrets + NODE_OPTIONS stripped from env; heap capped 256MB; network NOT blocked — do not run untrusted code expecting network isolation' };
 }
 export async function runSandboxed(params: { command: string; args?: string[]; cwd: string; repoRoot: string; timeoutMs?: number }): Promise<SandboxResult> {
   const started = Date.now();
@@ -91,8 +100,11 @@ export async function runSandboxed(params: { command: string; args?: string[]; c
   const env: NodeJS.ProcessEnv = {};
   for (const k of plan.envKeys) if (process.env[k]) env[k] = process.env[k];
   env.CI = '1'; env.NO_COLOR = '1';
+  // Controlled value only (parent NODE_OPTIONS is never inherited): caps
+  // npm-spawned node heaps the same way the node flag caps direct runs.
+  env.NODE_OPTIONS = `--max-old-space-size=${SANDBOX_MAX_OLD_SPACE_MB}`;
   return new Promise((resolve) => {
-    const child = spawn(params.command, plan.args, { cwd, env, shell: false });
+    const child = spawn(params.command, plan.effectiveArgs, { cwd, env, shell: false });
     let out = '', err = '', timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, clamp(params.timeoutMs ?? 120_000, 1_000, 300_000));
     child.stdout.on('data', (d) => { out = (out + d).slice(-20_000); });

@@ -37,7 +37,7 @@ export function ObservabilityPage() {
         ['Failure lessons stored', String(persisted.failures?.count ?? 0)],
         ['Live trace events (this process)', String(report?.totalEvents ?? 0)],
         ['Live success rate', report?.totalEvents ? `${Math.round((report.successRate ?? 0) * 100)}%` : 'no live traces yet'],
-        ['Live cost (USD)', String(report?.totalCostUsd ?? 0)],
+        ['Live estimated cost (USD)', String(report?.totalCostUsd ?? 0)],
       ]
     : [];
 
