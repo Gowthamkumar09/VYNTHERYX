@@ -1054,6 +1054,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ url }),
     }),
+  postScoutCorrection: (url: string, text?: string) =>
+    request<{ proposal: any; scout: any }>('/api/v1/advanced/scout/correction', {
+      method: 'POST',
+      body: JSON.stringify({ url, text }),
+    }),
   rejectScoutProposal: (url: string) =>
     request<{ proposal: any; scout: any }>('/api/v1/advanced/scout/reject', {
       method: 'POST',

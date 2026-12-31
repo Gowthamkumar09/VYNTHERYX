@@ -44,7 +44,8 @@ function isRealDraft(p: any): boolean {
     && String(p.exactSolution ?? '').trim().length >= 120 && (p.evidence?.length ?? 0) >= 1;
 }
 
-function ProposalCard({ p, busy, onApprove, onReject }: { p: any; busy?: string; onApprove?: (url: string) => void; onReject?: (url: string) => void }) {
+function ProposalCard({ p, busy, onApprove, onReject, onCorrection }: { p: any; busy?: string; onApprove?: (url: string) => void; onReject?: (url: string) => void; onCorrection?: (url: string, text?: string) => void }) {
+  const [correction, setCorrection] = useState('');
   const real = isRealDraft(p);
   return (
     <article className={`rounded-2xl border bg-slate-900/60 p-4 ${real ? 'border-amber-400/30' : 'border-rose-400/40'}`}>
@@ -64,7 +65,7 @@ function ProposalCard({ p, busy, onApprove, onReject }: { p: any; busy?: string;
       <p className="mt-2 text-sm text-slate-200">{p.summary}</p>
       {p.exactSolution && (
         <div className="mt-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-300">Exact solution</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-300">{p.verification?.level === 'exact' ? 'Exact solution (strong-verified)' : 'Proposed direction (not exact-verified)'}</h3>
           <pre className="mt-1 whitespace-pre-wrap rounded-xl bg-slate-950/70 p-3 text-sm text-slate-200">{p.exactSolution}</pre>
         </div>
       )}
@@ -80,6 +81,26 @@ function ProposalCard({ p, busy, onApprove, onReject }: { p: any; busy?: string;
         <p className="mt-3 text-sm text-emerald-300">
           Commented directly: <a href={p.commentUrl} target="_blank" rel="noreferrer noopener noreferrer" className="underline">{p.commentUrl}</a>
         </p>
+      )}
+      {p.scope && <p className="mt-2 text-xs text-slate-400">Scope: {p.scope}{p.scopeNote ? ` — ${p.scopeNote}` : ''}</p>}
+      {(p.acceptanceCriteria ?? []).length > 0 && (
+        <ul className="mt-1 list-disc pl-5 text-xs text-slate-300">
+          {p.acceptanceCriteria.map((a: any, i: number) => <li key={i}>{a.addressed ? '✓' : '✗'} {a.criterion} — {a.how}</li>)}
+        </ul>
+      )}
+      {p.correctionCommentUrl && (
+        <p className="mt-3 text-sm text-amber-300">Correction posted: <a href={p.correctionCommentUrl} target="_blank" rel="noreferrer noopener noreferrer" className="underline">{p.correctionCommentUrl}</a></p>
+      )}
+      {p.status === 'commented' && !p.correctionCommentUrl && onCorrection && (
+        <div className="mt-3 space-y-2">
+          <textarea value={correction} onChange={(e) => setCorrection(e.target.value)} rows={3}
+            placeholder={p.issueUrl === 'https://github.com/nat-build-with-oracle/egg-os/issues/7' ? 'Leave empty to post the prepared egg-os correction' : 'Correction text'}
+            className="w-full rounded-xl border border-slate-700 bg-slate-950/70 p-2 text-sm text-slate-200" />
+          <button type="button" disabled={busy === p.issueUrl} onClick={() => onCorrection(p.issueUrl, correction || undefined)}
+            className="rounded-full border border-amber-400/60 px-3 py-1.5 text-xs font-semibold text-amber-200 disabled:opacity-50">
+            {busy === p.issueUrl ? 'Posting correction…' : 'Post correction'}
+          </button>
+        </div>
       )}
       {p.status === 'rejected' && <p className="mt-3 text-sm text-rose-300">Rejected — not commented.</p>}
       {p.commentError && <p className="mt-3 text-sm text-rose-300">Comment error: {p.commentError}</p>}
@@ -170,6 +191,17 @@ export function IssueScoutPage() {
     catch (e) {
       if (isAuthError(e)) { setLocked(true); setActionError('Operator locked — unlock in Settings first.'); }
       else setActionError(e instanceof Error ? e.message : 'Comment failed.');
+      load();
+    }
+    setBusy('');
+  };
+  const correction = async (url: string, text?: string) => {
+    if (!window.confirm(`Post correction comment on ${url}?`)) return;
+    setBusy(url); setActionError('');
+    try { const r = await api.postScoutCorrection(url, text); setState(r.scout); }
+    catch (e) {
+      if (isAuthError(e)) { setLocked(true); setActionError('Operator locked — unlock in Settings first.'); }
+      else setActionError(e instanceof Error ? e.message : 'Correction failed.');
       load();
     }
     setBusy('');
@@ -267,7 +299,7 @@ export function IssueScoutPage() {
                     ? 'Exact solution commented directly on the issue.'
                     : 'Exact solution verified; see status below (rate limit / kill switch may hold the comment).'}
                 </p>
-                <ProposalCard p={draft} busy={busy} onApprove={approveComment} onReject={reject} />
+                <ProposalCard p={draft} busy={busy} onApprove={approveComment} onReject={reject} onCorrection={correction} />
               </>
             ) : (
               <p className="text-sm text-rose-300">
@@ -313,7 +345,7 @@ export function IssueScoutPage() {
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-white">Solver exact solutions</h2>
           {state.proposals.map((p: any) => (
-            <ProposalCard key={p.issueUrl} p={p} busy={busy} onApprove={approveComment} onReject={reject} />
+            <ProposalCard key={p.issueUrl} p={p} busy={busy} onApprove={approveComment} onReject={reject} onCorrection={correction} />
           ))}
         </section>
       )}

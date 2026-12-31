@@ -38,6 +38,8 @@ import {
   fetchRepoGrounding,
   loadScoutState,
   maybeAutoCommentProposal,
+  postCorrectionComment,
+  EGG_OS_CORRECTION,
   proposeSolution,
   rejectProposal,
   runIssueScout,
@@ -261,6 +263,23 @@ export function registerAdvancedRoutes(
       return { proposal, scout: loadScoutState(rt.config.reportsDir) };
     } catch (err) {
       return reply.code(502).send({ error: err instanceof Error ? err.message : 'Comment failed.' });
+    }
+  });
+
+  // Operator correction for an already-commented proposal (Scout token).
+  app.post('/api/v1/advanced/scout/correction', async (req, reply) => {
+    const body = (req.body || {}) as { url?: string; text?: string };
+    if (!body.url) return reply.code(400).send({ error: 'url is required.' });
+    const text = body.text?.trim()
+      || (body.url === 'https://github.com/nat-build-with-oracle/egg-os/issues/7' ? EGG_OS_CORRECTION : '');
+    if (!text) return reply.code(400).send({ error: 'correction text is required.' });
+    try {
+      const proposal = await postCorrectionComment(
+        rt.config.reportsDir, body.url, text, fetch, rt.config.githubToken,
+      );
+      return { proposal, scout: loadScoutState(rt.config.reportsDir) };
+    } catch (err) {
+      return reply.code(502).send({ error: err instanceof Error ? err.message : 'Correction failed.' });
     }
   });
 

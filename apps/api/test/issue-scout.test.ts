@@ -25,6 +25,8 @@ import {
 const exactFields = (file = 'src/parser.ts') => ({
   exactSolution: `In ${file}, apply the exact boundary fix described in the fix plan so the reported edge case behaves correctly, keeping every other behaviour unchanged and covered by a regression test.`,
   evidence: [{ path: file, detail: 'the boundary condition in this real file causes the reported edge case' }],
+  scope: 'complete' as const,
+  acceptanceCriteria: [{ criterion: 'reported edge case behaves correctly', addressed: true, how: 'boundary fix plus regression test' }],
 });
 
 // Mock GitHub: issue + repo + tree + raw file + comments. No real writes.
@@ -135,7 +137,7 @@ test('scout GET is public for issues, proposals operator-only, run stays locked'
     assert.equal(op.json().scout.proposals.length, 1);
     const run = await app.inject({ method: 'POST', url: '/api/v1/advanced/scout/run', payload: {} });
     assert.equal(run.statusCode, 401);
-    for (const url of ['/api/v1/advanced/scout/approve-comment', '/api/v1/advanced/scout/reject']) {
+    for (const url of ['/api/v1/advanced/scout/approve-comment', '/api/v1/advanced/scout/reject', '/api/v1/advanced/scout/correction']) {
       const res = await app.inject({ method: 'POST', url, payload: { url: issue.url } });
       assert.equal(res.statusCode, 401, url);
     }
@@ -478,4 +480,57 @@ test('persistent 413 on one candidate picks another eligible issue', async () =>
   assert.equal(done?.number,8);
   assert.ok((done?.logs ?? []).some((l)=>l.stage==='skipped' && /too large|413/.test(l.message)));
   assert.equal(calls.filter((c)=>c.method==='POST').length,1);
+});
+
+test('strong verifier rejects egg-os style flaws: unit mismatch, invented test, fsck ignored', async () => {
+  const { strongVerificationGaps, extractAcceptanceCriteria } = await import('../src/engine/issue-scout.js');
+  const grounding = {
+    defaultBranch: 'main', truncated: false,
+    treePaths: ['programs/fat.h', 'programs/10-files.c', 'programs/pi.py'],
+    files: [
+      { path: 'programs/fat.h', content: 'struct disk { int root; }; int sd_read(int,int); int sd_write(int,int); void look(int c){ sd_read(at = place(c) + k, shelf); } int find(char*n); int file_write(char*n,char*d,int l);' },
+      { path: 'programs/10-files.c', content: 'void ls(){} void cat(){}' },
+    ],
+  };
+  const body = 'Done when: test in programs/pi.py and fsck reports filesystem clean.';
+  assert.ok(extractAcceptanceCriteria(body).length >= 1);
+  const bad = {
+    summary: 'Add rm support to the FAT32 driver and shell command table now.',
+    exactSolution: 'In programs/fat.h add static int file_remove(const char *name) that sets entry name and writes sd_write(disk.root + at, shelf). Create programs/10-rm-test.c to test it thoroughly and completely.',
+    evidence: [{ path: 'programs/fat.h', detail: 'fat.h has find and file_write but no delete routine at all' }],
+    rootCauseHypotheses: ['no delete function exists in the FAT32 driver code'],
+    filesToInspect: ['programs/fat.h', 'programs/10-files.c'],
+    fixPlan: ['add file_remove implementation to programs/fat.h', 'add rm wrapper in programs/10-files.c'],
+    testPlan: ['create programs/10-rm-test.c and run it expecting OK output'],
+    risks: ['clusters are not reclaimed leading to space leakage'],
+    scope: 'complete' as const,
+    acceptanceCriteria: [{ criterion: 'rm command works', addressed: true, how: 'file_remove marks entry deleted' }],
+  };
+  const gaps = strongVerificationGaps(bad as never, grounding as never, body);
+  assert.ok(gaps.some((g) => /mixes units/.test(g)), gaps.join('; '));
+  assert.ok(gaps.some((g) => /invented path/.test(g)), gaps.join('; '));
+  assert.ok(gaps.some((g) => /fsck/.test(g)), gaps.join('; '));
+  assert.ok(gaps.some((g) => /test route/.test(g)), gaps.join('; '));
+});
+
+test('correction comment posts once with marker dedupe', async () => {
+  const { postCorrectionComment } = await import('../src/engine/issue-scout.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-corr-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: null, query: 'q', issues: [issue], error: null,
+    proposals: [{ issueUrl: issue.url, status: 'commented', commentUrl: 'https://github.com/acme/lib/issues/7#issuecomment-1',
+      summary: 'Parser drops the trailing token at end of input stream.', ...exactFields(),
+      rootCauseHypotheses: ['off-by-one error in loop bound'], filesToInspect: ['src/parser.ts'],
+      fixPlan: ['write failing test first for the edge', 'fix the loop bound condition'],
+      testPlan: ['run the full npm test suite'], risks: ['empty input regression risk'], createdAt: new Date().toISOString() }],
+  }));
+  let posts = 0; let body = '';
+  const { fetchFn } = mockGithub({ onComment: (b) => { posts += 1; body = b; } });
+  const p1 = await postCorrectionComment(dir, issue.url, 'Correction: the earlier exact solution wording was overstated and details need fixing.', fetchFn, 'tok');
+  assert.ok(p1.correctionCommentUrl);
+  assert.match(body, /vyntheryx-scout-correction:/);
+  const p2 = await postCorrectionComment(dir, issue.url, 'Correction again with enough text to pass length check.', fetchFn, 'tok');
+  assert.equal(posts, 1);
+  assert.equal(p2.correctionCommentUrl, p1.correctionCommentUrl);
 });

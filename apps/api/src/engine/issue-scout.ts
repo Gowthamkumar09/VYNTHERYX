@@ -62,6 +62,13 @@ export interface SolveProposal {
   commentedAt?: string;
   rejectedAt?: string;
   commentError?: string;
+  scope?: 'complete' | 'partial';
+  scopeNote?: string;
+  acceptanceCriteria?: Array<{ criterion: string; addressed: boolean; how: string }>;
+  verification?: { level: 'exact' | 'direction'; checks: string[] };
+  correctionCommentUrl?: string;
+  correctionCommentId?: number;
+  correctionCommentedAt?: string;
 }
 
 export interface RepoGrounding {
@@ -308,6 +315,13 @@ const proposalSchema = z.object({
   fixPlan: z.array(step).min(2).max(8),
   testPlan: z.array(step).min(1).max(6),
   risks: z.array(step).min(1).max(6),
+  scope: z.enum(['complete', 'partial']).optional(),
+  scopeNote: z.string().trim().max(600).optional(),
+  acceptanceCriteria: z.array(z.object({
+    criterion: z.string().trim().min(8).max(400),
+    addressed: z.boolean(),
+    how: z.string().trim().min(8).max(400),
+  })).max(10).optional(),
 });
 
 export type ProposalDraft = z.infer<typeof proposalSchema>;
@@ -344,8 +358,125 @@ export function normalizeProposalData(data: unknown): unknown {
   return obj;
 }
 
+
+/** Acceptance criteria stated in the issue body (checkboxes, done-when, must/expected lines). */
+export function extractAcceptanceCriteria(issueBody = ''): string[] {
+  const out: string[] = [];
+  for (const raw of issueBody.split('\n')) {
+    const line = raw.trim().replace(/^[-*]\s*\[[ x]\]\s*/i, '').trim();
+    if (line.length < 12 || line.length > 300) continue;
+    if (/^[-*]\s*\[[ x]\]/i.test(raw.trim())
+      || /(acceptance criteria|done when|definition of done|สำเร็จเมื่อ|fsck)/i.test(line)
+      || /\b(must|should|expected|required to)\b/i.test(line)) out.push(line);
+  }
+  return [...new Set(out)].slice(0, 8);
+}
+
+const CODE_CALL_ALLOW = new Set(['if','for','while','switch','catch','return','sizeof','print','printf','println','console','assert','expect','describe','it','test','function','typeof','new','delete','await','throw']);
+
+/**
+ * Strong verification (v2): acceptance criteria, code semantics against
+ * the real fetched files, and test-harness existence. This is what the
+ * egg-os#7 comment lacked: it proposed sd_write(disk.root + at, shelf)
+ * where `at` was already the absolute block, invented a test file, and
+ * ignored the fsck-clean acceptance criterion. Any gap = no comment.
+ */
+export function strongVerificationGaps(
+  data: ProposalDraft,
+  grounding: RepoGrounding,
+  issueBody = '',
+): string[] {
+  const gaps: string[] = [];
+  const real = new Set(grounding.treePaths);
+  const contents = grounding.files.map((f) => f.content).join('\n');
+  const allText = [data.summary, data.exactSolution, ...data.fixPlan, ...data.testPlan, ...data.risks].join('\n');
+
+  // Scope + acceptance criteria.
+  if (!data.scope) gaps.push('scope is required: complete or partial');
+  if (data.scope === 'partial' && (data.scopeNote ?? '').trim().length < 20) {
+    gaps.push('partial scope must state exactly what is NOT addressed in scopeNote');
+  }
+  if (!data.acceptanceCriteria?.length) gaps.push('acceptanceCriteria is required: list each issue criterion and how it is met');
+  for (const ac of data.acceptanceCriteria ?? []) {
+    if (!ac.addressed && data.scope === 'complete') {
+      gaps.push(`acceptance criterion not addressed but scope claims complete: ${ac.criterion.slice(0, 80)}`);
+    }
+  }
+  const acText = (data.acceptanceCriteria ?? []).map((a) => `${a.criterion} ${a.how}`).join(' ').toLowerCase();
+  for (const criterion of extractAcceptanceCriteria(issueBody)) {
+    const words = [...new Set(criterion.toLowerCase().match(/[a-z][a-z0-9_]{3,}/g) ?? [])]
+      .filter((w) => !['must','should','expected','when','with','that','this','file','files'].includes(w));
+    const covered = words.length === 0 || words.some((w) => acText.includes(w) || allText.toLowerCase().includes(w));
+    if (!covered) gaps.push(`issue acceptance criterion not covered: ${criterion.slice(0, 100)}`);
+    if (/fsck/i.test(criterion) && !/fsck/i.test(allText)) {
+      gaps.push('issue requires fsck-clean filesystem; proposal never addresses fsck/cluster freeing');
+    }
+  }
+
+  // Test harness: no invented paths anywhere in solution/fix/test text,
+  // and follow the issue's stated test route when it names one.
+  const pathTokens = [...new Set(allText.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]+/g) ?? [])];
+  for (const token of pathTokens) {
+    if (!real.has(token)) gaps.push(`invented path in solution/test plan not in repo tree: ${token}`);
+  }
+  const issueTestPaths = [...new Set(issueBody.match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.[A-Za-z0-9]+/g) ?? [])]
+    .filter((t) => real.has(t) && /(test|spec|pi\.py|prove)/i.test(t));
+  for (const t of issueTestPaths) {
+    if (!data.testPlan.join(' ').includes(t)) {
+      gaps.push(`test plan must use the issue's stated test route: ${t}`);
+    }
+  }
+  const pkg = grounding.files.find((f) => f.path === 'package.json');
+  if (pkg) {
+    try {
+      const scripts = (JSON.parse(pkg.content) as { scripts?: Record<string, string> }).scripts ?? {};
+      for (const m of data.testPlan.join(' ').matchAll(/npm run ([a-z0-9:_-]+)/gi)) {
+        if (!(m[1] in scripts)) gaps.push(`test command npm run ${m[1]} does not exist in package.json scripts`);
+      }
+      if (/\bnpm test\b/.test(data.testPlan.join(' ')) && !scripts.test) {
+        gaps.push('test command npm test does not exist in package.json scripts');
+      }
+    } catch { /* unparseable package.json: skip script check */ }
+  }
+
+  // Code semantics: called functions must exist in fetched code or be
+  // explicitly introduced as new; member expressions must exist.
+  const introduced = new Set<string>();
+  for (const m of allText.matchAll(/\b(?:add|create|implement|declare|introduce|new)\b[^.\n]{0,90}?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/gi)) introduced.add(m[1]);
+  for (const m of data.exactSolution.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+    const name = m[1];
+    if (CODE_CALL_ALLOW.has(name) || introduced.has(name)) continue;
+    if (!new RegExp(`\\b${name}\\b`).test(contents)) {
+      gaps.push(`exactSolution calls ${name}() which does not exist in the fetched repo files and is not introduced as new`);
+    }
+  }
+  for (const m of data.exactSolution.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
+    const expr = `${m[1]}.${m[2]}`;
+    if (real.has(expr) || pathTokens.some((t) => t === expr || t.endsWith(`/${expr}`))) continue;
+    if (/^(ts|tsx|js|jsx|py|c|h|cpp|java|md|json|yml|yaml|toml|txt)$/.test(m[2])) continue;
+    if (!contents.includes(expr) && !introduced.has(m[1])) {
+      gaps.push(`exactSolution uses ${expr} which does not appear in the fetched repo files`);
+    }
+  }
+  // Unit mismatch: adding a member (e.g. disk.root, a cluster number) to
+  // a variable the real code already assigns an absolute value inside a
+  // call (e.g. sd_read(at = place(c) + k, shelf)) — the egg-os bug.
+  for (const m of data.exactSolution.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*\+\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)/g)) {
+    const [a, b] = [m[1], m[2]];
+    const plain = a.includes('.') ? b : b.includes('.') ? a : null;
+    const member = a.includes('.') ? a : b.includes('.') ? b : null;
+    if (!plain || !member || plain.includes('.')) continue;
+    const assignedInCall = new RegExp(`\\b\\w+\\s*\\([^)]*\\b${plain}\\s*=`).test(contents);
+    const assignedFromCall = new RegExp(`\\b${plain}\\s*=\\s*\\w+\\s*\\(`).test(contents);
+    if (assignedInCall || assignedFromCall) {
+      gaps.push(`code semantics: ${member} + ${plain} mixes units — ${plain} is already assigned an absolute value in the real code; verify before commenting`);
+    }
+  }
+  return [...new Set(gaps)];
+}
+
 /** Human-readable gaps in a candidate proposal; [] means real content. */
-export function proposalGaps(data: unknown, grounding?: RepoGrounding | null): string[] {
+export function proposalGaps(data: unknown, grounding?: RepoGrounding | null, issueBody = ''): string[] {
   const parsed = proposalSchema.safeParse(normalizeProposalData(data));
   if (parsed.success) {
     // Reject placeholder filler that passes length checks.
@@ -372,6 +503,7 @@ export function proposalGaps(data: unknown, grounding?: RepoGrounding | null): s
       if (!parsed.data.filesToInspect.some((f) => parsed.data.exactSolution.includes(f))) {
         gaps.push('exactSolution must name at least one real file it changes');
       }
+      gaps.push(...strongVerificationGaps(parsed.data, grounding, issueBody));
     }
     return gaps;
   }
@@ -449,11 +581,19 @@ export function formatSolutionComment(p: SolveProposal): string {
   const list = (items: string[]) => items.map((x) => `- ${x}`).join('\n');
   return [
     `<!-- vyntheryx-scout:${p.proposalHash ?? proposalHash(p)} -->`,
-    'Hi — I looked into this issue and here is a concrete solution/thoughts:',
+    p.verification?.level === 'exact'
+      ? 'Hi — I looked into this issue and here is a concrete solution/thoughts:'
+      : 'Hi — I looked into this issue; here is a proposed direction (not verified as an exact solution):',
     '',
-    '## Exact solution',
+    p.verification?.level === 'exact' ? '## Exact solution' : '## Proposed direction',
     p.exactSolution,
     '',
+    ...(p.scope === 'partial' ? ['## Scope', `Partial: ${p.scopeNote ?? 'addresses part of this issue only.'}`, ''] : []),
+    ...((p.acceptanceCriteria ?? []).length ? [
+      '## Acceptance criteria',
+      ...(p.acceptanceCriteria ?? []).map((a) => `- [${a.addressed ? 'x' : ' '}] ${a.criterion} — ${a.how}`),
+      '',
+    ] : []),
     '## Why this fixes it',
     p.summary,
     '',
@@ -581,6 +721,7 @@ export async function maybeAutoCommentProposal(
   if (!proposal) throw new Error('No solver proposal for this issue; run scout first.');
   if (proposal.status === 'commented') return { proposal, autoCommented: false, reason: 'already commented (dedupe)' };
   if (proposal.status === 'rejected') return { proposal, autoCommented: false, reason: 'proposal rejected' };
+  if (proposal.verification?.level !== 'exact') return { proposal, autoCommented: false, reason: 'strong verification did not pass as exact; draft saved, nothing commented' };
   if (!scoutAutoCommentEnabled(opts.env)) return { proposal, autoCommented: false, reason: 'auto-comment kill switch is off (VYNTHERYX_SCOUT_AUTO_COMMENT=0)' };
   if (!token) return { proposal, autoCommented: false, reason: 'GITHUB_TOKEN not configured; solution saved as draft' };
   const now = opts.now ?? Date.now();
@@ -610,13 +751,87 @@ export function rejectProposal(reportsDir: string, issueUrl: string): SolvePropo
   return proposal;
 }
 
+
+export const EGG_OS_CORRECTION = [
+  'Correction to my comment above — I re-checked it against `programs/fat.h`, `programs/10-files.c`, and the acceptance criteria in this issue, and the “exact solution” wording was overstated. Please do not follow it literally:',
+  '',
+  '1. **Sector write:** `sd_write(disk.root + at, shelf)` is wrong. In `look()`, `at` is already set to the absolute directory block (`sd_read(at = place(c) + k, shelf)`), while `disk.root` is a cluster number, not a block offset. The write should be `sd_write(at, shelf)`; the version I suggested could overwrite an unrelated sector.',
+  '2. **Cluster freeing:** marking the directory entry `0xE5` is only part of `rm`. A correct implementation also needs to walk the file\'s cluster chain and free every cluster in all FAT copies (using the existing `next()`/`join()` pattern), and invalidate/update the FSInfo free-cluster count the way `file_write()` does. Leaving clusters allocated would not meet this issue\'s `fsck`-clean acceptance criterion.',
+  '3. **Test:** the test should follow the issue\'s stated route — a proof in `programs/pi.py`, using `10-files` as the example — not a new `programs/10-rm-test.c` as I suggested.',
+  '4. **Scope:** this only addresses the `rm` option. It does not implement long filenames (LFN) or subdirectories, though the issue does allow doing one item at a time.',
+  '',
+  'Sorry for the noise — the direction (add `rm` in `fat.h` + `10-files.c`) still looks relevant, but the details above need correcting before anyone implements it.',
+  '',
+  '_AI-assisted correction from VYNTHERYX Issue Scout after re-verifying the original comment against the repo._',
+].join('\n');
+
+/**
+ * Post a correction to an already-commented proposal, through Scout's
+ * own GitHub token. Marker-deduped so it can never post twice.
+ */
+export async function postCorrectionComment(
+  reportsDir: string,
+  issueUrl: string,
+  correctionText: string,
+  fetchFn: typeof fetch = fetch,
+  token?: string,
+): Promise<SolveProposal> {
+  if (!token) throw new Error('GITHUB_TOKEN is not configured on the server; cannot comment.');
+  const parsed = parseIssueUrl(issueUrl);
+  if (!parsed) throw new Error('Proposal issue URL is not a GitHub issue URL.');
+  const text = correctionText.trim();
+  if (text.length < 40 || text.length > 8000) throw new Error('Correction text must be 40-8000 characters.');
+  const state = loadScoutState(reportsDir);
+  const proposal = state.proposals.find((p) => p.issueUrl === issueUrl);
+  if (!proposal) throw new Error('No solver proposal for this issue; run scout first.');
+  if (proposal.status !== 'commented') throw new Error('Correction only applies to an already-commented proposal.');
+  if (proposal.correctionCommentUrl) return proposal;
+  proposal.proposalHash = proposal.proposalHash ?? proposalHash(proposal);
+  const marker = `vyntheryx-scout-correction:${proposal.proposalHash}`;
+  for (let page = 1; page <= 5; page += 1) {
+    const res = await fetchFn(
+      `https://api.github.com/repos/${parsed.repo}/issues/${parsed.number}/comments?per_page=100&page=${page}`,
+      { headers: ghHeaders(token) },
+    );
+    if (!res.ok) throw new Error(`GitHub comments fetch HTTP ${res.status}`);
+    const comments = (await res.json()) as Array<{ id: number; html_url: string; body?: string }>;
+    const existing = comments.find((c) => (c.body ?? '').includes(marker));
+    if (existing) {
+      proposal.correctionCommentId = existing.id;
+      proposal.correctionCommentUrl = existing.html_url;
+      proposal.correctionCommentedAt = proposal.correctionCommentedAt ?? new Date().toISOString();
+      saveScoutState(reportsDir, state);
+      return proposal;
+    }
+    if (comments.length < 100) break;
+  }
+  const res = await fetchFn(
+    `https://api.github.com/repos/${parsed.repo}/issues/${parsed.number}/comments`,
+    {
+      method: 'POST',
+      headers: { ...ghHeaders(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: `<!-- ${marker} -->\n${text}` }),
+    },
+  );
+  if (!res.ok) {
+    const detail = typeof res.text === 'function' ? (await res.text()).slice(0, 300) : '';
+    throw new Error(`GitHub correction comment HTTP ${res.status} ${detail}`.trim());
+  }
+  const created = (await res.json()) as { id: number; html_url: string };
+  proposal.correctionCommentId = created.id;
+  proposal.correctionCommentUrl = created.html_url;
+  proposal.correctionCommentedAt = new Date().toISOString();
+  saveScoutState(reportsDir, state);
+  return proposal;
+}
+
 /**
  * Deep-research solve proposal for one scouted issue. Draft only:
  * status stays awaiting-operator-approval; no GitHub write happens here.
  */
 export const PROPOSAL_JSON_SCHEMA = {
   type: 'object',
-  required: ['summary', 'exactSolution', 'evidence', 'rootCauseHypotheses', 'filesToInspect', 'fixPlan', 'testPlan', 'risks'],
+  required: ['summary', 'exactSolution', 'evidence', 'rootCauseHypotheses', 'filesToInspect', 'fixPlan', 'testPlan', 'risks', 'scope', 'acceptanceCriteria'],
   properties: {
     summary: { type: 'string', minLength: 40 },
     exactSolution: { type: 'string', minLength: 120 },
@@ -626,6 +841,9 @@ export const PROPOSAL_JSON_SCHEMA = {
     fixPlan: { type: 'array', minItems: 2, items: { type: 'string' } },
     testPlan: { type: 'array', minItems: 1, items: { type: 'string' } },
     risks: { type: 'array', minItems: 1, items: { type: 'string' } },
+    scope: { type: 'string', enum: ['complete', 'partial'] },
+    scopeNote: { type: 'string' },
+    acceptanceCriteria: { type: 'array', minItems: 1, items: { type: 'object', required: ['criterion', 'addressed', 'how'], properties: { criterion: { type: 'string' }, addressed: { type: 'boolean' }, how: { type: 'string' } } } },
   },
 } as const;
 
@@ -781,7 +999,9 @@ export async function proposeSolution(
         'You are the VYNTHERYX Solver Agent. Solve this exact external GitHub issue using ONLY the real repo paths/snippets provided. ' +
         'exactSolution must be the concrete solution a maintainer can apply: name the real file(s), the exact code/logic change (include a code snippet when code changes), and the resulting behaviour. ' +
         'filesToInspect and evidence paths MUST be copied exactly from the provided paths; invented paths are rejected. ' +
-        'If a new test file is needed, say create it in exactSolution/fixPlan but do NOT list it in filesToInspect/evidence. ' +
+        'Do NOT invent any file path anywhere (solution, fix or test plan): every path must exist in the repo tree; use the issue stated test route/harness. ' +
+        'Set scope complete only if every acceptance criterion is addressed; otherwise scope partial with scopeNote naming what is NOT addressed. List acceptanceCriteria from the issue with addressed + how. ' +
+        'Code semantics: only call functions/variables that exist in the fetched snippets or that you explicitly introduce as new; check variable units/assignments in the real code before arithmetic. ' +
         'Be internally consistent. Every JSON section is required with real specific steps; empty arrays are rejected. ' +
         'Include a failing-test-first step and keep the change small enough for one quality PR. ' +
         'Return COMPACT valid JSON only: escape quotes/newlines, no trailing commas, keep strings short. ' +
@@ -804,7 +1024,7 @@ export async function proposeSolution(
       gaps = [`model returned malformed JSON (${message.slice(0, 160)}); reply with compact valid JSON only, escaped quotes/newlines, shorter strings`];
       continue;
     }
-    gaps = proposalGaps(data, grounding);
+    gaps = proposalGaps(data, grounding, issueBody);
     if (gaps.length === 0) { parsed = proposalSchema.parse(normalizeProposalData(data)); break; }
   }
   if (!parsed) {
@@ -819,6 +1039,9 @@ export async function proposeSolution(
     assignedAgent: issue.assignedAgent,
     status: 'draft-awaiting-operator-approval',
     ...parsed,
+    verification: grounding
+      ? { level: 'exact', checks: ['real paths', 'acceptance criteria', 'code semantics', 'test harness', 'scope wording'] }
+      : { level: 'direction', checks: ['schema only; no repo grounding'] },
     createdAt: new Date().toISOString(),
   };
   proposal.proposalHash = proposalHash(proposal);
@@ -1030,12 +1253,12 @@ export async function executeScoutSolveRun(
       setStage(run, 'verifying', 'running', 'Checking every cited path exists in the real tree');
       logRun(reportsDir, run, 'verifying', `Verifying files: ${proposal.filesToInspect.join(', ')}`);
       persistRun(reportsDir, run);
-      const verifyGaps = proposalGaps(proposal, grounding);
+      const verifyGaps = proposalGaps(proposal, grounding, data.body ?? '');
       if (verifyGaps.length > 0) {
         throw new Error(`SKIP_ISSUE: proposal failed grounded verification (${verifyGaps.join('; ')}); not commented.`);
       }
       setStage(run, 'verifying', 'done', `All ${proposal.filesToInspect.length} file(s) + ${proposal.evidence.length} evidence path(s) real; no placeholders`);
-      logRun(reportsDir, run, 'verifying', 'Verification passed: paths real, exact solution names a changed file, no placeholders');
+      logRun(reportsDir, run, 'verifying', 'Strong verification passed: real paths, acceptance criteria, code semantics, test harness, scope');
 
       setStage(run, 'approval', 'running', 'Dedupe check, then commenting directly on the issue…');
       logRun(reportsDir, run, 'approval', 'Auto-comment gate: kill switch + rate limit + dedupe');
