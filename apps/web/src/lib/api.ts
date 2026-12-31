@@ -428,7 +428,12 @@ export const api = {
 
   // Memory
   listMemory: (workspaceId: string, q?: string) =>
-    request<{ items: MemoryNodeDTO[] }>(
+    request<{
+      items: Array<MemoryNodeDTO & { persisted?: boolean }>;
+      liveCount?: number;
+      persistedCount?: number;
+      note?: string;
+    }>(
       `/api/v1/memory?workspaceId=${encodeURIComponent(workspaceId)}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
     ),
   createMemory: (input: CreateMemoryInput) =>
@@ -935,7 +940,10 @@ export const api = {
       }>;
       note: string;
     }>('/api/v1/advanced/status'),
-  observability: () => request<{ report: any }>('/api/v1/advanced/observability'),
+  observability: () =>
+    request<{ report: any; persisted: any; liveNote: string }>(
+      '/api/v1/advanced/observability',
+    ),
   issueScout: () => request<{ scout: any }>('/api/v1/advanced/scout'),
   runIssueScout: () =>
     request<{ scout: any }>('/api/v1/advanced/scout/run', { method: 'POST' }),

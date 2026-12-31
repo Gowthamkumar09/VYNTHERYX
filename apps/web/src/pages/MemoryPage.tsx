@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 
 export function MemoryPage({ workspaceId }: { workspaceId: string }) {
-  const [items, setItems] = useState<MemoryNodeDTO[]>([]);
+  const [items, setItems] = useState<Array<MemoryNodeDTO & { persisted?: boolean }>>([]);
+  const [vaultNote, setVaultNote] = useState('');
   const [query, setQuery] = useState('');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -17,6 +18,11 @@ export function MemoryPage({ workspaceId }: { workspaceId: string }) {
     try {
       const res = await api.listMemory(workspaceId, q);
       setItems(res.items);
+      setVaultNote(
+        res.note
+          ? `${res.persistedCount ?? 0} persisted repo node(s) + ${res.liveCount ?? 0} live node(s). ${res.note}`
+          : '',
+      );
     } finally {
       setLoading(false);
     }
@@ -67,6 +73,7 @@ export function MemoryPage({ workspaceId }: { workspaceId: string }) {
           <p className="text-sm text-slate-400 mt-1">
             Indexed workspace knowledge recalled automatically by the Cognitive Engine and specialist agents.
           </p>
+          {vaultNote && <p className="text-[11px] text-slate-500 mt-1">{vaultNote}</p>}
         </div>
 
         <form onSubmit={handleSearch} className="flex gap-2 w-full sm:w-80">
@@ -161,18 +168,26 @@ export function MemoryPage({ workspaceId }: { workspaceId: string }) {
                     <h3 className="text-sm font-semibold text-white">
                       {item.title}
                     </h3>
+                    {item.persisted && (
+                      <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                        persisted · read-only
+                      </span>
+                    )}
                     {typeof item.similarity === 'number' && (
                       <span className="font-mono text-[10px] text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded">
                         sim {item.similarity.toFixed(2)}
                       </span>
                     )}
                   </div>
-                  <button type="button"
-                    onClick={() => void handleDelete(item.id)}
-                    className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {!item.persisted && (
+                    <button type="button"
+                      onClick={() => void handleDelete(item.id)}
+                      className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                      aria-label="Delete memory node"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
                 <p className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
                   {item.content}

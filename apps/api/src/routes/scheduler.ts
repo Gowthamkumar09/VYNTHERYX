@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { persistedReports } from '../engine/repo-history.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerSchedulerRoutes(
@@ -9,9 +10,21 @@ export function registerSchedulerRoutes(
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
     if (!wsId) return { overview: null, reports: [] };
+    // Execution History reads reports from here. Live DB reports reset
+    // with the free host disk, so merge in the committed daily reports
+    // rehydrated from reports/daily/*.md (labelled persisted).
+    const liveReports = rt.store.listEngineeringReports(wsId);
+    const repoReports = persistedReports(rt.config.rootDir, wsId);
     return {
       overview: rt.scheduler.getScheduleOverview(wsId),
-      reports: rt.store.listEngineeringReports(wsId),
+      reports: [...liveReports, ...repoReports].slice(0, 40),
+      history: {
+        liveReports: liveReports.length,
+        persistedReports: repoReports.length,
+        note:
+          'Persisted reports are rehydrated from committed reports/daily/*.md ' +
+          'and survive host restarts.',
+      },
     };
   });
 

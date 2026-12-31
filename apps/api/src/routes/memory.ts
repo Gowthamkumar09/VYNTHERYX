@@ -1,6 +1,7 @@
 import { CreateMemorySchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import { computeLocalVector, cosineSimilarity } from '../ai/embeddings.js';
+import { repoMemoryNodes } from '../engine/repo-history.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerMemoryRoutes(
@@ -13,13 +14,28 @@ export function registerMemoryRoutes(
       q?: string;
     };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    if (!wsId) return { items: [] };
+    if (!wsId) return { items: [], liveCount: 0, persistedCount: 0 };
 
-    const records = rt.store.listMemoryNodes(wsId);
+    // Memory Vault must not go empty on host restart: operator DB
+    // memories reset with the free disk, so merge in read-only nodes
+    // rehydrated from committed repo knowledge (failure lessons,
+    // daily reports, docs), each labelled with its source path.
+    const liveRaw = rt.store
+      .listMemoryNodes(wsId)
+      .map((rec) => ({ ...rec, persisted: false }));
+    const live = liveRaw.map(({ embedding: _emb, ...rest }) => rest);
+    const persisted = repoMemoryNodes(rt.config.rootDir, wsId);
+    const records = [...live, ...persisted];
+    const counts = {
+      liveCount: live.length,
+      persistedCount: persisted.length,
+      note:
+        'Persisted nodes are rehydrated from committed repo files and survive ' +
+        'host restarts (read-only). Live operator memories live in SQLite and ' +
+        'reset when the free host restarts.',
+    };
     if (!q || !q.trim()) {
-      return {
-        items: records.map(({ embedding: _emb, ...rest }) => rest),
-      };
+      return { items: records, ...counts };
     }
 
     const query = q.trim();
@@ -30,12 +46,16 @@ export function registerMemoryRoutes(
       .split(/\s+/)
       .filter((t) => t.length >= 2);
 
-    const scored = records
+    const scored = [...liveRaw, ...persisted]
       .map((rec) => {
         const blob = `${rec.title} ${rec.content} ${rec.tags.join(' ')}`;
+        const embedding =
+          'embedding' in rec && Array.isArray(rec.embedding)
+            ? rec.embedding
+            : undefined;
         const sim =
-          rec.embedding && rec.embedding.length === qEmb.length
-            ? cosineSimilarity(qEmb, rec.embedding)
+          embedding && embedding.length === qEmb.length
+            ? cosineSimilarity(qEmb, embedding)
             : cosineSimilarity(qLocal, computeLocalVector(blob));
         const lower = blob.toLowerCase();
         const hits = terms.reduce(
@@ -43,7 +63,9 @@ export function registerMemoryRoutes(
           0,
         );
         const keywordScore = terms.length > 0 ? (hits / terms.length) * 0.35 : 0;
-        const { embedding: _emb, ...dto } = rec;
+        const { embedding: _emb, ...dto } = rec as typeof rec & {
+          embedding?: number[] | null;
+        };
         return {
           ...dto,
           similarity: Number((sim * 0.65 + keywordScore).toFixed(4)),
@@ -51,7 +73,7 @@ export function registerMemoryRoutes(
       })
       .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0));
 
-    return { items: scored };
+    return { items: scored, ...counts };
   });
 
   app.post('/api/v1/memory', async (req, reply) => {
@@ -63,11 +85,18 @@ export function registerMemoryRoutes(
       embeddingModel: emb.model,
     });
     const { embedding: _emb, ...dto } = created;
-    return reply.code(201).send({ item: dto });
+    return reply.code(201).send({ item: { ...dto, persisted: false } });
   });
 
   app.delete('/api/v1/memory/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
+    if (id.startsWith('repo-')) {
+      return reply.code(409).send({
+        error:
+          'Persisted repo memory is read-only; it is rehydrated from committed ' +
+          'repo files and cannot be deleted from the vault.',
+      });
+    }
     const deleted = rt.store.deleteMemoryNode(id);
     if (!deleted) {
       return reply.code(404).send({ error: 'Memory node not found' });

@@ -30,6 +30,7 @@ import {
   runIssueScout,
 } from '../engine/issue-scout.js';
 import { loadAlwaysOnState } from '../engine/always-on.js';
+import { persistedObservability } from '../engine/repo-history.js';
 import {
   approveMission,
   attachMissionIssue,
@@ -473,7 +474,17 @@ export function registerAdvancedRoutes(
     const b = (req.body || {}) as any;
     return { triage: triageIssue({ title: String(b.title ?? '').slice(0, 300), body: String(b.body ?? '').slice(0, 5000), existing: Array.isArray(b.existing) ? b.existing.slice(0, 200) : [] }) };
   });
-  app.get('/api/v1/advanced/observability', async () => ({ report: observabilityReport() }));
+  // Operator-only (auth hook). Live traces are in-memory and reset on
+  // host restart, so also return persisted sweep/agent/report/ML stats
+  // rehydrated from committed repo files — the page is never empty JSON
+  // after a restart, and live vs persisted is labelled honestly.
+  app.get('/api/v1/advanced/observability', async () => ({
+    report: observabilityReport(),
+    persisted: persistedObservability(rt.config.rootDir),
+    liveNote:
+      'Live traces are in-memory for this process only and reset when the host restarts. ' +
+      'Persisted stats below are rehydrated from committed repo history.',
+  }));
   app.post('/api/v1/advanced/observability/trace', async (req) => {
     const b = (req.body || {}) as any;
     return { trace: recordTrace({ ts: Date.now(), kind: String(b.kind ?? 'event'), agent: b.agent, provider: b.provider, ok: Boolean(b.ok), durationMs: b.durationMs, costUsd: b.costUsd, quotaUsed: b.quotaUsed, note: b.note }) };

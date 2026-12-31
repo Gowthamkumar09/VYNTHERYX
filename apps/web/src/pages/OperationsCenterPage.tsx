@@ -653,7 +653,7 @@ export function OperationsCenterPage({
               Execution History & Engineering Reports
             </h1>
             <p className="text-sm text-slate-400 mt-1">
-              Persistent audit trail and verified Markdown engineering reports stored in SQLite and reports/.
+              Audit trail rehydrated from committed reports/daily/*.md (survives host restarts) merged with live SQLite reports and events, which reset when the free host restarts.
             </p>
           </div>
 
@@ -683,6 +683,9 @@ export function OperationsCenterPage({
                     </div>
                     <div className="font-mono text-[10px] text-slate-500 mt-1">
                       {rep.reportType} · {new Date(rep.createdAt).toLocaleString()}
+                      {(rep.metrics as any)?.persisted
+                        ? ` · persisted · ${(rep.metrics as any)?.source ?? rep.filePath ?? ''}`
+                        : ' · live DB'}
                     </div>
                   </button>
                 ))
@@ -702,6 +705,12 @@ export function OperationsCenterPage({
                   Raw System Event Log ({events.length})
                 </div>
                 <div className="divide-y divide-slate-800/60 max-h-80 overflow-y-auto">
+                  {events.length === 0 && (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      No live or persisted events yet. Daily reports committed to
+                      reports/daily/ appear here after the next daily run.
+                    </div>
+                  )}
                   {events.map((ev) => (
                     <div
                       key={ev.id}
