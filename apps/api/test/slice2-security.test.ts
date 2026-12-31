@@ -94,7 +94,7 @@ describe('slice2: child env allowlist (secrets inheritance P0)', () => {
 });
 
 describe('slice2: operator session + rate limits', () => {
-  it('session is signed/expiring/revocable/rotating, never the raw token', () => {
+  it('session is signed/expiring/revocable/stateless, never the raw token', () => {
     const store = new OperatorSessionStore(60_000);
     const cookie = store.create('operator-token', 1_000);
     assert.ok(!cookie.includes('operator-token'));
@@ -104,9 +104,11 @@ describe('slice2: operator session + rate limits', () => {
     assert.equal(store.verify('operator-token', 'operator-token', 2_000), false, 'raw token cookie rejected');
     const tampered = cookie.slice(0, -2) + 'xx';
     assert.equal(store.verify(tampered, 'operator-token', 2_000), false);
-    // Rotation: a new login revokes the previous session.
+    // A new login (another device) does not kill the previous session,
+    // and a fresh store (host restart) still verifies both.
     const cookie2 = store.create('operator-token', 3_000);
-    assert.equal(store.verify(cookie, 'operator-token', 4_000), false, 'rotated out');
+    assert.equal(store.verify(cookie, 'operator-token', 4_000), true, 'previous session kept');
+    assert.equal(new OperatorSessionStore(60_000).verify(cookie, 'operator-token', 4_000), true, 'survives restart');
     assert.equal(store.verify(cookie2, 'operator-token', 4_000), true);
     store.revoke(cookie2);
     assert.equal(store.verify(cookie2, 'operator-token', 4_000), false, 'revoked');
@@ -123,7 +125,7 @@ describe('slice2: operator session + rate limits', () => {
     assert.equal(limiter.hit('ip', 61_000), 0, 'window resets');
   });
 
-  it('app: cookie session, logout revoke, rotation, headers, encoded 401', async () => {
+  it('app: cookie session, logout revoke, persistent cookie, headers, encoded 401', async () => {
     const { app } = await buildApp({
       configOverrides: {
         dbPath: ':memory:', reportsDir: tmp(), apiToken: 'test-operator-token',
@@ -151,13 +153,18 @@ describe('slice2: operator session + rate limits', () => {
       assert.equal(login.statusCode, 200);
       const cookie = String(login.headers['set-cookie']).split(';')[0];
       assert.ok(!cookie.includes('test-operator-token'), 'cookie is not the raw token');
-      assert.match(String(login.headers['set-cookie']), /Max-Age=43200/);
+      assert.match(String(login.headers['set-cookie']), /Max-Age=2592000/, '30-day cookie');
+      assert.match(String(login.headers['set-cookie']), /HttpOnly/);
+      assert.match(String(login.headers['set-cookie']), /SameSite=Strict/);
+      assert.match(String(login.headers['set-cookie']), /Path=\//);
+      assert.match(String(login.headers['set-cookie']), /Secure/);
+      assert.match(String(login.headers['set-cookie']), /Expires=/);
       const ok = await app.inject({
         method: 'GET', url: '/api/v1/providers', headers: { cookie },
       });
       assert.equal(ok.statusCode, 200);
 
-      // Rotation: second login kills the first cookie.
+      // Second login (another device) keeps the first cookie valid.
       const login2 = await app.inject({
         method: 'POST', url: '/api/v1/auth/session',
         payload: { token: 'test-operator-token' },
@@ -166,7 +173,7 @@ describe('slice2: operator session + rate limits', () => {
       const stale = await app.inject({
         method: 'GET', url: '/api/v1/providers', headers: { cookie },
       });
-      assert.equal(stale.statusCode, 401, 'rotated-out cookie rejected');
+      assert.equal(stale.statusCode, 200, 'first session still valid');
 
       // Logout revokes server-side.
       await app.inject({

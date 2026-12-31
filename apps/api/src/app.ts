@@ -331,9 +331,9 @@ export async function buildApp(
     (publicGetPaths.has(pathname) ||
       /^\/api\/v1\/workspaces\/[^/]+\/metrics$/.test(pathname));
 
-  // Signed expiring server-side operator sessions (never the raw token
-  // in a cookie; logout revokes, login rotates) + per-IP rate limits.
-  // In-memory by design: restart = one re-login.
+  // Signed expiring stateless operator sessions (never the raw token
+  // in a cookie; 30-day life, survives refresh/browser/host restart;
+  // logout revokes in-process + clears cookie) + per-IP rate limits.
   const operatorSessions = new OperatorSessionStore();
   const authFailureLimiter = new RateLimiter(10, 15 * 60 * 1000);
   const apiWriteLimiter = new RateLimiter(240, 60 * 1000);
@@ -478,11 +478,12 @@ export async function buildApp(
     });
   });
 
-  // Operator session: exchange the token once for a signed, expiring,
-  // server-side session cookie (httpOnly) so page JS can never read
-  // the token, a leaked cookie expires/revokes, and login rotates
-  // (revokes) every previous session. Failed logins are rate-limited
-  // per IP so the token cannot be brute-forced at network speed.
+  // Operator session: exchange the token once for a signed 30-day
+  // session cookie (httpOnly) so page JS can never read the token and
+  // the operator unlocks once per device — refresh, browser restart
+  // and host redeploy keep the session; only logout, clearing site
+  // data, expiry or token rotation asks again. Failed logins are
+  // rate-limited per IP so the token cannot be brute-forced.
   app.post('/api/v1/auth/session', async (req, reply) => {
     const { apiToken, isProduction } = runtime.config;
     const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
@@ -513,9 +514,10 @@ export async function buildApp(
     }
     authFailureLimiter.reset(clientKey);
     const cookieValue = operatorSessions.create(apiToken || 'dev-loopback');
+    const secure = isProduction || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
     reply.header(
       'Set-Cookie',
-      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${isProduction || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`,
+      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}; Expires=${new Date(Date.now() + SESSION_TTL_MS).toUTCString()}${secure ? '; Secure' : ''}`,
     );
     return { operator: true };
   });
@@ -523,9 +525,10 @@ export async function buildApp(
     // Revoke server-side, not just clear the cookie: a copied cookie
     // stops working the moment the operator logs out.
     operatorSessions.revoke(parseCookie(req.headers.cookie, OPERATOR_COOKIE));
+    const secure = runtime.config.isProduction || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
     reply.header(
       'Set-Cookie',
-      `${OPERATOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
+      `${OPERATOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secure ? '; Secure' : ''}`,
     );
     return { operator: false };
   });

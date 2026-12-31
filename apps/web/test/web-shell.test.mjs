@@ -12,7 +12,7 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 test('operator token is not stored in localStorage/sessionStorage', () => {
   const api = read('src/lib/api.ts');
-  assert.ok(!/localStorage\??\.setItem/.test(api), 'no localStorage token write');
+  assert.ok(!/localStorage\??\.setItem\([^)]*token/i.test(api), 'no localStorage token write (boolean marker only)');
   assert.ok(!/sessionStorage\??\.setItem\([^)]*token/i.test(api));
   assert.match(api, /\/api\/v1\/auth\/session/);
   assert.match(api, /credentials: 'same-origin'/);

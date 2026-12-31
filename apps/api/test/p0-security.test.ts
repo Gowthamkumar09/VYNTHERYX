@@ -28,7 +28,11 @@ test('operator session is signed, expiring, revocable, not the raw token', () =>
   const session = store.create(token, 1_000);
   assert.ok(!session.includes(token));
   assert.equal(store.verify(session, token, 2_000), true);
-  assert.equal(store.verify(session, token, 1_000 + 13 * 3600_000), false);
+  assert.equal(store.verify(session, token, 1_000 + 13 * 3600_000), true, 'still valid after 13h');
+  assert.equal(store.verify(session, token, 1_000 + 29 * 24 * 3600_000), true, 'still valid at 29d');
+  assert.equal(store.verify(session, token, 1_000 + 31 * 24 * 3600_000), false, 'expired at 31d');
+  // Stateless: a fresh store (host restart/redeploy) still verifies.
+  assert.equal(new OperatorSessionStore().verify(session, token, 2_000), true, 'survives restart');
   assert.equal(store.verify(token, token, 2_000), false);
   assert.equal(store.verify(session, 'rotated-token', 2_000), false);
   store.revoke(session);
@@ -71,13 +75,20 @@ test('body limit 413 and auth rate limit 429', async () => {
       last = res.statusCode;
     }
     assert.equal(last, 429);
-    // A cookie minted outside login is NOT accepted (server-side
-    // session store); only the login flow issues a valid session.
-    const forged = new OperatorSessionStore().create('test-operator-token');
+    // Stateless session: a cookie signed with the operator token is
+    // accepted by a fresh process (restart/redeploy keeps the login);
+    // one signed with any other token is not.
+    const restarted = new OperatorSessionStore().create('test-operator-token');
     const res = await app.inject({
+      method: 'GET', url: '/api/v1/providers',
+      headers: { cookie: `vyntheryx_operator=${encodeURIComponent(restarted)}` },
+    });
+    assert.equal(res.statusCode, 200, 'session survives restart');
+    const forged = new OperatorSessionStore().create('not-the-token');
+    const bad = await app.inject({
       method: 'GET', url: '/api/v1/providers',
       headers: { cookie: `vyntheryx_operator=${encodeURIComponent(forged)}` },
     });
-    assert.equal(res.statusCode, 401);
+    assert.equal(bad.statusCode, 401);
   } finally { await app.close(); }
 });

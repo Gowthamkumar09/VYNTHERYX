@@ -61,7 +61,8 @@ export function isAuthError(error: unknown): boolean {
 /**
  * Operator auth: the token is exchanged once for an httpOnly cookie
  * (POST /api/v1/auth/session) and never stored in JS-readable storage.
- * Only a boolean session marker lives in sessionStorage. Any legacy
+ * Only a boolean session marker lives in localStorage (survives
+ * refresh/browser restart like the 30-day cookie). Any legacy
  * localStorage token from older builds is purged on sight.
  */
 const SESSION_MARKER_KEY = 'vyntheryx_operator_session';
@@ -79,7 +80,7 @@ function purgeLegacyToken(): void {
 export function hasOperatorSession(): boolean {
   if (operatorSession) return true;
   try {
-    return globalThis.sessionStorage?.getItem(SESSION_MARKER_KEY) === '1';
+    return globalThis.localStorage?.getItem(SESSION_MARKER_KEY) === '1';
   } catch {
     return false;
   }
@@ -104,8 +105,8 @@ export async function setApiToken(token: string): Promise<boolean> {
     });
     operatorSession = res.ok;
     try {
-      if (res.ok) globalThis.sessionStorage?.setItem(SESSION_MARKER_KEY, '1');
-      else globalThis.sessionStorage?.removeItem(SESSION_MARKER_KEY);
+      if (res.ok) globalThis.localStorage?.setItem(SESSION_MARKER_KEY, '1');
+      else globalThis.localStorage?.removeItem(SESSION_MARKER_KEY);
     } catch { /* ignore */ }
     return res.ok;
   } catch {
@@ -118,7 +119,7 @@ export async function clearApiToken(): Promise<void> {
   purgeLegacyToken();
   operatorSession = false;
   try {
-    globalThis.sessionStorage?.removeItem(SESSION_MARKER_KEY);
+    globalThis.localStorage?.removeItem(SESSION_MARKER_KEY);
   } catch { /* ignore */ }
   try {
     await fetch('/api/v1/auth/session', {

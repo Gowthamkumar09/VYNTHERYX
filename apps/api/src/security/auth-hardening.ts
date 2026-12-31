@@ -7,13 +7,15 @@ import crypto from 'node:crypto';
  * leaked cookie = the permanent token). It is a signed, expiring
  * server-side session id: `v1.<sid>.<expMs>.<hmac>`, HMAC keyed by a
  * hash of the operator token so rotating the token invalidates every
- * session. Sessions live in memory: logout revokes that sid, a fresh
- * login rotates (revokes all previous sids — single-operator system),
- * and a host restart requires one re-login. That is deliberate:
- * revocation that survives restart would need durable storage, and a
- * stolen cookie dying on restart is the safer failure mode.
+ * session. Verification is stateless (signature + expiry only), so a
+ * login survives page refresh, browser restart and host redeploy for
+ * the full 30-day cookie life — the operator unlocks once per device
+ * and is only asked again after logout, clearing site data, expiry,
+ * or rotating the operator token. Logout revokes that sid in memory
+ * for the life of the process and clears the cookie; a copied cookie
+ * is killed for good by rotating the operator token.
  */
-export const OPERATOR_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12h
+export const OPERATOR_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 function signingKey(apiToken: string): Buffer {
   return crypto
@@ -30,16 +32,14 @@ function sign(apiToken: string, sid: string, expMs: number): string {
 }
 
 export class OperatorSessionStore {
-  private readonly sessions = new Map<string, number>(); // sid -> expMs
+  private readonly revoked = new Set<string>(); // sids logged out in this process
 
   constructor(private readonly ttlMs: number = OPERATOR_SESSION_TTL_MS) {}
 
-  /** Create a session, revoking every previous one (rotation). */
+  /** Create a session. Other devices' sessions stay valid. */
   create(apiToken: string, nowMs: number = Date.now()): string {
-    this.sessions.clear();
     const sid = crypto.randomBytes(32).toString('base64url');
     const expMs = nowMs + this.ttlMs;
-    this.sessions.set(sid, expMs);
     return `v1.${sid}.${expMs}.${sign(apiToken, sid, expMs)}`;
   }
 
@@ -50,8 +50,9 @@ export class OperatorSessionStore {
     const [, sid, expRaw, presented] = parts;
     const expMs = Number(expRaw);
     if (!sid || !Number.isFinite(expMs) || expMs <= nowMs) return false;
-    const storedExp = this.sessions.get(sid);
-    if (storedExp === undefined || storedExp !== expMs) return false;
+    // Stateless: no server-side sid lookup, so restarts/redeploys do
+    // not log the operator out. Only an in-process logout revokes.
+    if (this.revoked.has(sid)) return false;
     const expected = Buffer.from(sign(apiToken, sid, expMs));
     const actual = Buffer.from(presented);
     return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
@@ -60,15 +61,17 @@ export class OperatorSessionStore {
   /** Revoke the session named by a cookie value (logout). */
   revoke(cookieValue: string): void {
     const sid = String(cookieValue || '').split('.')[1];
-    if (sid) this.sessions.delete(sid);
+    if (sid) this.revoked.add(sid);
   }
 
   revokeAll(): void {
-    this.sessions.clear();
+    // Stateless sessions cannot be enumerated; rotating the operator
+    // token is the kill-all switch (signature key changes).
+    this.revoked.clear();
   }
 
   get size(): number {
-    return this.sessions.size;
+    return this.revoked.size;
   }
 }
 

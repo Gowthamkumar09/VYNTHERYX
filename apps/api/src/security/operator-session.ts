@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 export const OPERATOR_COOKIE = 'vyntheryx_operator';
-export const OPERATOR_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const OPERATOR_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export function parseCookie(header: string | undefined, name: string): string {
   for (const part of (header ?? '').split(';')) {
@@ -23,19 +23,31 @@ export function tokenMatches(presented: string, expectedToken: string): boolean 
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
-/** Signed expiring session; cookie never contains the raw operator token. */
+/**
+ * Signed expiring session; cookie never contains the raw operator
+ * token. Same v1.<sid>.<expMs>.<hmac> format OperatorSessionStore
+ * issues (auth-hardening.ts) so every route verifies one format.
+ * Stateless verify: survives refresh/browser/host restart for 30 days.
+ */
+function sessionSigningKey(apiToken: string): Buffer {
+  return crypto.createHash('sha256').update(`vyntheryx-operator-session:${apiToken}`).digest();
+}
+function sessionSign(apiToken: string, sid: string, expMs: number): string {
+  return crypto.createHmac('sha256', sessionSigningKey(apiToken)).update(`v1.${sid}.${expMs}`).digest('base64url');
+}
 export function mintOperatorSession(apiToken: string, now = Date.now()): string {
+  const sid = crypto.randomBytes(32).toString('base64url');
   const exp = now + OPERATOR_SESSION_TTL_MS;
-  const sig = crypto.createHmac('sha256', apiToken).update(`v1.${exp}`).digest('base64url');
-  return `v1.${exp}.${sig}`;
+  return `v1.${sid}.${exp}.${sessionSign(apiToken, sid, exp)}`;
 }
 
 export function operatorSessionValid(value: string, apiToken: string, now = Date.now()): boolean {
-  const [v, expRaw, sig] = String(value || '').split('.');
+  const parts = String(value || '').split('.');
+  if (parts.length !== 4 || parts[0] !== 'v1') return false;
+  const [, sid, expRaw, sig] = parts;
   const exp = Number(expRaw);
-  if (v !== 'v1' || !Number.isFinite(exp) || exp <= now || !sig) return false;
-  const expected = crypto.createHmac('sha256', apiToken).update(`v1.${exp}`).digest('base64url');
-  return tokenMatches(sig, expected);
+  if (!sid || !Number.isFinite(exp) || exp <= now || !sig) return false;
+  return tokenMatches(sig, sessionSign(apiToken, sid, exp));
 }
 
 /**
