@@ -98,6 +98,7 @@ export interface ScoutSolveRun {
 }
 
 export interface ScoutState {
+  skippedIssues?: Array<{ url: string; reason: string; at: string }>;
   lastAutoCommentAt?: string | null;
   lastRunAt: string | null;
   query: string;
@@ -141,6 +142,7 @@ export function loadScoutState(reportsDir: string): ScoutState {
   try {
     const parsed = JSON.parse(fs.readFileSync(scoutPath(reportsDir), 'utf8')) as Partial<ScoutState>;
     return {
+      skippedIssues: parsed.skippedIssues ?? [],
       lastRunAt: parsed.lastRunAt ?? null,
       query: parsed.query ?? SCOUT_QUERY,
       issues: parsed.issues ?? [],
@@ -151,7 +153,7 @@ export function loadScoutState(reportsDir: string): ScoutState {
       error: parsed.error ?? null,
     };
   } catch {
-    return { lastRunAt: null, query: SCOUT_QUERY, issues: [], proposals: [], solveRun: null, lastAutoCommentAt: null, error: null };
+    return { skippedIssues: [], lastRunAt: null, query: SCOUT_QUERY, issues: [], proposals: [], solveRun: null, lastAutoCommentAt: null, error: null };
   }
 }
 
@@ -173,6 +175,35 @@ interface SearchItem {
   assignees?: unknown[];
 }
 
+/**
+ * Issues that can only be resolved by physically testing on real
+ * hardware / a real device are not solvable from repo files and must
+ * never receive a guessed comment. Returns the skip reason, or null
+ * when the issue looks code-solvable. Mere platform mentions (e.g. a
+ * Raspberry Pi config bug) do NOT skip — only a physical/manual test
+ * requirement does.
+ */
+export function manualHardwareReason(
+  title: string,
+  labels: string[] = [],
+  body = '',
+): string | null {
+  const labelText = labels.join(' ').toLowerCase();
+  if (/(needs?[- ]hardware|hardware[- ]test|manual[- ]test|device[- ]test|real[- ]device|hardware-in-the-loop|hil\b|บอร์ดจริง)/.test(labelText)) {
+    return `label requires manual/hardware testing (${labels.join(', ')})`;
+  }
+  const text = `${title}\n${body}`;
+  const patterns: Array<[RegExp, string]> = [
+    [/(test|try|verify|check|run|boot|flash)[^.]{0,80}\b(real|actual|physical)\s+(hardware|device|board|machine|raspberry\s*pi|pi\s*\d)/i, 'asks to test on real/physical hardware'],
+    [/\b(real|actual|physical)\s+(hardware|device|board)\b[^.]{0,80}(test|try|verify|check|report|tell|see)/i, 'requires reporting from real/physical hardware'],
+    [/(manual(ly)?\s+(test|testing|verif\w+|check)|hardware-in-the-loop|needs?\s+(a\s+)?(real\s+)?(device|hardware|board)\b)/i, 'requires manual/hardware testing'],
+    [/(ลองบน|ทดสอบบน)[^\n]{0,60}(ตัวจริง|เครื่องจริง|บอร์ดจริง)|บอร์ดจริง|ฮาร์ดแวร์จริง/, 'asks to test on a real board/device (Thai)'],
+    [/raspberry\s*pi\s*\d?\s*(ตัวจริง|เครื่องจริง)/i, 'asks to test on a real Raspberry Pi'],
+  ];
+  for (const [re, reason] of patterns) if (re.test(text)) return reason;
+  return null;
+}
+
 /** Pure scoring/filtering so it is unit-testable without network. */
 export function scoreScoutItems(items: SearchItem[], now = Date.now(), language = 'TypeScript'): ScoutedIssue[] {
   const out: ScoutedIssue[] = [];
@@ -187,6 +218,7 @@ export function scoreScoutItems(items: SearchItem[], now = Date.now(), language 
     const ageDays = (now - Date.parse(item.updated_at)) / 86_400_000;
     if (!Number.isFinite(ageDays) || ageDays > 90) continue; // stale
     const labels = item.labels.map((l) => l.name);
+    if (manualHardwareReason(item.title, labels, item.body ?? '')) continue; // physical testing only
     const reasons: string[] = [];
     let score = 50;
     if (labels.some((l) => /help wanted/i.test(l))) { score += 15; reasons.push('help wanted'); }
@@ -237,6 +269,7 @@ export async function runIssueScout(
     }
     const issues = [...byUrl.values()].sort((a, b) => b.score - a.score).slice(0, 16);
     const state: ScoutState = {
+      skippedIssues: prev.skippedIssues ?? [],
       lastRunAt: new Date().toISOString(),
       query: SCOUT_LANGUAGES.map((l) => scoutQueryFor(l.language)).join(' | '),
       issues,
@@ -279,9 +312,41 @@ const proposalSchema = z.object({
 
 export type ProposalDraft = z.infer<typeof proposalSchema>;
 
+/** Coerce common model shape slips (string instead of array etc.). */
+export function normalizeProposalData(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const obj = { ...(data as Record<string, unknown>) };
+  const toList = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v;
+    if (typeof v === 'string') {
+      return v.split(/\n|;/).map((x) => x.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean);
+    }
+    return v;
+  };
+  for (const key of ['rootCauseHypotheses', 'fixPlan', 'testPlan', 'risks']) obj[key] = toList(obj[key]);
+  if (typeof obj.filesToInspect === 'string') {
+    obj.filesToInspect = obj.filesToInspect.split(/[\n,;]/).map((x) => x.trim().replace(/^`|`$/g, '')).filter(Boolean);
+  }
+  if (Array.isArray(obj.evidence)) {
+    obj.evidence = obj.evidence.map((e) => {
+      if (typeof e !== 'string') return e;
+      const m = e.match(/^`?([^\s`:]+)`?\s*[:\-—]\s*(.+)$/);
+      return m ? { path: m[1], detail: m[2] } : e;
+    });
+  } else if (typeof obj.evidence === 'string') {
+    obj.evidence = toList(obj.evidence);
+    if (Array.isArray(obj.evidence)) obj.evidence = (obj.evidence as unknown[]).map((e) => {
+      if (typeof e !== 'string') return e;
+      const m = e.match(/^`?([^\s`:]+)`?\s*[:\-—]\s*(.+)$/);
+      return m ? { path: m[1], detail: m[2] } : e;
+    });
+  }
+  return obj;
+}
+
 /** Human-readable gaps in a candidate proposal; [] means real content. */
 export function proposalGaps(data: unknown, grounding?: RepoGrounding | null): string[] {
-  const parsed = proposalSchema.safeParse(data);
+  const parsed = proposalSchema.safeParse(normalizeProposalData(data));
   if (parsed.success) {
     // Reject placeholder filler that passes length checks.
     const all = [
@@ -572,7 +637,7 @@ export async function proposeSolution(
   onAttempt?: (attempt: number, gaps: string[]) => void,
   grounding?: RepoGrounding | null,
 ): Promise<SolveProposal> {
-  const MAX_ATTEMPTS = 3;
+  const MAX_ATTEMPTS = 4;
   let gaps: string[] = [];
   let parsed: ProposalDraft | null = null;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
@@ -582,7 +647,9 @@ export async function proposeSolution(
         'Return every section with real, specific content: summary 40+ chars, exactSolution 120+ chars naming a real file, evidence from real paths, at least 1 root-cause ' +
         'hypothesis, 1 file/area to inspect, 2 concrete fix steps, 1 test step, 1 risk. No placeholders.'
       : '';
-    const { data } = await gateway.generateJson<ProposalDraft>({
+    let data: ProposalDraft;
+    try {
+      ({ data } = await gateway.generateJson<ProposalDraft>({
       temperature: 0.2,
       maxTokens: 4096,
       timeoutMs: 60_000,
@@ -594,6 +661,7 @@ export async function proposeSolution(
         'Be internally consistent (e.g. do not claim both inclusive and exclusive edge behaviour). ' +
         'Every JSON section is required and must contain real specific steps — empty arrays are rejected. ' +
         'The plan must include a failing-test-first step and must be small enough for one quality PR. ' +
+        'Return COMPACT valid JSON only: escape every quote and newline inside strings, no raw line breaks in strings, no trailing commas, keep strings short. ' +
         UNTRUSTED_CONTENT_RULE +
         ' Output JSON only matching the schema.',
       messages: [{
@@ -619,10 +687,18 @@ export async function proposeSolution(
             : '') +
           retryNote,
       }],
-      jsonSchema: PROPOSAL_JSON_SCHEMA as unknown as Record<string, unknown>,
-    });
+        jsonSchema: PROPOSAL_JSON_SCHEMA as unknown as Record<string, unknown>,
+      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Malformed/schema-breaking model JSON must not kill the run:
+      // record it as a gap and retry with a stricter compact-JSON note.
+      if (!/json|schema/i.test(message)) throw err;
+      gaps = [`model returned malformed JSON (${message.slice(0, 160)}); reply with compact valid JSON only, escaped quotes/newlines, shorter strings`];
+      continue;
+    }
     gaps = proposalGaps(data, grounding);
-    if (gaps.length === 0) { parsed = proposalSchema.parse(data); break; }
+    if (gaps.length === 0) { parsed = proposalSchema.parse(normalizeProposalData(data)); break; }
   }
   if (!parsed) {
     // Honest failure: nothing is saved, stages must not show green.
@@ -661,12 +737,17 @@ const SOLVE_STAGES: Array<[string, string]> = [
 export function pickRandomScoutIssue(
   state: ScoutState,
   random: () => number = Math.random,
+  excludeUrls: ReadonlySet<string> = new Set(),
 ): ScoutedIssue | null {
   if (state.issues.length === 0) return null;
   const proposed = new Set(state.proposals.map((p) => p.issueUrl));
   const closed = new Set(state.proposals.filter((p) => p.status !== 'draft-awaiting-operator-approval').map((p) => p.issueUrl));
-  const fresh = state.issues.filter((i) => !proposed.has(i.url));
-  const pool = fresh.length > 0 ? fresh : state.issues.filter((i) => !closed.has(i.url));
+  const skipped = new Set((state.skippedIssues ?? []).map((x) => x.url));
+  const eligible = state.issues.filter((i) =>
+    !excludeUrls.has(i.url) && !skipped.has(i.url)
+    && !manualHardwareReason(i.title, i.labels));
+  const fresh = eligible.filter((i) => !proposed.has(i.url));
+  const pool = fresh.length > 0 ? fresh : eligible.filter((i) => !closed.has(i.url));
   if (pool.length === 0) return null;
   const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(random() * pool.length)));
   return pool[idx];
@@ -741,8 +822,13 @@ export function createScoutSolveRun(
 /**
  * Execute a created solve run, persisting every stage transition so the
  * dashboard polling GET /advanced/scout shows real live progress.
- * Internal only: fetches the public issue, deep-researches, and stores a
- * exact solution, then auto-comments after verification/dedupe/rate-limit.
+ * If the picked issue needs physical/manual hardware testing, is closed,
+ * cannot be grounded, or the solver keeps returning malformed/incomplete
+ * JSON for it, that issue is skipped (logged, hardware skips persisted)
+ * and another eligible issue is picked automatically — one bad issue
+ * never fails the whole run. Bounded to 4 candidates to protect quota.
+ * Token/permission/rate-limit failures still fail honestly (retrying
+ * other issues would only repeat/spam).
  */
 export async function executeScoutSolveRun(
   reportsDir: string,
@@ -750,93 +836,175 @@ export async function executeScoutSolveRun(
   gateway: CoreAgentGateway,
   fetchFn: typeof fetch = fetch,
   token?: string,
-  opts: { env?: NodeJS.ProcessEnv; now?: number } = {},
+  opts: { env?: NodeJS.ProcessEnv; now?: number; random?: () => number } = {},
 ): Promise<ScoutSolveRun | null> {
-  const state = loadScoutState(reportsDir);
-  const run = state.solveRun;
+  const state0 = loadScoutState(reportsDir);
+  const run = state0.solveRun;
   if (!run || run.id !== runId) return run ?? null;
-  const issue = state.issues.find((i) => i.url === run.issueUrl);
-  try {
-    if (!issue) throw new Error('Picked issue is no longer in scout results; press Run scout again.');
-    setStage(run, 'fetching', 'running', `Reading ${issue.repo}#${issue.number} from GitHub`);
-    logRun(reportsDir, run, 'fetching', `GET issue ${issue.repo}#${issue.number}`);
-    const res = await fetchFn(`https://api.github.com/repos/${issue.repo}/issues/${issue.number}`, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'VYNTHERYX-Issue-Scout',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!res.ok) throw new Error(`GitHub issue fetch HTTP ${res.status}`);
-    const data = (await res.json()) as { body?: string; state?: string };
-    if (data.state && data.state !== 'open') throw new Error(`Issue is ${data.state}; refusing to comment.`);
-    setStage(run, 'fetching', 'done', `Issue open, body loaded (${(data.body ?? '').length} chars)`);
-    logRun(reportsDir, run, 'fetching', `Issue fetched: state=open, body=${(data.body ?? '').length} chars, labels=${issue.labels.join(', ') || 'none'}`);
+  const MAX_CANDIDATES = 4;
+  const attempted = new Set<string>();
+  let issue = state0.issues.find((i) => i.url === run.issueUrl) ?? null;
 
-    setStage(run, 'grounding', 'running', `Reading real repo tree/files in ${issue.repo}`);
-    logRun(reportsDir, run, 'grounding', `Fetching ${issue.repo} default branch + recursive tree`);
-    persistRun(reportsDir, run);
-    const grounding = await fetchRepoGrounding(issue, data.body ?? '', fetchFn, token);
-    setStage(run, 'grounding', 'done', `${grounding.treePaths.length} real paths, read ${grounding.files.length} file(s) @ ${grounding.defaultBranch}`);
-    logRun(reportsDir, run, 'grounding', `Tree: ${grounding.treePaths.length} paths${grounding.truncated ? ' (truncated)' : ''}; read files: ${grounding.files.map((f) => f.path).join(', ')}`);
+  const resetStagesFor = (next: ScoutedIssue, note: string) => {
+    const now = new Date().toISOString();
+    run.issueUrl = next.url;
+    run.repo = next.repo;
+    run.number = next.number;
+    run.title = next.title;
+    run.assignedAgent = next.assignedAgent;
+    run.stages = SOLVE_STAGES.map(([key, label]) => ({
+      key, label,
+      status: key === 'picked' ? 'done' : 'pending',
+      detail: key === 'picked' ? note : 'Waiting',
+      startedAt: key === 'picked' ? now : null,
+      finishedAt: key === 'picked' ? now : null,
+    }));
+    run.updatedAt = now;
+  };
 
-    setStage(run, 'researching', 'running', `${issue.assignedAgent} solving the exact issue from real files`);
-    logRun(reportsDir, run, 'researching', `Solver attempt 1/3: exact solution grounded in ${grounding.files.length} file(s)`);
-    persistRun(reportsDir, run);
-    const proposal = await proposeSolution(reportsDir, issue, data.body ?? '', gateway, (attempt, gaps) => {
-      if (attempt > 1) {
-        setStage(run, 'researching', 'running', `Attempt ${attempt}/3 — previous draft rejected: ${gaps.join('; ').slice(0, 180)}`);
-        logRun(reportsDir, run, 'researching', `Attempt ${attempt}/3 after rejection: ${gaps.join('; ')}`);
+  for (let candidate = 1; candidate <= MAX_CANDIDATES; candidate += 1) {
+    if (!issue) break;
+    attempted.add(issue.url);
+    try {
+      setStage(run, 'fetching', 'running', `Reading ${issue.repo}#${issue.number} from GitHub`);
+      logRun(reportsDir, run, 'fetching', `Candidate ${candidate}/${MAX_CANDIDATES}: GET issue ${issue.repo}#${issue.number}`);
+      const res = await fetchFn(`https://api.github.com/repos/${issue.repo}/issues/${issue.number}`, {
+        headers: ghHeaders(token),
+      });
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 410) throw new Error(`SKIP_ISSUE: GitHub issue fetch HTTP ${res.status}`);
+        throw new Error(`GitHub issue fetch HTTP ${res.status}`);
       }
-    }, grounding);
-    setStage(run, 'researching', 'done', proposal.summary.slice(0, 160));
-    logRun(reportsDir, run, 'researching', `Exact solution drafted (${proposal.exactSolution.length} chars, ${proposal.fixPlan.length} fix steps, ${proposal.testPlan.length} test steps)`);
+      const data = (await res.json()) as { body?: string; state?: string; title?: string; labels?: Array<{ name: string } | string> };
+      if (data.state && data.state !== 'open') throw new Error(`SKIP_ISSUE: Issue is ${data.state}; refusing to comment.`);
+      const labels = (data.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
+      const hardware = manualHardwareReason(data.title ?? issue.title, labels.length ? labels : issue.labels, data.body ?? '');
+      if (hardware) throw new Error(`SKIP_HARDWARE: ${hardware}`);
+      setStage(run, 'fetching', 'done', `Issue open, body loaded (${(data.body ?? '').length} chars)`);
+      logRun(reportsDir, run, 'fetching', `Issue fetched: state=open, body=${(data.body ?? '').length} chars, labels=${issue.labels.join(', ') || 'none'}`);
 
-    setStage(run, 'verifying', 'running', 'Checking every cited path exists in the real tree');
-    logRun(reportsDir, run, 'verifying', `Verifying files: ${proposal.filesToInspect.join(', ')}`);
-    persistRun(reportsDir, run);
-    const verifyGaps = proposalGaps(proposal, grounding);
-    if (verifyGaps.length > 0) {
-      setStage(run, 'verifying', 'failed', verifyGaps.join('; '));
-      logRun(reportsDir, run, 'verifying', `Verification FAILED: ${verifyGaps.join('; ')}`);
-      throw new Error(`Solver proposal failed grounded verification (${verifyGaps.join('; ')}); not commented.`);
-    }
-    setStage(run, 'verifying', 'done', `All ${proposal.filesToInspect.length} file(s) + ${proposal.evidence.length} evidence path(s) real; no placeholders`);
-    logRun(reportsDir, run, 'verifying', 'Verification passed: paths real, exact solution names a changed file, no placeholders');
+      setStage(run, 'grounding', 'running', `Reading real repo tree/files in ${issue.repo}`);
+      logRun(reportsDir, run, 'grounding', `Fetching ${issue.repo} default branch + recursive tree`);
+      persistRun(reportsDir, run);
+      let grounding: RepoGrounding;
+      try {
+        grounding = await fetchRepoGrounding(issue, data.body ?? '', fetchFn, token);
+      } catch (err) {
+        const m = err instanceof Error ? err.message : String(err);
+        if (/empty|could not read any real files|tree fetch HTTP 404|repo fetch HTTP 404/i.test(m)) {
+          throw new Error(`SKIP_ISSUE: cannot ground exact solution (${m})`);
+        }
+        throw err;
+      }
+      setStage(run, 'grounding', 'done', `${grounding.treePaths.length} real paths, read ${grounding.files.length} file(s) @ ${grounding.defaultBranch}`);
+      logRun(reportsDir, run, 'grounding', `Tree: ${grounding.treePaths.length} paths${grounding.truncated ? ' (truncated)' : ''}; read files: ${grounding.files.map((f) => f.path).join(', ')}`);
 
-    setStage(run, 'approval', 'running', 'Dedupe check, then commenting directly on the issue…');
-    logRun(reportsDir, run, 'approval', 'Auto-comment gate: kill switch + rate limit + dedupe');
-    persistRun(reportsDir, run);
-    const auto = await maybeAutoCommentProposal(reportsDir, issue.url, fetchFn, token, {
-      ...opts,
-      onLog: (message) => logRun(reportsDir, run, 'approval', message),
-    });
-    setStage(run, 'approval', 'done',
-      auto.autoCommented || auto.proposal.status === 'commented'
-        ? `Commented directly: ${auto.proposal.commentUrl}`
-        : `Exact solution ready; not auto-commented — ${auto.reason}.`);
-    logRun(reportsDir, run, 'approval', auto.autoCommented || auto.proposal.status === 'commented'
-      ? `Comment live: ${auto.proposal.commentUrl}`
-      : `Not auto-commented: ${auto.reason}`);
-    run.status = 'done';
-    run.finishedAt = new Date().toISOString();
-    run.error = null;
-    persistRun(reportsDir, run);
-    return run;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const running = run.stages.filter((s) => s.status === 'running');
-    if (running.length > 0) {
-      for (const stage of running) setStage(run, stage.key, 'failed', message);
-    } else {
-      const current = run.stages.find((s) => s.status === 'pending');
-      if (current) setStage(run, current.key, 'failed', message);
+      setStage(run, 'researching', 'running', `${issue.assignedAgent} solving the exact issue from real files`);
+      logRun(reportsDir, run, 'researching', `Solver attempt 1: exact solution grounded in ${grounding.files.length} file(s)`);
+      persistRun(reportsDir, run);
+      let proposal: SolveProposal;
+      try {
+        proposal = await proposeSolution(reportsDir, issue, data.body ?? '', gateway, (attempt, gaps) => {
+          if (attempt > 1) {
+            setStage(run, 'researching', 'running', `Attempt ${attempt} — previous draft rejected: ${gaps.join('; ').slice(0, 180)}`);
+            logRun(reportsDir, run, 'researching', `Attempt ${attempt} after rejection: ${gaps.join('; ')}`);
+          }
+        }, grounding);
+      } catch (err) {
+        const m = err instanceof Error ? err.message : String(err);
+        if (/empty\/incomplete proposal|malformed JSON|did not return valid JSON|schema/i.test(m)) {
+          throw new Error(`SKIP_ISSUE: solver could not produce a valid grounded proposal for this issue (${m})`);
+        }
+        throw err;
+      }
+      setStage(run, 'researching', 'done', proposal.summary.slice(0, 160));
+      logRun(reportsDir, run, 'researching', `Exact solution drafted (${proposal.exactSolution.length} chars, ${proposal.fixPlan.length} fix steps, ${proposal.testPlan.length} test steps)`);
+
+      setStage(run, 'verifying', 'running', 'Checking every cited path exists in the real tree');
+      logRun(reportsDir, run, 'verifying', `Verifying files: ${proposal.filesToInspect.join(', ')}`);
+      persistRun(reportsDir, run);
+      const verifyGaps = proposalGaps(proposal, grounding);
+      if (verifyGaps.length > 0) {
+        throw new Error(`SKIP_ISSUE: proposal failed grounded verification (${verifyGaps.join('; ')}); not commented.`);
+      }
+      setStage(run, 'verifying', 'done', `All ${proposal.filesToInspect.length} file(s) + ${proposal.evidence.length} evidence path(s) real; no placeholders`);
+      logRun(reportsDir, run, 'verifying', 'Verification passed: paths real, exact solution names a changed file, no placeholders');
+
+      setStage(run, 'approval', 'running', 'Dedupe check, then commenting directly on the issue…');
+      logRun(reportsDir, run, 'approval', 'Auto-comment gate: kill switch + rate limit + dedupe');
+      persistRun(reportsDir, run);
+      const auto = await maybeAutoCommentProposal(reportsDir, issue.url, fetchFn, token, {
+        ...opts,
+        onLog: (message) => logRun(reportsDir, run, 'approval', message),
+      });
+      setStage(run, 'approval', 'done',
+        auto.autoCommented || auto.proposal.status === 'commented'
+          ? `Commented directly: ${auto.proposal.commentUrl}`
+          : `Exact solution ready; not auto-commented — ${auto.reason}.`);
+      logRun(reportsDir, run, 'approval', auto.autoCommented || auto.proposal.status === 'commented'
+        ? `Comment live: ${auto.proposal.commentUrl}`
+        : `Not auto-commented: ${auto.reason}`);
+      run.status = 'done';
+      run.finishedAt = new Date().toISOString();
+      run.error = null;
+      persistRun(reportsDir, run);
+      return run;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const skip = message.match(/^SKIP_(HARDWARE|ISSUE):\s*(.*)$/s);
+      if (skip) {
+        const reason = skip[2];
+        logRun(reportsDir, run, 'skipped', `Skipped ${issue.repo}#${issue.number}: ${reason}. Picking another eligible issue…`);
+        if (skip[1] === 'HARDWARE') {
+          const st = loadScoutState(reportsDir);
+          st.skippedIssues = [
+            { url: issue.url, reason: `manual/hardware: ${reason}`, at: new Date().toISOString() },
+            ...(st.skippedIssues ?? []).filter((x) => x.url !== issue!.url),
+          ].slice(0, 50);
+          st.solveRun = run;
+          saveScoutState(reportsDir, st);
+        }
+        const next = candidate < MAX_CANDIDATES
+          ? pickRandomScoutIssue(loadScoutState(reportsDir), opts.random ?? Math.random, attempted)
+          : null;
+        if (next) {
+          issue = next;
+          resetStagesFor(next, `Skipped ineligible issue; picked ${next.repo}#${next.number} (${next.score}/100)`);
+          logRun(reportsDir, run, 'picked', `Picked another eligible issue: ${next.repo}#${next.number} (${next.score}/100): ${next.title}`);
+          continue;
+        }
+        const finalMessage = `No eligible issue could be solved in this run (tried ${attempted.size} candidate(s); last skip: ${reason}). Nothing was commented — press Run scout again.`;
+        const running = run.stages.filter((st) => st.status === 'running');
+        for (const stage of running) setStage(run, stage.key, 'failed', finalMessage);
+        if (running.length === 0) {
+          const current = run.stages.find((st) => st.status === 'pending');
+          if (current) setStage(run, current.key, 'failed', finalMessage);
+        }
+        run.logs = [...(run.logs ?? []), { at: new Date().toISOString(), stage: 'failed', message: finalMessage }].slice(-80);
+        run.status = 'failed';
+        run.error = finalMessage;
+        run.finishedAt = new Date().toISOString();
+        persistRun(reportsDir, run);
+        return run;
+      }
+      const running = run.stages.filter((st) => st.status === 'running');
+      if (running.length > 0) {
+        for (const stage of running) setStage(run, stage.key, 'failed', message);
+      } else {
+        const current = run.stages.find((st) => st.status === 'pending');
+        if (current) setStage(run, current.key, 'failed', message);
+      }
+      run.logs = [...(run.logs ?? []), { at: new Date().toISOString(), stage: 'failed', message }].slice(-80);
+      run.status = 'failed';
+      run.error = message;
+      run.finishedAt = new Date().toISOString();
+      persistRun(reportsDir, run);
+      return run;
     }
-    run.logs = [...(run.logs ?? []), { at: new Date().toISOString(), stage: 'failed', message }].slice(-80);
-    run.status = 'failed';
-    run.error = message;
-    run.finishedAt = new Date().toISOString();
-    persistRun(reportsDir, run);
-    return run;
   }
+  run.status = 'failed';
+  run.error = 'Picked issue is no longer in scout results; press Run scout again.';
+  run.finishedAt = new Date().toISOString();
+  persistRun(reportsDir, run);
+  return run;
 }

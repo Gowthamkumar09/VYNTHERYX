@@ -84,6 +84,117 @@ export function repairTruncatedJson(candidate: string): string {
   return text;
 }
 
+/**
+ * Repair common malformed model JSON without inventing content: raw
+ * newlines/control chars inside strings, invalid escapes, single-quoted
+ * strings, unquoted keys, JS comments, Python literals and missing or
+ * trailing commas. Only used after strict JSON.parse has failed; callers
+ * still schema-validate, so a repaired-but-wrong shape is rejected.
+ */
+export function repairMalformedJson(candidate: string): string {
+  const src = candidate.replace(/^\uFEFF/, '');
+  let out = '';
+  let i = 0;
+  const isWs = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+  while (i < src.length) {
+    const ch = src[i];
+    // Comments outside strings.
+    if (ch === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end === -1 ? src.length : end + 2;
+      continue;
+    }
+    // Double- or single-quoted string -> strict JSON string.
+    if (ch === '"' || ch === "'" || ch === '“') {
+      const quote = ch;
+      const close = quote === '“' ? '”' : quote;
+      i++;
+      let value = '';
+      while (i < src.length) {
+        const c = src[i];
+        if (c === '\\') {
+          const next = src[i + 1] ?? '';
+          if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(src.slice(i + 2, i + 6))) {
+            value += src.slice(i, i + 6); i += 6;
+          } else if ('"\\/bfnrt'.includes(next)) {
+            value += `\\${next}`; i += 2;
+          } else if (next === "'") {
+            value += "'"; i += 2;
+          } else if (next === '\n' || next === '\r') {
+            i += next === '\r' && src[i + 2] === '\n' ? 3 : 2; // line continuation
+          } else if (next) {
+            value += `\\\\${next}`; i += 2; // invalid escape: keep literal chars
+          } else i++;
+          continue;
+        }
+        if (c === close) { i++; break; }
+        if (c === '\n') { value += '\\n'; i++; continue; }
+        if (c === '\r') { value += '\\r'; i++; continue; }
+        if (c === '\t') { value += '\\t'; i++; continue; }
+        if (c.charCodeAt(0) < 0x20) { value += `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`; i++; continue; }
+        if (c === '"' && quote !== '"') { value += '\\"'; i++; continue; }
+        value += c; i++;
+      }
+      out += `"${value}"`;
+      continue;
+    }
+    // Bare word: Python literals, or an unquoted key before ':'.
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[A-Za-z0-9_$-]/.test(src[j])) j++;
+      const word = src.slice(i, j);
+      let k = j;
+      while (k < src.length && isWs(src[k])) k++;
+      if (word === 'True') out += 'true';
+      else if (word === 'False') out += 'false';
+      else if (word === 'None' || word === 'undefined' || word === 'NaN' || word === 'Infinity') out += 'null';
+      else if (src[k] === ':') out += `"${word}"`;
+      else out += word;
+      i = j;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  // Missing/trailing commas, scanned string-aware so string contents
+  // (code snippets!) are never rewritten.
+  let fixed = '';
+  let prev = ''; // last significant token kind: value | { [ , :
+  for (let j = 0; j < out.length;) {
+    const c = out[j];
+    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') { fixed += c; j++; continue; }
+    if (c === '"') {
+      if (prev === 'value') fixed += ',';
+      let k = j + 1;
+      while (k < out.length) {
+        if (out[k] === '\\') { k += 2; continue; }
+        if (out[k] === '"') { k++; break; }
+        k++;
+      }
+      fixed += out.slice(j, k); j = k; prev = 'value'; continue;
+    }
+    if (c === '{' || c === '[') {
+      if (prev === 'value') fixed += ',';
+      fixed += c; j++; prev = c; continue;
+    }
+    if (c === '}' || c === ']') {
+      fixed = fixed.replace(/,\s*$/, '');
+      fixed += c; j++; prev = 'value'; continue;
+    }
+    if (c === ',' || c === ':') { fixed += c; j++; prev = c; continue; }
+    // Number / literal / bare word token.
+    let k = j;
+    while (k < out.length && !' \t\n\r{}[],:"'.includes(out[k])) k++;
+    if (prev === 'value') fixed += ',';
+    fixed += out.slice(j, k); j = k; prev = 'value';
+  }
+  return fixed;
+}
+
 function firstBalancedJson(candidate: string): string | null {
   const start = candidate.search(/[{[]/);
   if (start === -1) return null;
@@ -112,12 +223,15 @@ export function extractJsonObject<T>(raw: string): T {
   const trimmed = raw.trim();
   const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)(?:```|$)/i);
   const candidate = (fencedMatch ? fencedMatch[1] : trimmed).trim();
+  const balanced = firstBalancedJson(candidate);
   const attempts = [
     candidate,
-    firstBalancedJson(candidate),
-    firstBalancedJson(candidate)
-      ? repairTruncatedJson(firstBalancedJson(candidate)!)
-      : null,
+    balanced,
+    balanced ? repairMalformedJson(balanced) : null,
+    repairMalformedJson(candidate),
+    balanced ? repairTruncatedJson(repairMalformedJson(balanced)) : null,
+    repairTruncatedJson(repairMalformedJson(candidate)),
+    balanced ? repairTruncatedJson(balanced) : null,
     repairTruncatedJson(candidate),
   ].filter((a): a is string => Boolean(a));
   for (const attempt of attempts) {

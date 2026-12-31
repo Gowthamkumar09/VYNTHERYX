@@ -11,6 +11,7 @@ import {
   executeScoutSolveRun,
   fetchRepoGrounding,
   loadScoutState,
+  manualHardwareReason,
   maybeAutoCommentProposal,
   pickRandomScoutIssue,
   proposalGaps,
@@ -239,7 +240,7 @@ test('empty proposal is rejected, retried with gaps, then real draft saved', asy
   assert.equal(loadScoutState(dir).proposals.length, 1);
 });
 
-test('always-empty proposal fails honestly after 3 attempts, nothing saved, stages not green', async () => {
+test('always-empty proposal fails honestly after retries, nothing saved, stages not green', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-empty-'));
   const [issue] = scoreScoutItems([item()] as never);
   fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
@@ -256,10 +257,10 @@ test('always-empty proposal fails honestly after 3 attempts, nothing saved, stag
   };
   const { fetchFn, calls: ghCalls } = mockGithub();
   const failed = await executeScoutSolveRun(dir, run!.id, gateway as never, fetchFn, 'test-token');
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   assert.equal(ghCalls.filter((c) => c.method === 'POST').length, 0);
   assert.equal(failed?.status, 'failed');
-  assert.match(failed?.error ?? '', /empty\/incomplete proposal after 3 attempts/);
+  assert.match(failed?.error ?? '', /No eligible issue could be solved/);
   assert.ok(!failed?.stages.some((s) => s.key === 'approval' && s.status === 'done'));
   assert.ok(failed?.stages.some((s) => s.key === 'researching' && s.status === 'failed'));
   assert.ok((failed?.logs ?? []).length >= 4);
@@ -323,4 +324,99 @@ test('comment dedupe via marker and reject persistence', async () => {
   assert.equal(deduped.commentId, 99);
   assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
   assert.throws(() => rejectProposal(dir, issue.url), /Already commented/);
+});
+
+
+test('manual/hardware issues are detected and filtered, platform code bugs are not', () => {
+  assert.ok(manualHardwareReason('ลองบน Raspberry Pi 3 ตัวจริง แล้วบอกว่าเห็นอะไร', ['good first issue', 'บอร์ดจริง'], ''));
+  assert.ok(manualHardwareReason('Test on real hardware and report', [], ''));
+  assert.ok(manualHardwareReason('Boot issue', [], 'Please manually test on a physical device and tell us what you see.'));
+  assert.equal(manualHardwareReason('Fix Raspberry Pi 3 UART config in Justfile', ['good first issue'], 'config.txt is not copied to the image'), null);
+  const scored = scoreScoutItems([
+    item({ title: 'ลองบน Raspberry Pi 3 ตัวจริง แล้วบอกว่าเห็นอะไร', labels: [{ name: 'good first issue' }, { name: 'บอร์ดจริง' }] }),
+    item({ number: 9, html_url: 'https://github.com/acme/lib/issues/9' }),
+  ] as never);
+  assert.deepEqual(scored.map((i) => i.number), [9]);
+});
+
+test('malformed model JSON is retried inside proposeSolution, not fatal', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-json-retry-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  let calls = 0;
+  const gateway = {
+    generateJson: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('Model did not return valid JSON: { "summary": "broken');
+      return { data: {
+        summary: 'Parser drops the trailing token at end of input stream.', ...exactFields(),
+        rootCauseHypotheses: 'off-by-one error in the tokenizer loop bound',
+        filesToInspect: 'src/parser.ts',
+        fixPlan: 'add a failing regression test first; fix the tokenizer loop bound',
+        testPlan: ['run the full npm test suite'], risks: ['regression when input is empty'],
+      }, raw: { tokensIn: 1, tokensOut: 1 } };
+    },
+  };
+  const proposal = await proposeSolution(dir, issue, 'body', gateway as never);
+  assert.equal(calls, 2);
+  assert.equal(proposal.fixPlan.length, 2);
+  assert.deepEqual(proposal.filesToInspect, ['src/parser.ts']);
+});
+
+const goodDraft = () => ({
+  summary: 'Parser drops the trailing token at end of input stream.', ...exactFields(),
+  rootCauseHypotheses: ['off-by-one error in the tokenizer loop bound'],
+  filesToInspect: ['src/parser.ts'],
+  fixPlan: ['add a failing regression test first', 'fix the tokenizer loop bound'],
+  testPlan: ['run the full npm test suite'], risks: ['regression when input is empty'],
+});
+
+test('hardware-only candidate is skipped and another eligible issue is solved + commented', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-hw-skip-'));
+  const issues = scoreScoutItems([
+    item(),
+    item({ number: 8, html_url: 'https://github.com/acme/lib/issues/8', title: 'Second parser issue' }),
+  ] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: new Date().toISOString(), query: 'q', issues, proposals: [], error: null,
+  }));
+  const { run } = createScoutSolveRun(dir, () => 0); // picks issue 7 first
+  const gateway = { generateJson: async () => ({ data: goodDraft(), raw: { tokensIn: 1, tokensOut: 1 } }) };
+  const base = mockGithub();
+  const fetchFn = async (url: string, init: any = {}) => {
+    if (String(url).endsWith('/issues/7') && (init.method ?? 'GET') === 'GET') {
+      return { ok: true, status: 200, json: async () => ({ body: 'Please test on real Raspberry Pi 3 hardware and report what you see.', state: 'open', title: 'Try it', labels: [{ name: 'บอร์ดจริง' }] }), text: async () => '' };
+    }
+    return (base.fetchFn as any)(url, init);
+  };
+  const done = await executeScoutSolveRun(dir, run!.id, gateway as never, fetchFn as never, 'test-token', { random: () => 0 });
+  assert.equal(done?.status, 'done');
+  assert.equal(done?.number, 8);
+  assert.ok((done?.logs ?? []).some((l) => l.stage === 'skipped' && /manual\/hardware|real Raspberry/.test(l.message)));
+  assert.equal(base.calls.filter((c) => c.method === 'POST').length, 1);
+  assert.match(base.calls.find((c) => c.method === 'POST')?.url ?? '', /issues\/8\/comments/);
+  assert.ok(loadScoutState(dir).skippedIssues?.some((x) => x.url.endsWith('/issues/7')));
+});
+
+test('solver JSON failure on one candidate picks another eligible issue automatically', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-json-skip-'));
+  const issues = scoreScoutItems([
+    item(),
+    item({ number: 8, html_url: 'https://github.com/acme/lib/issues/8', title: 'Second parser issue' }),
+  ] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: new Date().toISOString(), query: 'q', issues, proposals: [], error: null,
+  }));
+  const { run } = createScoutSolveRun(dir, () => 0);
+  const gateway = {
+    generateJson: async (opts: any) => {
+      if (/Issue #7/.test(opts.messages[0].content)) throw new Error('Model did not return valid JSON: {broken');
+      return { data: goodDraft(), raw: { tokensIn: 1, tokensOut: 1 } };
+    },
+  };
+  const { fetchFn, calls } = mockGithub();
+  const done = await executeScoutSolveRun(dir, run!.id, gateway as never, fetchFn, 'test-token', { random: () => 0 });
+  assert.equal(done?.status, 'done');
+  assert.equal(done?.number, 8);
+  assert.ok((done?.logs ?? []).some((l) => l.stage === 'skipped'));
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
 });

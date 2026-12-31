@@ -35,6 +35,23 @@ describe('model JSON extraction / repair', () => {
     assert.deepEqual(extractJsonObject('{"a":1,}'), { a: 1 });
   });
 
+  it('repairs malformed model JSON: raw newlines, single quotes, unquoted keys, Python literals, missing commas, comments, invalid escapes', () => {
+    const data = extractJsonObject<any>(
+      "{summary: 'line one\nline two', // note\n exactSolution: \"fix \\d+ in src/a.ts\" \"fixPlan\": ['step one' 'step two'], ok: True, none: None,}",
+    );
+    assert.equal(data.summary, 'line one\nline two');
+    assert.equal(data.exactSolution, 'fix \\d+ in src/a.ts');
+    assert.deepEqual(data.fixPlan, ['step one', 'step two']);
+    assert.equal(data.ok, true);
+    assert.equal(data.none, null);
+  });
+
+  it('missing-comma repair never rewrites string contents (code snippets)', () => {
+    const data = extractJsonObject<any>('{"exactSolution":"if (a) { b(); } \\"x\\" \\"y\\"","fixPlan":["one" "two"]}');
+    assert.match(data.exactSolution, /\{ b\(\); \}/);
+    assert.deepEqual(data.fixPlan, ['one', 'two']);
+  });
+
   it('still throws on non-JSON', () => {
     assert.throws(
       () => extractJsonObject('no json here at all'),
