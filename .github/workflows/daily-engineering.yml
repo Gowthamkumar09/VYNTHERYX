@@ -1,10 +1,13 @@
-name: VYNTRIX Daily Autonomous Engineering (06:00 AM IST)
+name: VYNTHERYX Daily Autonomous Engineering (06:00 AM IST)
 
 on:
   schedule:
-    # 00:30 UTC == 06:00 AM IST (Asia/Kolkata, UTC+05:30)
     - cron: "30 0 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: vyntheryx-engine
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -22,7 +25,7 @@ jobs:
           cache: "npm"
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Run VYNTRIX Daily Engineering Verification
+      - name: Run VYNTHERYX Daily Engineering Verification
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -35,6 +38,6 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "Running VYNTRIX test suite and ecosystem audit..."
+          echo "Running VYNTHERYX test suite and ecosystem audit..."
           npm test
           node apps/api/dist/cli-daily.js
