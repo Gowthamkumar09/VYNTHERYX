@@ -9,7 +9,7 @@ export function registerEcosystemRoutes(
 ): void {
   app.get('/api/v1/ecosystem/overview', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const wsId = rt.store.resolveWorkspaceId(workspaceId);
     if (!wsId) {
       const persisted = persistedStats(rt.config.rootDir);
       return {
@@ -24,6 +24,8 @@ export function registerEcosystemRoutes(
     const schedule = rt.scheduler.getScheduleOverview(wsId);
     const persisted = persistedStats(rt.config.rootDir);
     return {
+      workspaceId: wsId,
+      workspaceRecovered: Boolean(workspaceId && workspaceId !== wsId),
       overview,
       reports,
       schedule,
@@ -39,7 +41,7 @@ export function registerEcosystemRoutes(
 
   app.post('/api/v1/ecosystem/sync', async (req) => {
     const { workspaceId } = (req.body || {}) as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const wsId = rt.store.resolveWorkspaceId(workspaceId);
     if (!wsId) throw new Error('Workspace not found');
     const overview = await rt.ecosystem.syncAndGetOverview(wsId);
     return { overview };
@@ -47,13 +49,15 @@ export function registerEcosystemRoutes(
 
   app.post('/api/v1/ecosystem/issues', async (req, reply) => {
     const parsed = CreateGithubIssueSchema.parse(req.body);
-    const res = await rt.ecosystem.createOrReuseIssue(parsed);
+    const wsId = rt.store.resolveWorkspaceId(parsed.workspaceId);
+    if (!wsId) throw new Error('Workspace not found');
+    const res = await rt.ecosystem.createOrReuseIssue({ ...parsed, workspaceId: wsId });
     return reply.code(res.created ? 201 : 200).send(res);
   });
 
   app.post('/api/v1/ecosystem/bots/publish', async (req) => {
     const { workspaceId } = (req.body || {}) as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const wsId = rt.store.resolveWorkspaceId(workspaceId);
     if (!wsId) throw new Error('Workspace not found');
     const result = await rt.botPublisher.publishAllBots(wsId);
     return result;
@@ -64,7 +68,7 @@ export function registerEcosystemRoutes(
       workspaceId?: string;
       maxCommits?: number;
     };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const wsId = rt.store.resolveWorkspaceId(workspaceId);
     if (!wsId) throw new Error('Workspace not found');
     const report = await rt.dailyEngineering.runDailyWorkflow(
       wsId,
@@ -76,7 +80,7 @@ export function registerEcosystemRoutes(
 
   app.get('/api/v1/ecosystem/daily/reports', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const wsId = rt.store.resolveWorkspaceId(workspaceId);
     const persisted = persistedStats(rt.config.rootDir);
     return {
       reports: wsId ? rt.store.listDailyEngineeringReports(wsId) : [],
@@ -93,7 +97,7 @@ export function registerEcosystemRoutes(
       description?: string;
       topics?: string[];
     };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const wsId = rt.store.resolveWorkspaceId(workspaceId);
     if (!wsId) throw new Error('Workspace not found');
     const result = await rt.ecosystem.updateRepoMetadataAndTopics({
       workspaceId: wsId,
@@ -118,7 +122,7 @@ export function registerEcosystemRoutes(
 
   app.post('/api/v1/ecosystem/consolidate', async (req) => {
     const { workspaceId } = (req.body || {}) as { workspaceId?: string };
-    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const wsId = rt.store.resolveWorkspaceId(workspaceId);
     if (!wsId) throw new Error('Workspace not found');
     const result = await rt.ecosystem.consolidateAndArchiveLegacyBotRepos(wsId, [
       { repoName: 'VYNTHERYX-Research-Agent', agentSlug: 'research-agent', role: 'Research Agent' },

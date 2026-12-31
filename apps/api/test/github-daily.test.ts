@@ -96,6 +96,22 @@ describe('VYNTHERYX GitHub Ecosystem, 12 Bot Repos & Job Queue', () => {
       const ovJson = ovRes.json();
       assert.equal(ovJson.overview.connected, false);
       assert.equal(ovJson.overview.mainRepo.fullName, 'Gowthamkumar09/VYNTHERYX');
+
+      // Regression: a browser tab holding a pre-restart workspace id
+      // used to 500 with "FOREIGN KEY constraint failed" when sync
+      // inserted workspace_settings/issues for the stale id. It must
+      // recover to the current workspace and still return page data.
+      const staleRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/ecosystem/overview?workspaceId=ws_stale_after_restart',
+      });
+      assert.equal(staleRes.statusCode, 200);
+      const staleJson = staleRes.json();
+      assert.equal(staleJson.workspaceId, ws.id);
+      assert.equal(staleJson.workspaceRecovered, true);
+      assert.equal(staleJson.overview.mainRepo.fullName, 'Gowthamkumar09/VYNTHERYX');
+      assert.equal(staleJson.schedule.enabled, true);
+      assert.equal(typeof staleJson.hasAiProvider, 'boolean');
     } finally {
       await app.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });

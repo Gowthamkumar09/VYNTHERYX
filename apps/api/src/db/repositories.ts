@@ -539,6 +539,18 @@ export class VyntheryxStore {
     }));
   }
 
+  /**
+   * Resolve a client-supplied workspace id to a row that exists now.
+   * Free-host restarts recreate the DB with a new random workspace id,
+   * so a browser tab opened before a redeploy can hold a stale id.
+   * Falling back to the current default workspace prevents FK failures
+   * when sync/settings code inserts rows for that stale id.
+   */
+  resolveWorkspaceId(requested?: string | null): string | null {
+    if (requested && this.getWorkspace(requested)) return requested;
+    return this.listWorkspaces()[0]?.id ?? null;
+  }
+
   getWorkspace(id: string): WorkspaceDTO | null {
     const row = this.db
       .prepare('SELECT * FROM workspaces WHERE id = ?')

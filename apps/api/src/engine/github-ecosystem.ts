@@ -996,8 +996,13 @@ export class GithubEcosystemEngine {
   }
 
   async syncAndGetOverview(
-    workspaceId: string,
+    requestedWorkspaceId: string,
   ): Promise<GithubEcosystemOverview> {
+    // A stale id from before a host restart must not reach FK-backed
+    // settings/issue inserts; recover to the current workspace.
+    const workspaceId =
+      this.store.resolveWorkspaceId(requestedWorkspaceId) ??
+      requestedWorkspaceId;
     const mainFullName = this.getMainRepoFullName(workspaceId);
     const token = this.getToken(workspaceId);
     const botRepos = this.store.listBotRepositories(workspaceId);
