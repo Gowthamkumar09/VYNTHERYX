@@ -51,6 +51,11 @@ describe('web speed: static cache policy', () => {
     fs.writeFileSync(path.join(dist, 'index.html'), '<html>VYNTHERYX</html>');
     fs.writeFileSync(path.join(dist, 'assets', 'index-AbC123.js'), 'console.log(1)');
     fs.writeFileSync(path.join(dist, 'favicon.svg'), '<svg/>');
+    fs.writeFileSync(
+      path.join(dist, 'sitemap.xml'),
+      '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>',
+    );
+    fs.writeFileSync(path.join(dist, 'robots.txt'), 'User-agent: *\nAllow: /\n');
     const { app } = await buildApp({
       configOverrides: {
         dbPath: ':memory:',
@@ -78,6 +83,24 @@ describe('web speed: static cache policy', () => {
 
       const favicon = await app.inject({ method: 'GET', url: '/favicon.svg' });
       assert.equal(favicon.headers['cache-control'], 'public, max-age=86400');
+
+      // Googlebot sitemap/robots: 200, correct type, HEAD works, never SPA HTML.
+      const sitemap = await app.inject({ method: 'GET', url: '/sitemap.xml' });
+      assert.equal(sitemap.statusCode, 200);
+      assert.match(String(sitemap.headers['content-type']), /^application\/xml/);
+      assert.match(sitemap.body, /<urlset/);
+      const sitemapHead = await app.inject({ method: 'HEAD', url: '/sitemap.xml' });
+      assert.equal(sitemapHead.statusCode, 200);
+      assert.match(String(sitemapHead.headers['content-type']), /^application\/xml/);
+      assert.equal(sitemapHead.body, '');
+      assert.equal(
+        Number(sitemapHead.headers['content-length']),
+        Buffer.byteLength(sitemap.body),
+      );
+      const robots = await app.inject({ method: 'GET', url: '/robots.txt' });
+      assert.equal(robots.statusCode, 200);
+      assert.match(String(robots.headers['content-type']), /^text\/plain/);
+      assert.match(robots.body, /Allow: \//);
 
       // Public read-only still open; sensitive API still locked; unknown API
       // route is JSON 404, never the SPA shell.

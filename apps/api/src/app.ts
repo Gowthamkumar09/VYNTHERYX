@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import type { ProviderType } from '@vyntheryx/shared';
@@ -755,6 +756,28 @@ export async function buildApp(
   registerAdvancedRoutes(app, runtime);
 
   if (fs.existsSync(runtime.config.webDistDir)) {
+    // Search engines fetch these first and are strict about type/HEAD.
+    // Serve them explicitly (not via static/SPA fallback) so Googlebot
+    // always gets 200 + application/xml / text/plain, never index.html.
+    for (const seoFile of [
+      { route: '/sitemap.xml', file: 'sitemap.xml', type: 'application/xml; charset=utf-8' },
+      { route: '/robots.txt', file: 'robots.txt', type: 'text/plain; charset=utf-8' },
+    ]) {
+      app.route({
+        method: ['GET', 'HEAD'],
+        url: seoFile.route,
+        handler: async (req, reply) => {
+          const body = await fs.promises.readFile(
+            path.join(runtime.config.webDistDir, seoFile.file),
+          );
+          reply
+            .header('Content-Type', seoFile.type)
+            .header('Content-Length', String(body.length))
+            .header('Cache-Control', 'public, max-age=3600');
+          return reply.send(req.method === 'HEAD' ? '' : body);
+        },
+      });
+    }
     await app.register(fastifyStatic, {
       root: runtime.config.webDistDir,
       prefix: '/',
