@@ -40,3 +40,19 @@ test('runAgent surfaces coverage gaps as uncertainties, no corpus stays honest',
   const bare = await runAgent({ topic: 'anything' });
   assert.equal(bare.analysis, null);
 });
+
+import { isPrivateAddress, assertPublicHttpUrl, fetchPublicText } from '../src/agent.mjs';
+
+test('SSRF: IPv6/mapped/DNS-rebind/redirect-to-private blocked', async () => {
+  assert.equal(isPrivateAddress('::ffff:127.0.0.1'), true);
+  assert.equal(isPrivateAddress('fe80::1'), true);
+  assert.equal(isPrivateAddress('fd00::1'), true);
+  assert.equal(isPrivateAddress('8.8.8.8'), false);
+  await assert.rejects(
+    () => assertPublicHttpUrl('https://rebind.example/', { lookup: async () => [{ address: '10.0.0.5', family: 4 }] }),
+    /private address/,
+  );
+  const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  const fetchImpl = async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });
+  await assert.rejects(() => fetchPublicText('https://example.com/', { lookup, fetchImpl }), /Blocked private/);
+});

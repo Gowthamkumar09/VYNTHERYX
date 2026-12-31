@@ -4,6 +4,8 @@ import net from 'node:net';
 import path from 'node:path';
 import type { GeneratedApplicationDTO } from '@vyntheryx/shared';
 import type { VyntheryxStore } from '../db/repositories.js';
+import { buildChildEnv } from '../security/child-env.js';
+import { redactSecrets, safeResolveWithin } from '../security/validation.js';
 
 interface RunningProcess {
   appId: string;
@@ -59,7 +61,10 @@ export class AppRunner {
       return app;
     }
 
-    const entryFile = path.join(app.rootPath, 'server.mjs');
+    if (this.processes.size >= 3) throw new Error('Preview limit reached (3 concurrent generated apps).');
+    let entryFile: string;
+    try { entryFile = safeResolveWithin(app.rootPath, 'server.mjs'); }
+    catch { throw new Error('Unsafe application entrypoint path.'); }
     if (!fs.existsSync(entryFile)) {
       this.store.updateApplication(appId, {
         deploymentStatus: 'failed',
@@ -72,20 +77,22 @@ export class AppRunner {
 
     const logs: string[] = [];
     const appendLog = (chunk: Buffer | string) => {
-      const text = chunk.toString().trim();
+      const text = redactSecrets(chunk.toString()).trim();
       if (!text) return;
       logs.push(...text.split('\n'));
       if (logs.length > 200) logs.splice(0, logs.length - 200);
     };
 
-    const proc = spawn(process.execPath, [entryFile], {
+    const proc = spawn(process.execPath, ['--max-old-space-size=256', entryFile], {
       cwd: app.rootPath,
-      env: {
-        ...process.env,
+      // Allowlist only: generated apps never inherit host secrets.
+      // NOTE: process isolation only — no container/network isolation
+      // is claimed on free hosting; previews bind loopback.
+      env: buildChildEnv({
         PORT: String(port),
         HOST: '127.0.0.1',
         DB_PATH: path.join(app.rootPath, 'app-data.db'),
-      },
+      }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -142,7 +149,8 @@ export class AppRunner {
   async stopApp(appId: string): Promise<GeneratedApplicationDTO | null> {
     const running = this.processes.get(appId);
     if (running) {
-      running.proc.kill();
+      running.proc.kill('SIGTERM');
+      setTimeout(() => { try { running.proc.kill('SIGKILL'); } catch {} }, 3000).unref();
       this.processes.delete(appId);
     }
     const updated = this.store.updateApplication(appId, {

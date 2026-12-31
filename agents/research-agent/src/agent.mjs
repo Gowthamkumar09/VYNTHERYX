@@ -4,14 +4,79 @@ import { loadManifest } from '../../_shared/validate-manifest.mjs';
 import { researchRemediation } from '../../_shared/remediation.mjs';
 export const manifest = loadManifest(new URL('../manifest.json', import.meta.url));
 
-export function isPrivateHost(hostname) {
-  const h = String(hostname || '').toLowerCase();
-  if (['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(h) || h.endsWith('.local')) return true;
+import dns from 'node:dns/promises';
+
+export function isPrivateAddress(address) {
+  const h = String(address || '').toLowerCase().replace(/^\[|\]$/g, '');
   if (net.isIPv4(h)) {
-    const [a, b] = h.split('.').map(Number);
-    if (a === 10 || a === 127 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)) return true;
+    const [a, b, c] = h.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2))))
+      || (a === 198 && ((b === 18 || b === 19) || (b === 51 && c === 100)))
+      || (a === 203 && b === 0 && c === 113) || a >= 224;
   }
+  if (net.isIPv6(h)) {
+    if (h === '::' || h === '::1') return true;
+    const mapped = h.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateAddress(mapped[1]);
+    const first = parseInt(h.split(':')[0] || '0', 16);
+    // fe80::/10 link-local, fc00::/7 unique-local, ff00::/8 multicast
+    if ((first & 0xffc0) === 0xfe80 || (first & 0xfe00) === 0xfc00 || (first & 0xff00) === 0xff00) return true;
+    if (h.startsWith('2001:db8:') || h === '2001:db8::') return true;
+    return false;
+  }
+  return true; // unparseable address: fail closed
+}
+
+export function isPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (net.isIP(h)) return isPrivateAddress(h);
   return false;
+}
+
+/** SSRF guard: literal host + every DNS-resolved address must be public. */
+export async function assertPublicHttpUrl(rawUrl, { lookup = dns.lookup } = {}) {
+  const parsed = new URL(rawUrl);
+  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP/HTTPS allowed');
+  if (parsed.username || parsed.password) throw new Error('URLs with credentials are blocked');
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (isPrivateHost(host)) throw new Error('Blocked private or loopback host: ' + parsed.hostname);
+  if (!net.isIP(host)) {
+    const records = await lookup(host, { all: true, verbatim: true });
+    if (!records.length || records.some((r) => isPrivateAddress(r.address))) {
+      throw new Error('Blocked host resolving to private address: ' + parsed.hostname);
+    }
+  }
+  return parsed;
+}
+
+/** Fetch with per-redirect SSRF revalidation, timeout and size cap.
+ *  Residual risk: DNS rebinding TOCTOU between lookup and connect is not
+ *  fully eliminated without IP-pinned connections — documented honestly. */
+export async function fetchPublicText(rawUrl, { lookup, fetchImpl = fetch, maxBytes = 1024 * 1024, timeoutMs = 10000 } = {}) {
+  let current = String(rawUrl);
+  for (let hop = 0; hop <= 3; hop++) {
+    const parsed = await assertPublicHttpUrl(current, { lookup });
+    const res = await fetchImpl(parsed.toString(), {
+      headers: { 'User-Agent': 'VYNTHERYX-Research-Agent/1.0' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      const location = res.headers.get('location');
+      if (!location || hop === 3) throw new Error('Too many redirects');
+      current = new URL(location, parsed).toString();
+      continue;
+    }
+    const declared = Number(res.headers.get('content-length') || 0);
+    if (declared > maxBytes) throw new Error('Response too large');
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) throw new Error('Response too large');
+    return { url: parsed.toString(), status: res.status, text: buf.toString('utf8') };
+  }
+  throw new Error('Too many redirects');
 }
 
 export function extractKeywords(text, limit = 8) {
@@ -109,15 +174,12 @@ export function analyzeCorpus({ topic = '', corpus = '', sources = [] } = {}, { 
 export async function runAgent(input = {}) {
   const topic = String(input.topic || input.url || '');
   if (input.url) {
-    const parsed = new URL(input.url);
-    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP/HTTPS allowed');
-    if (isPrivateHost(parsed.hostname)) throw new Error('Blocked private or loopback host: ' + parsed.hostname);
-    const res = await fetch(parsed.toString(), { headers: { 'User-Agent': 'VYNTHERYX-Research-Agent/1.0' } });
-    const text = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const fetched = await fetchPublicText(input.url, { lookup: input._lookup, fetchImpl: input._fetch });
+    const text = fetched.text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     return {
-      status: 'completed', url: parsed.toString(), httpStatus: res.status,
+      status: 'completed', url: fetched.url, httpStatus: fetched.status,
       excerpt: text.slice(0, 1200), keywords: extractKeywords(text),
-      analysis: analyzeCorpus({ topic: input.topic || '', sources: [{ source: parsed.toString(), text }] }),
+      analysis: analyzeCorpus({ topic: input.topic || '', sources: [{ source: fetched.url, text }] }),
     };
   }
   const hasCorpus = Boolean(input.corpus) || (Array.isArray(input.sources) && input.sources.length > 0);

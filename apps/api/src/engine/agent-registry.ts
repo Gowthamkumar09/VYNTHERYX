@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import type { ModularAgentManifestDTO } from '@vyntheryx/shared';
 import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
+import { buildChildEnv } from '../security/child-env.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -152,8 +153,7 @@ export class AgentRegistryService {
           cwd: dir,
           timeout: 30000,
         });
-        const cleanEnv = { ...process.env };
-        delete cleanEnv.NODE_TEST_CONTEXT;
+        const cleanEnv = buildChildEnv();
         const res = await execFileAsync(
           process.execPath,
           ['--test', 'test/agent.test.mjs'],

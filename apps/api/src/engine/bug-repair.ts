@@ -6,6 +6,7 @@ import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import { verifyMultiLanguageApplication } from './app-factory.js';
 import { SMALL_SLICE_PROMPT_CONTRACT } from './patch-guardrails.js';
+import { safeResolveWithin } from '../security/validation.js';
 
 interface RepairPatchPlan {
   rootCause: string;
@@ -152,13 +153,10 @@ export class BugIntelligenceEngine {
 
     const filesContent: Record<string, string> = {};
     for (const rel of bug.affectedFiles) {
-      const full = path.resolve(app.rootPath, rel);
-      if (
-        full.startsWith(path.resolve(app.rootPath) + path.sep) &&
-        fs.existsSync(full)
-      ) {
-        filesContent[rel] = fs.readFileSync(full, 'utf8');
-      }
+      try {
+        const full = safeResolveWithin(app.rootPath, rel);
+        if (fs.existsSync(full)) filesContent[rel] = fs.readFileSync(full, 'utf8').slice(0, 60_000);
+      } catch { /* traversal/symlink escape: skip */ }
     }
 
     const branchName = `repair/${bug.id}`;
@@ -217,10 +215,9 @@ export class BugIntelligenceEngine {
     const backups = new Map<string, string | null>();
     try {
       for (const p of patchPlan.patches) {
-        const target = path.resolve(app.rootPath, p.relativePath);
-        if (!target.startsWith(path.resolve(app.rootPath) + path.sep)) {
-          throw new Error(`Unsafe patch path rejected: ${p.relativePath}`);
-        }
+        let target: string;
+        try { target = safeResolveWithin(app.rootPath, p.relativePath); }
+        catch { throw new Error(`Unsafe patch path rejected: ${p.relativePath}`); }
         backups.set(
           target,
           fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null,

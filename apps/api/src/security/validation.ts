@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 /**
  * Shared input validation and secret redaction for GitHub control /
  * ecosystem routes and engines (issue #3).
@@ -174,4 +176,23 @@ export function redactSecrets(
     out = out.replace(pattern, replacement);
   }
   return out;
+}
+
+/** Resolve rel inside root, rejecting traversal AND symlink escape. */
+export function safeResolveWithin(rootDir: string, relPath: string): string {
+  assertRelativePath(relPath);
+  const root = fs.existsSync(rootDir) ? fs.realpathSync(rootDir) : path.resolve(rootDir);
+  const full = path.resolve(root, relPath);
+  if (full !== root && !full.startsWith(root + path.sep)) reject(`Path escapes workspace: ${relPath}`);
+  if (fs.existsSync(full)) {
+    const real = fs.realpathSync(full);
+    if (real !== root && !real.startsWith(root + path.sep)) reject(`Symlink escapes workspace: ${relPath}`);
+    return real;
+  }
+  // Non-existent target (patch write): nearest existing ancestor must stay inside.
+  let ancestor = path.dirname(full);
+  while (!fs.existsSync(ancestor) && ancestor !== root) ancestor = path.dirname(ancestor);
+  const realAncestor = fs.realpathSync(ancestor);
+  if (realAncestor !== root && !realAncestor.startsWith(root + path.sep)) reject(`Symlink escapes workspace: ${relPath}`);
+  return full;
 }

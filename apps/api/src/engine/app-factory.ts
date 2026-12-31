@@ -10,6 +10,7 @@ import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
+import { buildChildEnv } from '../security/child-env.js';
 import {
   collectLocalExistingApps,
   DuplicateAppError,
@@ -164,8 +165,7 @@ export async function verifyNodeApplication(appRoot: string): Promise<{
       testLog = 'ERROR: No *.test.mjs test files found inside test/.';
     } else {
       try {
-        const cleanEnv = { ...process.env };
-        delete cleanEnv.NODE_TEST_CONTEXT;
+        const cleanEnv = buildChildEnv();
         const { stdout, stderr } = await execFileAsync(
           process.execPath,
           ['--test', ...testFiles],
@@ -230,7 +230,7 @@ export async function verifyMultiLanguageApplication(
       try {
         await execFileAsync(pythonCmd, ['-m', 'py_compile', f], {
           cwd: appRoot,
-          timeout: 15000,
+          timeout: 15000, env: buildChildEnv(), maxBuffer: 1024*1024,
         });
         buildLogs.push(`py_compile OK: ${path.relative(appRoot, f)}`);
       } catch (err) {
@@ -251,7 +251,7 @@ export async function verifyMultiLanguageApplication(
         const { stdout, stderr } = await execFileAsync(
           pythonCmd,
           ['-m', 'unittest', 'discover', '-s', 'tests', '-v'],
-          { cwd: appRoot, timeout: 30000 },
+          { cwd: appRoot, timeout: 30000, env: buildChildEnv(), maxBuffer: 1024*1024 },
         );
         testOk = true;
         testLog = `${stdout}\n${stderr}`.trim();
@@ -309,7 +309,7 @@ export async function verifyMultiLanguageApplication(
         const res = await execFileAsync(
           compiler,
           [...stdFlags, ...includeArgs, mainFile, ...nonMainSources, '-o', appBin],
-          { cwd: appRoot, timeout: 30000 },
+          { cwd: appRoot, timeout: 30000, env: buildChildEnv(), maxBuffer: 1024*1024 },
         );
         buildLogs.push(
           `Compiled main binary (${compiler}): ${path.basename(appBin)}\n${res.stderr}`.trim(),
@@ -330,12 +330,9 @@ export async function verifyMultiLanguageApplication(
         await execFileAsync(
           compiler,
           [...stdFlags, ...includeArgs, ...testSources, ...nonMainSources, '-o', testBin],
-          { cwd: appRoot, timeout: 30000 },
+          { cwd: appRoot, timeout: 30000, env: buildChildEnv(), maxBuffer: 1024*1024 },
         );
-        const runRes = await execFileAsync(testBin, [], {
-          cwd: appRoot,
-          timeout: 20000,
-        });
+        const runRes = await execFileAsync(testBin, [], { cwd: appRoot, timeout: 20000, env: buildChildEnv(), maxBuffer: 1024*1024 });
         testOk = true;
         testLog = `${runRes.stdout}\n${runRes.stderr}`.trim() || 'Native C/C++ tests passed (exit 0).';
       } catch (err) {
@@ -364,7 +361,7 @@ export async function verifyMultiLanguageApplication(
     try {
       const res = await execFileAsync('javac', ['-d', outDir, ...javaFiles], {
         cwd: appRoot,
-        timeout: 45000,
+        timeout: 45000, env: buildChildEnv(), maxBuffer: 1024*1024,
       });
       buildOk = true;
       buildLog = `javac compiled ${javaFiles.length} file(s) into out/\n${res.stderr}`.trim();
@@ -385,7 +382,7 @@ export async function verifyMultiLanguageApplication(
           const runRes = await execFileAsync(
             'java',
             ['-ea', '-cp', outDir, 'TestRunner'],
-            { cwd: appRoot, timeout: 25000 },
+            { cwd: appRoot, timeout: 25000, env: buildChildEnv(), maxBuffer: 1024*1024 },
           );
           testOk = true;
           testLog = `${runRes.stdout}\n${runRes.stderr}`.trim() || 'Java assertions passed.';
