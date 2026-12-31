@@ -1,12 +1,13 @@
-name: VYNTRIX Autonomous Global Discovery & Daily Engineering
+name: VYNTHERYX Autonomous Global Discovery
 
 on:
   schedule:
-    # 06:00 AM IST daily -> 00:30 UTC
-    - cron: '30 0 * * *'
-    # Autonomous Global Discovery pass every 6 hours
     - cron: '0 */6 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: vyntheryx-engine
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -17,7 +18,7 @@ jobs:
   autonomous-discovery-and-engineering:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout VYNTRIX Monorepo
+      - name: Checkout VYNTHERYX Monorepo
         uses: actions/checkout@v7
 
       - name: Setup Node.js 24
@@ -34,7 +35,7 @@ jobs:
       - name: Verify All 25 Modular Agents
         run: node agents/registry.mjs test
 
-      - name: Run Autonomous Global Discovery & Daily Engineering CLI
+      - name: Run Autonomous Global Discovery CLI
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
