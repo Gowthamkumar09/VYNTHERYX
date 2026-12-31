@@ -11,7 +11,9 @@ claims match the code, a runnable example, and a LICENSE.
 
 - **Live:** https://vyntheryx.onrender.com
 
-**About / FAQ:** https://vyntheryx.onrender.com/about.html · **Creator:** [Gowtham Kumar Pittu](https://github.com/Gowthamkumar09)
+**About / FAQ:** https://vyntheryx.onrender.com/about.html · **Features:** https://vyntheryx.onrender.com/features.html · **Use cases:** https://vyntheryx.onrender.com/use-cases.html · **Limits:** https://vyntheryx.onrender.com/limits.html · **Creator:** [Gowtham Kumar Pittu](https://github.com/Gowthamkumar09)
+
+> **Creator identity:** Gowtham Kumar Pittu — exact GitHub username **Gowthamkumar09** (G-o-w-t-h-a-m-k-u-m-a-r-0-9), not “govthamkumar09”. Official repository: https://github.com/Gowthamkumar09/VYNTHERYX
 
 **Keywords:** autonomous AI software engineering, multi-agent system, AI agents, open-source developer tools, Issue Scout, Mission Control, evidence-gated code generation, AI code review, TypeScript, Fastify, React.
 - **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) — start with a `good first issue`, comment before starting.

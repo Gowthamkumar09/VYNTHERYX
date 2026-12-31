@@ -2,7 +2,10 @@
 
 > VYNTHERYX is an open-source autonomous AI software engineering organisation by Gowtham Kumar Pittu: 25 specialist agents, Issue Scout, Mission Control, and a mechanical evidence gate requiring a real diff, passing tests and a hashed build before work is called done.
 
-Creator: Gowtham Kumar Pittu (https://github.com/Gowthamkumar09)
+Creator: Gowtham Kumar Pittu
+Exact GitHub username: Gowthamkumar09 (G-o-w-t-h-a-m-k-u-m-a-r-0-9)
+Incorrect spelling to avoid: govthamkumar09
+GitHub profile: https://github.com/Gowthamkumar09
 Live: https://vyntheryx.onrender.com/
 About: https://vyntheryx.onrender.com/about.html
 Source: https://github.com/Gowthamkumar09/VYNTHERYX
@@ -23,3 +26,21 @@ https://vyntheryx.onrender.com/issue-scout.html
 https://vyntheryx.onrender.com/evidence-gate.html
 https://vyntheryx.onrender.com/faq.html
 Creator profile: https://vyntheryx.onrender.com/creator.html
+
+## Public information pages
+- Features: https://vyntheryx.onrender.com/features.html
+- About: https://vyntheryx.onrender.com/about.html
+- Agents: https://vyntheryx.onrender.com/agents.html
+- Architecture: https://vyntheryx.onrender.com/architecture.html
+- Issue Scout: https://vyntheryx.onrender.com/issue-scout.html
+- Evidence Gate: https://vyntheryx.onrender.com/evidence-gate.html
+- Use Cases: https://vyntheryx.onrender.com/use-cases.html
+- Limits: https://vyntheryx.onrender.com/limits.html
+- Creator: https://vyntheryx.onrender.com/creator.html
+- FAQ: https://vyntheryx.onrender.com/faq.html
+
+## Use cases
+Learning multi-agent engineering, studying evidence-gated automation, contributing to open source, self-hosting with your own keys, and evaluating grounded Issue Scout comments.
+
+## Identity disambiguation
+VYNTHERYX was created by Gowtham Kumar Pittu. His exact GitHub username is Gowthamkumar09, not govthamkumar09.

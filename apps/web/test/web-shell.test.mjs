@@ -193,3 +193,19 @@ test('favicon set: ico/png/svg/apple/manifest icons for Google + browsers', () =
   assert.match(read('scripts/generate-icons.mjs'), /favicon\.ico/);
   assert.match(read('public/about.html'), /favicon\.ico/);
 });
+
+test('SEO identity: exact GitHub username Gowthamkumar09, expanded public pages', () => {
+  for (const page of ['features.html','use-cases.html','limits.html']) {
+    assert.match(read(`public/${page}`), /View VYNTHERYX on GitHub/);
+    assert.match(read('public/sitemap.xml'), new RegExp(page.replace('.', '\\.')));
+    assert.match(read('public/llms.txt'), new RegExp(page.replace('.', '\\.')));
+  }
+  for (const page of ['about.html','creator.html','faq.html','features.html']) {
+    assert.match(read(`public/${page}`), /Gowthamkumar09/);
+    assert.match(read(`public/${page}`), /not[^<]*govthamkumar09/);
+  }
+  assert.match(read('public/llms.txt'), /Exact GitHub username: Gowthamkumar09/);
+  assert.match(read('index.html'), /\/features\.html/);
+  assert.match(read('index.html'), /\/use-cases\.html/);
+  assert.match(read('index.html'), /\/limits\.html/);
+});
