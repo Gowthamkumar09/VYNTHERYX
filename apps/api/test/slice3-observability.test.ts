@@ -207,7 +207,14 @@ describe('slice3: prompt-injection fencing (#130)', () => {
         seenSystem = options.systemInstruction ?? '';
         seenUser = options.messages[0].content;
         return {
-          data: { summary: 's', rootCauseHypotheses: [], filesToInspect: [], fixPlan: [], testPlan: [], risks: [] },
+          data: {
+            summary: 'A real summary of the scouted issue and the proposed fix direction.',
+            rootCauseHypotheses: ['The handler drops the error before it reaches the caller'],
+            filesToInspect: ['src/handler.ts'],
+            fixPlan: ['Add a failing regression test first', 'Fix the handler to propagate the error'],
+            testPlan: ['Run the new regression test and the full suite'],
+            risks: ['Callers may depend on the swallowed error behaviour'],
+          },
         };
       },
     };

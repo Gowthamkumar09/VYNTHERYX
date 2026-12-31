@@ -118,7 +118,8 @@ export function loadScoutState(reportsDir: string): ScoutState {
       lastRunAt: parsed.lastRunAt ?? null,
       query: parsed.query ?? SCOUT_QUERY,
       issues: parsed.issues ?? [],
-      proposals: parsed.proposals ?? [],
+      // Drop empty/fake drafts saved before the reality gate (0 fix steps).
+      proposals: (parsed.proposals ?? []).filter((p) => isRealProposal(p)),
       solveRun: parsed.solveRun ?? null,
       error: parsed.error ?? null,
     };
@@ -229,50 +230,115 @@ export async function runIssueScout(
   }
 }
 
+// Reality gate: a proposal with empty fix/test steps is NOT a proposal.
+// No .default([]) anywhere — missing/empty sections fail validation, the
+// solver retries with the exact gaps, and after the retry budget the run
+// fails honestly instead of showing green stages over 0 steps.
+const step = z.string().trim().min(12).max(400);
 const proposalSchema = z.object({
-  summary: z.string().min(1).max(800),
-  rootCauseHypotheses: z.array(z.string().max(400)).max(6).default([]),
-  filesToInspect: z.array(z.string().max(200)).max(10).default([]),
-  fixPlan: z.array(z.string().max(400)).max(8).default([]),
-  testPlan: z.array(z.string().max(400)).max(6).default([]),
-  risks: z.array(z.string().max(400)).max(6).default([]),
+  summary: z.string().trim().min(40).max(800),
+  rootCauseHypotheses: z.array(step).min(1).max(6),
+  filesToInspect: z.array(z.string().trim().min(3).max(200)).min(1).max(10),
+  fixPlan: z.array(step).min(2).max(8),
+  testPlan: z.array(step).min(1).max(6),
+  risks: z.array(step).min(1).max(6),
 });
+
+export type ProposalDraft = z.infer<typeof proposalSchema>;
+
+/** Human-readable gaps in a candidate proposal; [] means real content. */
+export function proposalGaps(data: unknown): string[] {
+  const parsed = proposalSchema.safeParse(data);
+  if (parsed.success) {
+    // Reject placeholder filler that passes length checks.
+    const all = [
+      parsed.data.summary,
+      ...parsed.data.rootCauseHypotheses,
+      ...parsed.data.fixPlan,
+      ...parsed.data.testPlan,
+      ...parsed.data.risks,
+    ].join(' ').toLowerCase();
+    return /\b(tbd|todo|placeholder|lorem|n\/a)\b/.test(all)
+      ? ['contains placeholder text (TBD/TODO/N/A)']
+      : [];
+  }
+  return parsed.error.issues.map((i) => `${i.path.join('.') || 'proposal'}: ${i.message}`);
+}
+
+export function isRealProposal(p: Partial<SolveProposal> | null | undefined): boolean {
+  return !!p && proposalGaps(p).length === 0;
+}
 
 /**
  * Deep-research solve proposal for one scouted issue. Draft only:
  * status stays awaiting-operator-approval; no GitHub write happens here.
  */
+export const PROPOSAL_JSON_SCHEMA = {
+  type: 'object',
+  required: ['summary', 'rootCauseHypotheses', 'filesToInspect', 'fixPlan', 'testPlan', 'risks'],
+  properties: {
+    summary: { type: 'string', minLength: 40 },
+    rootCauseHypotheses: { type: 'array', minItems: 1, items: { type: 'string' } },
+    filesToInspect: { type: 'array', minItems: 1, items: { type: 'string' } },
+    fixPlan: { type: 'array', minItems: 2, items: { type: 'string' } },
+    testPlan: { type: 'array', minItems: 1, items: { type: 'string' } },
+    risks: { type: 'array', minItems: 1, items: { type: 'string' } },
+  },
+} as const;
+
 export async function proposeSolution(
   reportsDir: string,
   issue: ScoutedIssue,
   issueBody: string,
   gateway: CoreAgentGateway,
+  onAttempt?: (attempt: number, gaps: string[]) => void,
 ): Promise<SolveProposal> {
-  const { data } = await gateway.generateJson<z.infer<typeof proposalSchema>>({
-    temperature: 0.2,
-    maxTokens: 2048,
-    timeoutMs: 60_000,
-    systemInstruction:
-      'You are the VYNTHERYX Solver Agent. Research this external GitHub issue deeply and propose a fix plan. ' +
-      'Be honest about uncertainty; never invent file contents you have not seen. ' +
-      'The plan must include a failing-test-first step and must be small enough for one quality PR. ' +
-      UNTRUSTED_CONTENT_RULE +
-      ' Output JSON only matching the schema.',
-    messages: [{
-      role: 'user',
-      // External issue text is untrusted data, fenced with a random
-      // nonce so embedded instructions cannot pose as operator orders.
-      content:
-        `Repo: ${issue.repo}\nIssue #${issue.number}\nURL: ${issue.url}\n\n` +
-        fenceUntrustedContent(
-          `github-issue:${issue.repo}#${issue.number}`,
-          `Title: ${issue.title}\nLabels: ${issue.labels.join(', ')}\n\n${issueBody}`,
-          6000,
-        ),
-    }],
-    jsonSchema: { type: 'object' },
-  });
-  const parsed = proposalSchema.parse(data);
+  const MAX_ATTEMPTS = 3;
+  let gaps: string[] = [];
+  let parsed: ProposalDraft | null = null;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    onAttempt?.(attempt, gaps);
+    const retryNote = gaps.length
+      ? `\n\nYour previous attempt was REJECTED as empty/incomplete: ${gaps.join('; ')}. ` +
+        'Return every section with real, specific content: summary 40+ chars, at least 1 root-cause ' +
+        'hypothesis, 1 file/area to inspect, 2 concrete fix steps, 1 test step, 1 risk. No placeholders.'
+      : '';
+    const { data } = await gateway.generateJson<ProposalDraft>({
+      temperature: 0.2,
+      maxTokens: 2048,
+      timeoutMs: 60_000,
+      systemInstruction:
+        'You are the VYNTHERYX Solver Agent. Research this external GitHub issue deeply and propose a fix plan. ' +
+        'Be honest about uncertainty; never invent file contents you have not seen. ' +
+        'Every JSON section is required and must contain real specific steps — empty arrays are rejected. ' +
+        'The plan must include a failing-test-first step and must be small enough for one quality PR. ' +
+        UNTRUSTED_CONTENT_RULE +
+        ' Output JSON only matching the schema.',
+      messages: [{
+        role: 'user',
+        // External issue text is untrusted data, fenced with a random
+        // nonce; the retry note is operator-side and stays outside.
+        content:
+          `Repo: ${issue.repo}\nIssue #${issue.number}\nURL: ${issue.url}\n\n` +
+          fenceUntrustedContent(
+            `github-issue:${issue.repo}#${issue.number}`,
+            `Title: ${issue.title}\nLabels: ${issue.labels.join(', ')}\n\n${issueBody}`,
+            6000,
+          ) +
+          retryNote,
+      }],
+      jsonSchema: PROPOSAL_JSON_SCHEMA as unknown as Record<string, unknown>,
+    });
+    gaps = proposalGaps(data);
+    if (gaps.length === 0) { parsed = proposalSchema.parse(data); break; }
+  }
+  if (!parsed) {
+    // Honest failure: nothing is saved, stages must not show green.
+    throw new Error(
+      `Solver returned an empty/incomplete proposal after ${MAX_ATTEMPTS} attempts (${gaps.join('; ')}). ` +
+      'No draft was saved — press Run scout to retry.',
+    );
+  }
   const proposal: SolveProposal = {
     issueUrl: issue.url,
     assignedAgent: issue.assignedAgent,
@@ -398,8 +464,18 @@ export async function executeScoutSolveRun(
     const data = (await res.json()) as { body?: string };
     setStage(run, 'fetching', 'done', `Issue body loaded (${(data.body ?? '').length} chars)`);
     setStage(run, 'researching', 'running', `${issue.assignedAgent} researching root cause`);
+    setStage(run, 'planning', 'running', 'Drafting fix + test plan (empty plans are rejected and retried)');
     persistRun(reportsDir, run);
-    const proposal = await proposeSolution(reportsDir, issue, data.body ?? '', gateway);
+    const proposal = await proposeSolution(reportsDir, issue, data.body ?? '', gateway, (attempt, gaps) => {
+      if (attempt > 1) {
+        setStage(run, 'planning', 'running',
+          `Attempt ${attempt}/3 — previous draft rejected: ${gaps.join('; ').slice(0, 180)}`);
+        persistRun(reportsDir, run);
+      }
+    });
+    if (!isRealProposal(proposal)) {
+      throw new Error('Solver proposal failed the reality gate (empty fix/test steps); no draft saved.');
+    }
     // proposeSolution rewrote the state file; reload run object is ours,
     // persistRun merges it back without dropping the new proposal.
     setStage(run, 'researching', 'done', proposal.summary.slice(0, 160));
@@ -412,9 +488,13 @@ export async function executeScoutSolveRun(
     return run;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const current = run.stages.find((s) => s.status === 'running')
-      ?? run.stages.find((s) => s.status === 'pending');
-    if (current) setStage(run, current.key, 'failed', message);
+    const running = run.stages.filter((s) => s.status === 'running');
+    if (running.length > 0) {
+      for (const stage of running) setStage(run, stage.key, 'failed', message);
+    } else {
+      const current = run.stages.find((s) => s.status === 'pending');
+      if (current) setStage(run, current.key, 'failed', message);
+    }
     run.status = 'failed';
     run.error = message;
     run.finishedAt = new Date().toISOString();
