@@ -442,8 +442,10 @@ export function MissionControlPage() {
           </div>
         ))}
         <p className="text-[11px] text-slate-500">
-          Approved missions run in the daily engine through guardrails, debate,
-          security scan and full tests. Public visitors cannot approve anything.
+          Approved missions run first in every engine pass (06:00 IST daily
+          plus the 6-hourly Actions pass) through guardrails, debate, security
+          scan and full tests, until all stages verify. Queued means waiting
+          for the next pass, not running. Public visitors cannot approve anything.
         </p>
       </section>
     </div>

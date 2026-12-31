@@ -6,7 +6,10 @@ import test from 'node:test';
 import {
   canStartDiscovery,
   canStartTask,
+  allocateMissionStageSlots,
   canStartWithMissionReserve,
+  missionOutcomeDecision,
+  nextMissionStageIndex,
   isMissionTask,
   missionReserveMs,
   orderMissionFirst,
@@ -137,11 +140,11 @@ test('python verification resolves python3 on Linux runners', async () => {
   }
 });
 
-test('daily budget defaults to 12min and honours env override', () => {
-  assert.equal(dailyBudgetMs({}), 12 * 60_000);
+test('daily budget defaults to 20min and honours env override', () => {
+  assert.equal(dailyBudgetMs({}), 20 * 60_000);
   assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: '600000' }), 600_000);
-  assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: '5' }), 12 * 60_000);
-  assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: 'junk' }), 12 * 60_000);
+  assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: '5' }), 20 * 60_000);
+  assert.equal(dailyBudgetMs({ VYNTHERYX_DAILY_BUDGET_MS: 'junk' }), 20 * 60_000);
 });
 
 test('canStartTask stops starting tasks near the budget', () => {
@@ -187,7 +190,7 @@ test('mission budget reserve blocks non-mission tasks eating the slice', () => {
   const budget = 12 * 60_000;
   assert.equal(missionReserveMs(0, budget), 0);
   assert.equal(missionReserveMs(1, budget), 4 * 60_000);
-  assert.equal(missionReserveMs(9, budget), 4 * 60_000); // capped at 1/3: anti-starvation
+  assert.equal(missionReserveMs(9, 20 * 60_000), Math.floor((20 * 60_000 * 2) / 3)); // capped at 2/3
   // 6min elapsed, 6min left, 4min reserve -> non-mission may start.
   assert.equal(canStartWithMissionReserve(360_000, budget, 1, false), true);
   // 8min elapsed, 4min left = reserve -> non-mission deferred, mission runs.
@@ -229,7 +232,7 @@ test('syntax check targets every changed plain-JS file, imported or not', () => 
   );
 });
 
-test('mission interleave does not starve seeded issues', () => {
+test('all mission stages run before seeded issues (fast completion)', () => {
   const tasks = [
     { title: '[Mission] A', sourceIssueNumber: 52 },
     { title: '[Mission] B', sourceIssueNumber: 53 },
@@ -238,7 +241,46 @@ test('mission interleave does not starve seeded issues', () => {
     { title: 'issue 54', sourceIssueNumber: 54 },
   ];
   assert.deepEqual(orderMissionFirst(tasks).map((x) => x.title),
-    ['[Mission] A', 'issue 45', 'issue 41', '[Mission] B', 'issue 54']);
+    ['[Mission] A', '[Mission] B', 'issue 45', 'issue 41', 'issue 54']);
+});
+
+test('mission stage allocation leaves only 2 seeded slots', () => {
+  assert.equal(allocateMissionStageSlots(10, 4), 4); // whole 4-stage mission
+  assert.equal(allocateMissionStageSlots(10, 20), 8);
+  assert.equal(allocateMissionStageSlots(3, 4), 2);
+  assert.equal(allocateMissionStageSlots(10, 0), 0);
+});
+
+test('verified mission progress is saved, never repeated', () => {
+  // Budget deferred stage 3 after stages 1-2 verified: requeue at 3.
+  const partial = missionOutcomeDecision({
+    startIndex: 0, totalStages: 4, attempted: 2, planned: 4,
+    verifiedStageIndexes: [0, 1],
+  });
+  assert.equal(partial.status, 'queued');
+  assert.equal(partial.nextTaskIndex, 2);
+  // One stage failed, later verified: retry from first unverified.
+  assert.equal(nextMissionStageIndex(0, [1, 2], 4), 0);
+  const retry = missionOutcomeDecision({
+    startIndex: 0, totalStages: 4, attempted: 3, planned: 3,
+    verifiedStageIndexes: [1, 2],
+  });
+  assert.equal(retry.status, 'queued');
+  assert.equal(retry.nextTaskIndex, 0);
+  // All verified -> done; none verified + all attempted -> failed.
+  assert.equal(missionOutcomeDecision({
+    startIndex: 2, totalStages: 4, attempted: 2, planned: 2,
+    verifiedStageIndexes: [2, 3],
+  }).status, 'done');
+  assert.equal(missionOutcomeDecision({
+    startIndex: 0, totalStages: 4, attempted: 4, planned: 4,
+    verifiedStageIndexes: [],
+  }).status, 'failed');
+  // Nothing attempted (budget) -> queued untouched, not failed.
+  assert.equal(missionOutcomeDecision({
+    startIndex: 1, totalStages: 4, attempted: 0, planned: 3,
+    verifiedStageIndexes: [],
+  }).status, 'queued');
 });
 
 test('self-improve filler never outranks seeded issues or missions', () => {
@@ -255,9 +297,8 @@ test('self-improve filler never outranks seeded issues or missions', () => {
     { title: 'issue 45', sourceIssueNumber: 45 },
   ];
   assert.deepEqual(orderMissionFirst(tasks).map((x) => x.title), [
-    '[Mission] secrets', 'issue 41', 'issue 54',
-    '[Mission] errors', 'issue 45',
-    '[Mission] js test',
+    '[Mission] secrets', '[Mission] errors', '[Mission] js test',
+    'issue 41', 'issue 54', 'issue 45',
     'filler duplicate scanner', 'filler autofix',
   ]);
 });

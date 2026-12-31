@@ -175,6 +175,25 @@ async function runCliDaily(): Promise<number> {
       return outcome.exitCode;
     }
 
+    // Mission/issue engineering FIRST: global discovery + app factory
+    // used to burn provider quota and wall-clock before approved
+    // missions even started, so missions deferred run after run.
+    // This CLI is the 06:00 IST daily run AND the 6-hourly Actions
+    // pass, so missions now progress on every pass until done.
+    phase('daily engineering start (missions first)');
+    const maxTasksRaw = Number(process.env.VYNTHERYX_DAILY_MAX_TASKS);
+    const maxTasks =
+      Number.isFinite(maxTasksRaw) && maxTasksRaw >= 1
+        ? Math.min(10, Math.floor(maxTasksRaw))
+        : 10;
+    const report = await rt.dailyEngineering.runDailyWorkflow(
+      ws.id,
+      'cli',
+      maxTasks,
+      [],
+    );
+    phase('daily engineering done');
+
     phase('global discovery + app factory start');
     let globalError: string | null = null;
     const globalResult = await rt.globalIntel
@@ -203,29 +222,7 @@ async function runCliDaily(): Promise<number> {
         `generated app commit failed: ${err instanceof Error ? err.message : String(err)}`;
       console.error(`VYNTHERYX Daily CLI: ${globalError}`);
     }
-
-    // Duplicate-skipped apps must be visible in the daily report with
-    // the matched existing repo, whether the guard fired in the app
-    // factory (local check) or the repo publisher (GitHub check).
-    const reportNotes = [
-      ...(appRepoNote ? [appRepoNote] : []),
-      ...(globalError?.includes('duplicate-skipped')
-        ? [globalError]
-        : []),
-    ];
-    phase('daily engineering start');
-    const maxTasksRaw = Number(process.env.VYNTHERYX_DAILY_MAX_TASKS);
-    const maxTasks =
-      Number.isFinite(maxTasksRaw) && maxTasksRaw >= 1
-        ? Math.min(10, Math.floor(maxTasksRaw))
-        : 10;
-    const report = await rt.dailyEngineering.runDailyWorkflow(
-      ws.id,
-      'cli',
-      maxTasks,
-      reportNotes,
-    );
-    phase('daily engineering done');
+    if (appRepoNote) console.log(`VYNTHERYX Daily CLI: ${appRepoNote}`);
     const outcome = dailyRunOutcome({
       providerConfigured,
       globalError,

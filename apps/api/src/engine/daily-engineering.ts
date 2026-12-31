@@ -103,8 +103,11 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-/** Default wall-clock budget for one daily run's task loop (12 min). */
-export const DEFAULT_DAILY_BUDGET_MS = 12 * 60_000;
+/** Default wall-clock budget for one engine run's task loop (20 min).
+ * Raised from 12: pre-task inspection + 2 tasks ate 6.5min on
+ * 2026-12-31 and missions deferred unfinished. Actions wall-clock is
+ * free; LLM quota is bounded by task count/caps, not minutes. */
+export const DEFAULT_DAILY_BUDGET_MS = 20 * 60_000;
 /** Never start a task with less than this much budget left. */
 export const MIN_TASK_BUDGET_MS = 90_000;
 
@@ -152,13 +155,12 @@ export function isMissionTask(task: MissionTaskLike): boolean {
  * Stable within each partition so ML order still applies inside tiers.
  */
 export function orderMissionFirst<T extends MissionTaskLike>(tasks: T[]): T[] {
-  // Fair interleave (anti-starvation): first mission still runs first,
-  // then two seeded-issue tasks per mission, so old seeded issues
-  // (#45/#52/#53/#54) are attempted even when missions are pending
-  // instead of being deferred run after run. Self-improve/discovery
-  // filler (no source issue) goes last: on 2026-12-31 ML order put
-  // invented filler ahead of seeded #41/#54 and the 12min budget died
-  // after 2 attempted tasks, so real open issues never ran.
+  // Operator-approved missions run ALL their stages first, then seeded
+  // issues, then filler. The old 1-mission:2-seeded interleave meant a
+  // 4-stage mission needed multiple days and seeded tasks ate the
+  // budget before later stages started (2026-12-31: mission #55
+  // deferred, 0/10 shipped). Seeded issues still run after missions
+  // in the same run; filler never outranks either.
   const missions = tasks.filter(isMissionTask);
   const seeded = tasks.filter(
     (t) => !isMissionTask(t) && t.sourceIssueNumber !== undefined,
@@ -166,13 +168,91 @@ export function orderMissionFirst<T extends MissionTaskLike>(tasks: T[]): T[] {
   const filler = tasks.filter(
     (t) => !isMissionTask(t) && t.sourceIssueNumber === undefined,
   );
-  const out: T[] = [];
-  while (missions.length || seeded.length) {
-    if (missions.length) out.push(missions.shift()!);
-    out.push(...seeded.splice(0, 2));
+  return [...missions, ...seeded, ...filler];
+}
+
+/**
+ * Stage slots for the claimed mission: every remaining stage, leaving
+ * only 2 slots for seeded issues (1 on small runs) so a mission can
+ * finish in one run instead of 2 stages/day.
+ */
+export function allocateMissionStageSlots(
+  maxCommits: number,
+  remainingStages: number,
+): number {
+  if (remainingStages <= 0 || maxCommits <= 0) return 0;
+  const leaveForSeeded = maxCommits >= 5 ? 2 : maxCommits >= 3 ? 1 : 0;
+  return Math.max(1, Math.min(remainingStages, maxCommits - leaveForSeeded));
+}
+
+/** First stage index not yet verified, walking the contiguous prefix. */
+export function nextMissionStageIndex(
+  startIndex: number,
+  verifiedStageIndexes: number[],
+  totalStages: number,
+): number {
+  const verified = new Set(verifiedStageIndexes);
+  let idx = startIndex;
+  while (idx < totalStages && verified.has(idx)) idx++;
+  return idx;
+}
+
+export interface MissionOutcomeDecision {
+  status: 'queued' | 'done' | 'failed';
+  nextTaskIndex: number;
+  note: string;
+  executionNote: string;
+}
+
+/**
+ * Honest mission outcome: verified stage progress is ALWAYS saved
+ * (the old code re-queued budget-deferred missions without advancing
+ * nextTaskIndex, repeating verified stages forever). Partial verified
+ * progress re-queues at the first unverified stage for the next engine
+ * run; only zero verified stages parks the mission as failed.
+ */
+export function missionOutcomeDecision(params: {
+  startIndex: number;
+  totalStages: number;
+  attempted: number;
+  planned: number;
+  verifiedStageIndexes: number[];
+}): MissionOutcomeDecision {
+  const nextIndex = nextMissionStageIndex(
+    params.startIndex,
+    params.verifiedStageIndexes,
+    params.totalStages,
+  );
+  if (nextIndex >= params.totalStages) {
+    return {
+      status: 'done',
+      nextTaskIndex: nextIndex,
+      note: 'All mission stages shipped verified slices.',
+      executionNote: 'Done: all stages verified.',
+    };
   }
-  out.push(...filler);
-  return out;
+  if (params.verifiedStageIndexes.length > 0) {
+    return {
+      status: 'queued',
+      nextTaskIndex: nextIndex,
+      note: `Verified progress saved; ${params.totalStages - nextIndex} stage(s) remain.`,
+      executionNote: `Progress saved at stage ${nextIndex + 1}/${params.totalStages}; queued for next engine run.`,
+    };
+  }
+  if (params.attempted < params.planned) {
+    return {
+      status: 'queued',
+      nextTaskIndex: params.startIndex,
+      note: 'Engine budget deferred mission stages; re-queued.',
+      executionNote: 'Deferred by engine budget; queued for next engine run.',
+    };
+  }
+  return {
+    status: 'failed',
+    nextTaskIndex: params.startIndex,
+    note: 'Mission stages attempted but none verified this run.',
+    executionNote: 'Failed this run; operator can retry from Mission Control.',
+  };
 }
 
 /**
@@ -207,11 +287,11 @@ export function shouldRunCoreReview(params: {
   );
 }
 
-/** Reserve held for pending missions: 4min each, at most a third of the run (anti-starvation). */
+/** Reserve held for pending missions: 4min each, at most two-thirds of the run. */
 export function missionReserveMs(pendingMissions: number, budgetMs: number): number {
   if (pendingMissions <= 0) return 0;
   return Math.min(
-    Math.floor(budgetMs / 3),
+    Math.floor((budgetMs * 2) / 3),
     pendingMissions * MISSION_RESERVE_PER_TASK_MS,
   );
 }
@@ -673,11 +753,39 @@ export class DailyEngineeringEngine {
         fallbackIssues: overview.issues,
       });
       if (seedLoad.note) pendingWork.push(seedLoad.note);
-      const selfSlots = selfFeatureSlots(maxCommits);
-      const seededTasks = seedTasksFromIssues(seedLoad.issues, {
-        maxTasks: Math.max(0, maxCommits - selfSlots),
-        allowedRepos: new Set(repoMap.keys()),
-      });
+      // Operator-approved missions claim FIRST, before seeded sizing:
+      // the old order let seeded issues fill the queue so missionSlots
+      // hit 0, and capped stages at 2/run. Now the oldest queued
+      // mission gets every remaining stage (minus 2 seeded slots).
+      const claimedMissions = claimQueuedMissions(this.config.reportsDir, 1);
+      const missionTasks = claimedMissions.flatMap((m) =>
+        missionExecutionTasks(
+          m,
+          overview.mainRepo.fullName,
+          allocateMissionStageSlots(
+            maxCommits,
+            m.plan.tasks.length - m.nextTaskIndex,
+          ),
+        ),
+      );
+      const claimedIssueNumbers = new Set(
+        claimedMissions.map((m) => m.issue?.number).filter((n) => n != null),
+      );
+      const hasSeededMission = seedLoad.issues.some((i) =>
+        /^\[mission\]/i.test(i.title.trim()),
+      );
+      // No self-improve filler slots while any mission is pending.
+      const selfSlots =
+        missionTasks.length > 0 || hasSeededMission
+          ? 0
+          : selfFeatureSlots(maxCommits);
+      const seededTasks = seedTasksFromIssues(
+        seedLoad.issues.filter((i) => !claimedIssueNumbers.has(i.issueNumber)),
+        {
+          maxTasks: Math.max(0, maxCommits - missionTasks.length - selfSlots),
+          allowedRepos: new Set(repoMap.keys()),
+        },
+      );
       if (seededTasks.length > 0) {
         pendingWork.push(
           `Issue-driven queue (${seedLoad.source}): ${seededTasks
@@ -685,19 +793,6 @@ export class DailyEngineeringEngine {
             .join(' · ')}`,
         );
       }
-      // Operator-approved Mission Control missions claim slots before
-      // discovery/self-improve: the operator explicitly approved these.
-      const missionSlots = Math.max(
-        0,
-        Math.min(2, maxCommits - seededTasks.length),
-      );
-      const claimedMissions =
-        missionSlots > 0
-          ? claimQueuedMissions(this.config.reportsDir, 1)
-          : [];
-      const missionTasks = claimedMissions.flatMap((m) =>
-        missionExecutionTasks(m, overview.mainRepo.fullName, missionSlots),
-      );
       if (missionTasks.length > 0) {
         pendingWork.push(
           `Mission Control queue: ${claimedMissions
@@ -707,11 +802,11 @@ export class DailyEngineeringEngine {
       }
       const missionOutcomes = new Map<
         string,
-        { attempted: number; verified: number; planned: number }
+        { attempted: number; verified: number; planned: number; verifiedStageIndexes: number[] }
       >(
         claimedMissions.map((m) => [
           m.id,
-          { attempted: 0, verified: 0, planned: missionTasks.filter((t) => t.missionId === m.id).length },
+          { attempted: 0, verified: 0, planned: missionTasks.filter((t) => t.missionId === m.id).length, verifiedStageIndexes: [] },
         ]),
       );
       let remainingSlots = Math.max(
@@ -726,6 +821,8 @@ export class DailyEngineeringEngine {
       let proposedTasks: ProposedImprovement[] = [...seededTasks, ...missionTasks];
       if (
         remainingSlots > 0 &&
+        missionTasks.length === 0 &&
+        !hasSeededMission &&
         this.gateway.hasConfiguredProvider() &&
         canStartDiscovery(Date.now() - startedAt, budgetMs)
       ) {
@@ -931,21 +1028,27 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
       let coreUnavailable = false;
       const coreVerdicts: string[] = [];
       // ── STEP 4–9: ISSUE CREATION, DEVELOPMENT, TESTING, COMMIT & VERIFY ───
-      for (const [taskIdx, task] of proposedTasks.entries()) {
+      // Mutable queue: a task deferred to protect the mission reserve
+      // is retried later in THIS run once missions have run, instead
+      // of being dropped for the whole run.
+      const taskQueue = [...proposedTasks];
+      const reserveDeferred = new Set<object>();
+      for (let taskIdx = 0; taskIdx < taskQueue.length; taskIdx++) {
+        const task = taskQueue[taskIdx];
         if (!canStartTask(Date.now() - startedAt, budgetMs)) {
-          const remaining = proposedTasks.length - taskIdx;
+          const remaining = taskQueue.length - taskIdx;
           log(
             `budget reached (${Math.round(budgetMs / 60000)}min); skipping ${remaining} remaining task(s)`,
           );
           pendingWork.push(
-            `Time budget ${Math.round(budgetMs / 60000)}min reached; ${remaining} queued task(s) deferred to next run: ${proposedTasks
+            `Time budget ${Math.round(budgetMs / 60000)}min reached; ${remaining} queued task(s) deferred to next engine run: ${[...new Set(taskQueue
               .slice(taskIdx)
-              .map((t) => t.title)
+              .map((t) => t.title))]
               .join(' · ')}`,
           );
           break;
         }
-        const pendingMissions = proposedTasks
+        const pendingMissions = taskQueue
           .slice(taskIdx)
           .filter(isMissionTask).length;
         if (
@@ -956,12 +1059,16 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
             isMissionTask(task),
           )
         ) {
-          log(
-            `task ${taskIdx + 1} deferred to protect mission reserve: ${task.title}`,
-          );
-          pendingWork.push(
-            `Deferred to protect mission budget reserve: ${task.title}`,
-          );
+          if (!reserveDeferred.has(task)) {
+            reserveDeferred.add(task);
+            taskQueue.push(task);
+            log(
+              `task ${taskIdx + 1} deferred to protect mission reserve; retrying later this run: ${task.title}`,
+            );
+            pendingWork.push(
+              `Deferred to protect mission budget reserve, retried this run: ${task.title}`,
+            );
+          }
           continue;
         }
         log(`task ${taskIdx + 1}/${proposedTasks.length} start: ${task.title}`);
@@ -1692,7 +1799,12 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             if (commitRes.verifiedOnGithub) commitsVerified++;
             if (task.missionId && commitRes.verifiedOnGithub) {
               const outcome = missionOutcomes.get(task.missionId);
-              if (outcome) outcome.verified++;
+              if (outcome) {
+                outcome.verified++;
+                if (task.missionTaskIndex !== undefined) {
+                  outcome.verifiedStageIndexes.push(task.missionTaskIndex);
+                }
+              }
             }
             reposUpdated.add(task.repoFullName);
 
@@ -1837,40 +1949,24 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
       // budget deferral re-queues untouched; verified-nothing fails.
       for (const mission of claimedMissions) {
         const outcome = missionOutcomes.get(mission.id) ?? {
-          attempted: 0, verified: 0, planned: 0,
+          attempted: 0, verified: 0, planned: 0, verifiedStageIndexes: [],
         };
         try {
-          if (outcome.attempted < outcome.planned) {
-            transitionMission(
-              this.config.reportsDir, mission.id, 'queued',
-              'Daily budget deferred mission stages; re-queued.',
-              { executionNote: 'Deferred by daily budget; queued for next run.' },
-            );
-          } else if (outcome.verified > 0 && outcome.verified >= outcome.attempted) {
-            const nextIndex = mission.nextTaskIndex + outcome.attempted;
-            if (nextIndex >= mission.plan.tasks.length) {
-              transitionMission(
-                this.config.reportsDir, mission.id, 'done',
-                'All mission stages shipped verified slices.',
-                { nextTaskIndex: nextIndex, executionNote: 'Done: all stages verified.' },
-              );
-            } else {
-              transitionMission(
-                this.config.reportsDir, mission.id, 'queued',
-                `Verified slice shipped; ${mission.plan.tasks.length - nextIndex} stage(s) remain.`,
-                {
-                  nextTaskIndex: nextIndex,
-                  executionNote: `Progress saved at stage ${nextIndex + 1}/${mission.plan.tasks.length}; queued.`,
-                },
-              );
-            }
-          } else {
-            transitionMission(
-              this.config.reportsDir, mission.id, 'failed',
-              'Mission stages attempted but none verified this run.',
-              { executionNote: 'Failed this run; operator can retry from Mission Control.' },
-            );
-          }
+          const decision = missionOutcomeDecision({
+            startIndex: mission.nextTaskIndex,
+            totalStages: mission.plan.tasks.length,
+            attempted: outcome.attempted,
+            planned: outcome.planned,
+            verifiedStageIndexes: outcome.verifiedStageIndexes,
+          });
+          transitionMission(
+            this.config.reportsDir, mission.id, decision.status,
+            decision.note,
+            {
+              nextTaskIndex: decision.nextTaskIndex,
+              executionNote: decision.executionNote,
+            },
+          );
         } catch {
           // Mission bookkeeping must never abort the daily report.
         }
