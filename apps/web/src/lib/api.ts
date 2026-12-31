@@ -205,6 +205,57 @@ export interface HealthResponse {
   toolsCount: number;
 }
 
+/** Repo-committed history (reports/daily etc.) — survives host restarts. */
+export interface PersistedDailyReport {
+  date: string;
+  path: string;
+  runs: number;
+  latestRunAt: string | null;
+  issuesDiscovered: number;
+  issuesCreated: number;
+  testsPassed: number;
+  testsFailed: number;
+  commitsCreated: number;
+  commitsPushed: number;
+  commitsVerified: number;
+  targetCommits: number | null;
+  latestCommitsVerified: number | null;
+  latestCommitsCreated: number | null;
+  latestCommitsPushed: number | null;
+  sweepClean: number | null;
+  sweepTotal: number | null;
+  source: 'reports/daily';
+}
+
+export interface PersistedAgentSweep {
+  slug: string;
+  name: string;
+  ok: number;
+  fail: number;
+  runs: number;
+  avgLatencyMs: number;
+  lastDate: string | null;
+  source: string;
+}
+
+export interface PersistedStats {
+  dailyReportDays: number;
+  latestDailyReportDate: string | null;
+  applicationsOnDisk: number;
+  generatedReposPublished: number;
+  mlAttemptsLogged: number;
+  dailyReports: PersistedDailyReport[];
+  latestDailyReport: PersistedDailyReport | null;
+  totalIssuesDiscovered: number;
+  totalTestsPassed: number;
+  totalTestsFailed: number;
+  totalCommitsVerified: number;
+  agentSweep: PersistedAgentSweep[];
+  sweepRuns: number;
+  sweepSource: string;
+  note: string;
+}
+
 export interface WorkspaceMetricsResponse {
   workspace: WorkspaceDTO;
   metrics: {
@@ -232,14 +283,7 @@ export interface WorkspaceMetricsResponse {
   };
   events: ExecutionEventDTO[];
   reports: EngineeringReportDTO[];
-  persisted?: {
-    dailyReportDays: number;
-    latestDailyReportDate: string | null;
-    applicationsOnDisk: number;
-    generatedReposPublished: number;
-    mlAttemptsLogged: number;
-    note: string;
-  };
+  persisted?: PersistedStats;
   schedule: {
     timezone: string;
     currentIstTime: string;
@@ -546,9 +590,12 @@ export const api = {
 
   // Agents & Orchestration
   listAgents: (workspaceId: string) =>
-    request<{ agents: AgentDefinitionDTO[] }>(
-      `/api/v1/agents?workspaceId=${encodeURIComponent(workspaceId)}`,
-    ),
+    request<{
+      agents: AgentDefinitionDTO[];
+      agentSweep?: PersistedAgentSweep[];
+      sweepRuns?: number;
+      sweepSource?: string;
+    }>(`/api/v1/agents?workspaceId=${encodeURIComponent(workspaceId)}`),
   createAgent: (input: CreateAgentInput) =>
     request<{ agent: AgentDefinitionDTO }>('/api/v1/agents', {
       method: 'POST',
@@ -720,6 +767,9 @@ export const api = {
       reports: DailyEngineeringReportDTO[];
       schedule: WorkspaceMetricsResponse['schedule'];
       hasAiProvider: boolean;
+      persisted?: PersistedStats;
+      persistedReports?: PersistedDailyReport[];
+      persistedReportsNote?: string | null;
     }>(`/api/v1/ecosystem/overview?workspaceId=${encodeURIComponent(workspaceId)}`),
   syncEcosystem: (workspaceId: string) =>
     request<{ overview: unknown }>('/api/v1/ecosystem/sync', {
