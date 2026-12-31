@@ -395,7 +395,7 @@ export const api = {
 
   // Cognitive Engine
   listCognitiveSessions: (workspaceId: string) =>
-    request<{ sessions: CognitiveSessionDTO[] }>(
+    request<{ sessions: CognitiveSessionDTO[]; persistence?: { note: string } }>(
       `/api/v1/cognitive/sessions?workspaceId=${encodeURIComponent(workspaceId)}`,
     ),
   getCognitiveSession: (sessionId: string) =>
@@ -492,7 +492,7 @@ export const api = {
 
   // ThinkSpace & Innovation Lab
   listThinkSpaces: (workspaceId: string) =>
-    request<{ thinkspaces: ThinkSpaceDTO[] }>(
+    request<{ thinkspaces: ThinkSpaceDTO[]; persistence?: { note: string } }>(
       `/api/v1/thinkspaces?workspaceId=${encodeURIComponent(workspaceId)}`,
     ),
   createThinkSpace: (input: {
@@ -672,6 +672,18 @@ export const api = {
     request<{ bugs: BugReportDTO[] }>(
       `/api/v1/bugs?workspaceId=${encodeURIComponent(workspaceId)}${applicationId ? `&applicationId=${encodeURIComponent(applicationId)}` : ''}`,
     ),
+  getBugSummary: (workspaceId: string) =>
+    request<{
+      summary: {
+        total: number;
+        open: number;
+        resolved: number;
+        byStatus: Record<string, number>;
+        bySeverity: Record<string, number>;
+        persistedFailureLessons: number;
+        note: string;
+      };
+    }>(`/api/v1/bugs/summary?workspaceId=${encodeURIComponent(workspaceId)}`),
   repairBug: (id: string) =>
     request<{ bug: BugReportDTO }>(`/api/v1/bugs/${id}/repair`, {
       method: 'POST',
@@ -708,6 +720,18 @@ export const api = {
     request<{
       overview: WorkspaceMetricsResponse['schedule'];
       reports: EngineeringReportDTO[];
+      history?: {
+        liveReports: number;
+        persistedReports: number;
+        repo?: {
+          persistedReportDays: number;
+          latestReportDate: string | null;
+          duplicateCrons: Array<{ cron: string; workflows: number }>;
+          workflows: Array<{ file: string; name: string; crons: string[] }>;
+          note: string;
+        };
+        note: string;
+      };
     }>(`/api/v1/scheduler/overview?workspaceId=${encodeURIComponent(workspaceId)}`),
   triggerSchedulerNow: (workspaceId: string) =>
     request<{ run: SchedulerRunDTO }>('/api/v1/scheduler/trigger', {
@@ -806,6 +830,7 @@ export const api = {
       assets: GrowthAssetDTO[];
       analytics: GrowthAnalyticsSnapshotDTO[];
       recommendations: string[];
+      persistence?: { liveProfiles: number; repoProfiles: number; applications: number; source: string };
     }>(
       `/api/v1/growth/overview?workspaceId=${encodeURIComponent(workspaceId)}${applicationId ? `&applicationId=${encodeURIComponent(applicationId)}` : ''}`,
     ),
@@ -875,6 +900,13 @@ export const api = {
         rejectedOpportunities: number;
         solutionsBuilt: number;
       } | null;
+      persistence?: {
+        persistedReportDays: number;
+        issuesDiscoveredInReports: number;
+        issuesCreatedInReports: number;
+        builtApplications: number;
+        note: string;
+      };
     }>(`/api/v1/global/overview?workspaceId=${encodeURIComponent(workspaceId)}`),
   runGlobalDiscovery: (workspaceId: string, forceScan = true, executeTop = false) =>
     request<{

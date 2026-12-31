@@ -54,6 +54,11 @@ export function OperationsCenterPage({
   const [apps, setApps] = useState<GeneratedApplicationDTO[]>([]);
   const [ghStatus, setGhStatus] = useState<GithubStatusResponse | null>(null);
   const [events, setEvents] = useState<ExecutionEventDTO[]>([]);
+  const [bugSummary, setBugSummary] = useState<{
+    total: number; open: number; resolved: number;
+    persistedFailureLessons: number; note: string;
+  } | null>(null);
+  const [schedulerHistoryNote, setSchedulerHistoryNote] = useState<string>('');
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [providerUsage, setProviderUsage] = useState<{
@@ -72,11 +77,14 @@ export function OperationsCenterPage({
     useState<EngineeringReportDTO | null>(null);
 
   const loadData = async () => {
-    const [schedRes, bugRes, appRes, ghRes, metricsRes, usageRes] = await Promise.all([
+    const [schedRes, bugRes, bugSummaryRes, appRes, ghRes, metricsRes, usageRes] = await Promise.all([
       api.getSchedulerOverview(workspaceId),
-      api.listBugs(workspaceId),
-      api.listApplications(workspaceId),
-      api.getGithubStatus(workspaceId),
+      // Bug titles/evidence + GitHub status are operator-only; a public
+      // 401 must not blank the whole page — counts come from summary.
+      api.listBugs(workspaceId).catch(() => ({ bugs: [] })),
+      api.getBugSummary(workspaceId).catch(() => ({ summary: null })),
+      api.listApplications(workspaceId).catch(() => ({ applications: [] })),
+      api.getGithubStatus(workspaceId).catch(() => ({ status: null })),
       api.getWorkspaceMetrics(workspaceId),
       api.getProviderUsage().catch(() => ({ usage: null })),
     ]);
@@ -86,8 +94,14 @@ export function OperationsCenterPage({
       setSelectedReport(schedRes.reports[0]);
     }
     setBugs(bugRes.bugs);
+    setBugSummary(bugSummaryRes.summary);
+    setSchedulerHistoryNote(
+      schedRes.history?.repo
+        ? `${schedRes.history.repo.note} Persisted report days: ${schedRes.history.repo.persistedReportDays}; duplicate crons: ${schedRes.history.repo.duplicateCrons.length}.`
+        : '',
+    );
     setApps(appRes.applications);
-    setGhStatus(ghRes.status);
+    setGhStatus(ghRes.status as GithubStatusResponse | null);
     setEvents(metricsRes.events);
     setProviderUsage(usageRes.usage);
   };
@@ -249,6 +263,12 @@ export function OperationsCenterPage({
             </div>
           )}
 
+          {schedulerHistoryNote && (
+            <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 p-3.5 text-xs text-cyan-100">
+              {schedulerHistoryNote}
+            </div>
+          )}
+
           <div className="rounded-2xl border border-slate-800 bg-[#0C1018] overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-800 font-display text-sm font-semibold text-white">
               Scheduled Execution History ({schedule?.runs.length ?? 0})
@@ -400,14 +420,22 @@ export function OperationsCenterPage({
             </button>
           </div>
 
+          {bugSummary && (
+            <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 p-3.5 text-xs text-cyan-100">
+              Public counts: {bugSummary.total} bug record(s), {bugSummary.open} open,{' '}
+              {bugSummary.resolved} resolved/verified, {bugSummary.persistedFailureLessons}{' '}
+              persisted failure lesson(s). {bugSummary.note}
+            </div>
+          )}
+
           {bugs.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-800 p-10 text-center space-y-2">
               <CheckCircle2 className="w-7 h-7 text-emerald-400 mx-auto" />
               <div className="text-sm font-medium text-white">
-                Zero Open Defects Recorded
+                No Bug Details Visible
               </div>
               <p className="text-xs text-slate-500">
-                Click "Scan All Applications" to run live syntax & automated test checks across your portfolio.
+                Bug details are operator-only. Unlock operator access, then scan applications to run live checks.
               </p>
             </div>
           ) : (

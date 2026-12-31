@@ -132,6 +132,7 @@ export function CognitiveEnginePage({
   const [streamingPhase, setStreamingPhase] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [persistenceNote, setPersistenceNote] = useState<string>('');
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
 
   const abortRef = useRef<AbortController | null>(null);
@@ -143,6 +144,7 @@ export function CognitiveEnginePage({
       api.listThinkSpaces(workspaceId),
     ]);
     setSessions(sessRes.sessions);
+    setPersistenceNote(sessRes.persistence?.note ?? '');
     setThinkspaces(tsRes.thinkspaces);
     if (sessRes.sessions.length > 0 && !activeSessionId) {
       setActiveSessionId(sessRes.sessions[0].id);
@@ -419,6 +421,11 @@ export function CognitiveEnginePage({
             <ProviderSetupBanner onOpenProviders={() => onNavigate('settings')} />
           )}
 
+          {persistenceNote && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs text-amber-100">
+              {persistenceNote}
+            </div>
+          )}
           {errorMsg && (
             <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-200 flex items-start gap-2.5">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />

@@ -95,6 +95,7 @@ export function ThinkSpacePage({
   const [aiLoading, setAiLoading] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [persistenceNote, setPersistenceNote] = useState<string>('');
   const [newSpaceTitle, setNewSpaceTitle] = useState('');
   const [showNewSpace, setShowNewSpace] = useState(false);
 
@@ -109,6 +110,7 @@ export function ThinkSpacePage({
 
   const loadSpaces = async (selectId?: string) => {
     const res = await api.listThinkSpaces(workspaceId);
+    setPersistenceNote(res.persistence?.note ?? '');
     setSpaces(res.thinkspaces);
     const target =
       selectId ||
@@ -488,6 +490,11 @@ export function ThinkSpacePage({
         </div>
       )}
 
+      {persistenceNote && (
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs text-amber-100">
+          {persistenceNote}
+        </div>
+      )}
       {(errorMsg || statusBanner) && (
         <div
           className={`px-4 py-2 text-xs border-b ${

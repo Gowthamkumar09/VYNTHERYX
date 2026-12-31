@@ -1,5 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import {
+  growthPersistenceNote,
+  repoGrowthProfiles,
+} from '../engine/sidebar-rehydrate.js';
 
 export function registerGrowthRoutes(
   app: FastifyInstance,
@@ -22,7 +26,16 @@ export function registerGrowthRoutes(
     }
 
     const apps = rt.store.listApplications(wsId);
-    const profiles = rt.store.listGrowthProfiles(wsId);
+    const liveProfiles = rt.store.listGrowthProfiles(wsId);
+    // Repo rehydration: README-derived profiles refill the page after
+    // a free-host DB reset; live operator profiles always win.
+    const repoProfiles = repoGrowthProfiles(
+      rt.config.rootDir,
+      wsId,
+      apps,
+      new Set(liveProfiles.map((profile) => profile.applicationId)),
+    );
+    const profiles = [...liveProfiles, ...repoProfiles];
     const campaigns = rt.store.listGrowthCampaigns(wsId, applicationId);
     const assets = rt.store.listGrowthAssets(wsId, applicationId);
     const targetAppId = applicationId || apps[0]?.id;
@@ -56,6 +69,11 @@ export function registerGrowthRoutes(
       assets,
       analytics,
       recommendations,
+      persistence: growthPersistenceNote(
+        liveProfiles.length,
+        repoProfiles.length,
+        apps.length,
+      ),
     };
   });
 

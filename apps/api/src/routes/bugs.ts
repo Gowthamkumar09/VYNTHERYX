@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { bugRepairSummary } from '../engine/sidebar-rehydrate.js';
 
 export function registerBugRoutes(
   app: FastifyInstance,
@@ -13,6 +14,18 @@ export function registerBugRoutes(
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
     return {
       bugs: wsId ? rt.store.listBugReports(wsId, applicationId) : [],
+    };
+  });
+
+  // Public counts-only summary; titles/evidence/repair stay operator-only.
+  app.get('/api/v1/bugs/summary', async (req) => {
+    const { workspaceId } = req.query as { workspaceId?: string };
+    const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    return {
+      summary: bugRepairSummary(
+        rt.config.rootDir,
+        wsId ? rt.store.listBugReports(wsId) : [],
+      ),
     };
   });
 

@@ -1,6 +1,7 @@
 import { CognitiveRunRequestSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { operatorResetState } from '../engine/sidebar-rehydrate.js';
 
 export function registerCognitiveRoutes(
   app: FastifyInstance,
@@ -9,8 +10,10 @@ export function registerCognitiveRoutes(
   app.get('/api/v1/cognitive/sessions', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const sessions = wsId ? rt.store.listCognitiveSessions(wsId) : [];
     return {
-      sessions: wsId ? rt.store.listCognitiveSessions(wsId) : [],
+      sessions,
+      persistence: operatorResetState('cognitive', sessions.length),
     };
   });
 

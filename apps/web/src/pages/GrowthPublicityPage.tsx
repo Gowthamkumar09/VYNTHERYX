@@ -56,6 +56,7 @@ export function GrowthPublicityPage({
   const [assets, setAssets] = useState<GrowthAssetDTO[]>([]);
   const [analytics, setAnalytics] = useState<GrowthAnalyticsSnapshotDTO[]>([]);
   const [recommendations, setRecommendations] = useState<string[]>([]);
+  const [persistenceNote, setPersistenceNote] = useState<string>('');
   const [orgGrowth, setOrgGrowth] = useState<{
     repoFullName: string;
     connected: boolean;
@@ -96,6 +97,7 @@ export function GrowthPublicityPage({
     setAssets(ov.assets);
     setAnalytics(ov.analytics);
     setRecommendations(ov.recommendations);
+    setPersistenceNote(ov.persistence?.source ?? '');
     setOrgGrowth(orgRes.summary);
   };
 
@@ -112,6 +114,7 @@ export function GrowthPublicityPage({
         setAssets(ov.assets);
         setAnalytics(ov.analytics);
         setRecommendations(ov.recommendations);
+        setPersistenceNote(ov.persistence?.source ?? '');
       });
     }
   }, [selectedAppId]);
@@ -175,6 +178,12 @@ export function GrowthPublicityPage({
 
       {providers.length === 0 && (
         <ProviderSetupBanner onOpenProviders={() => onNavigate('settings')} />
+      )}
+
+      {persistenceNote && (
+        <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 p-3.5 text-xs text-cyan-100">
+          {persistenceNote}
+        </div>
       )}
 
       {errorMsg && (

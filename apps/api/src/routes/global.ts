@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { repoGlobalHistory } from '../engine/sidebar-rehydrate.js';
 
 export function registerGlobalRoutes(
   app: FastifyInstance,
@@ -28,6 +29,10 @@ export function registerGlobalRoutes(
         rejectedOpportunities: problems.filter((p) => p.status === 'rejected').length,
         solutionsBuilt: problems.filter((p) => p.status === 'built' || p.status === 'published').length,
       },
+      persistence: repoGlobalHistory(
+        rt.config.rootDir,
+        rt.store.listApplications(wsId).length,
+      ),
     };
   });
 

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { persistedReports } from '../engine/repo-history.js';
+import { repoSchedulerHistory } from '../engine/sidebar-rehydrate.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerSchedulerRoutes(
@@ -21,6 +22,7 @@ export function registerSchedulerRoutes(
       history: {
         liveReports: liveReports.length,
         persistedReports: repoReports.length,
+        repo: repoSchedulerHistory(rt.config.rootDir),
         note:
           'Persisted reports are rehydrated from committed reports/daily/*.md ' +
           'and survive host restarts.',

@@ -131,22 +131,6 @@ export function tokenMatches(presented: string, expectedToken: string): boolean 
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
-export const OPERATOR_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-/** Signed expiring session; cookie never contains the raw operator token.
- *  Revocation = rotate VYNTHERYX_API_TOKEN (invalidates all sessions). */
-export function mintOperatorSession(apiToken: string, now = Date.now()): string {
-  const exp = now + OPERATOR_SESSION_TTL_MS;
-  const sig = crypto.createHmac('sha256', apiToken).update(`v1.${exp}`).digest('base64url');
-  return `v1.${exp}.${sig}`;
-}
-export function operatorSessionValid(value: string, apiToken: string, now = Date.now()): boolean {
-  const [v, expRaw, sig] = String(value || '').split('.');
-  const exp = Number(expRaw);
-  if (v !== 'v1' || !Number.isFinite(exp) || exp <= now || !sig) return false;
-  const expected = crypto.createHmac('sha256', apiToken).update(`v1.${exp}`).digest('base64url');
-  return tokenMatches(sig, expected);
-}
-
 export interface BuildAppOptions {
   configOverrides?: Partial<AppConfig>;
   customAdapters?: Partial<Record<ProviderType, ProviderAdapter>>;
@@ -255,7 +239,6 @@ export async function buildApp(
   const app = Fastify({
     logger: false,
     trustProxy: runtime.config.trustProxy,
-    bodyLimit: 1024 * 1024, // 1 MiB JSON cap; larger payloads -> 413
   });
   if (runtime.config.isProduction && !runtime.config.apiToken) {
     console.error(
@@ -306,6 +289,8 @@ export async function buildApp(
     '/api/v1/growth/overview',
     '/api/v1/deployment/overview',
     '/api/v1/scheduler/overview',
+    // Bug repair counts only; titles/evidence/repair stay operator-only.
+    '/api/v1/bugs/summary',
     '/api/v1/advanced/status',
     // Scouted issues are public GitHub issues; solver proposals are
     // stripped for non-operators in the route itself.
@@ -315,32 +300,6 @@ export async function buildApp(
     method === 'GET' &&
     (publicGetPaths.has(pathname) ||
       /^\/api\/v1\/workspaces\/[^/]+\/metrics$/.test(pathname));
-
-  // In-memory per-IP rate limits (single-instance free host; resets on
-  // restart — abuse brake, not a distributed quota).
-  const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-  const rateLimited = (key: string, limit: number, windowMs: number): boolean => {
-    const now = Date.now();
-    if (rateBuckets.size > 5000) for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
-    const bucket = rateBuckets.get(key);
-    if (!bucket || bucket.resetAt <= now) { rateBuckets.set(key, { count: 1, resetAt: now + windowMs }); return false; }
-    bucket.count += 1;
-    return bucket.count > limit;
-  };
-  app.addHook('onRequest', async (req, reply) => {
-    const ratePath = req.url.split('?')[0];
-    if (ratePath.startsWith('/api/v1/')) {
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const isAuth = ratePath === '/api/v1/auth/session' && req.method === 'POST';
-      const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-      const limited = isAuth
-        ? rateLimited(`auth:${ip}`, 10, 10 * 60 * 1000)
-        : isWrite
-          ? rateLimited(`write:${ip}`, 120, 60 * 1000)
-          : rateLimited(`read:${ip}`, 600, 60 * 1000);
-      if (limited) return reply.code(429).send({ code: 'RATE_LIMITED', error: 'Too many requests; retry later.' });
-    }
-  });
 
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
@@ -369,7 +328,7 @@ export async function buildApp(
           req.headers['x-vyntheryx-operator'] === '1');
       const ok =
         tokenMatches(bearer, apiToken) ||
-        (cookieOk && operatorSessionValid(cookie, apiToken));
+        (cookieOk && tokenMatches(cookie, apiToken));
       if (!ok) {
         return reply.code(401).send({
           code: 'UNAUTHORIZED',
@@ -462,10 +421,10 @@ export async function buildApp(
           'VYNTHERYX_API_TOKEN is not configured; production API access is disabled until it is set',
       });
     }
-    const cookieValue = apiToken ? mintOperatorSession(apiToken) : 'dev-loopback';
+    const cookieValue = apiToken || 'dev-loopback';
     reply.header(
       'Set-Cookie',
-      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${isProduction ? '; Secure' : ''}`,
+      `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${isProduction ? '; Secure' : ''}`,
     );
     return { operator: true };
   });

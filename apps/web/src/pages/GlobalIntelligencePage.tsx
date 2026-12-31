@@ -41,6 +41,7 @@ export function GlobalIntelligencePage({
   const [busy, setBusy] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [persistenceNote, setPersistenceNote] = useState<string>('');
 
   const loadOverview = async () => {
     setLoading(true);
@@ -49,6 +50,7 @@ export function GlobalIntelligencePage({
       setSources(res.sources);
       setProblems(res.problems);
       setStats(res.stats);
+      setPersistenceNote(res.persistence ? `${res.persistence.note} Repo history: ${res.persistence.persistedReportDays} report day(s), ${res.persistence.issuesDiscoveredInReports} issue(s) discovered in reports, ${res.persistence.builtApplications} built application(s).` : '');
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -162,6 +164,12 @@ export function GlobalIntelligencePage({
         >
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{errorMsg || banner}</span>
+        </div>
+      )}
+
+      {persistenceNote && (
+        <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 p-3.5 text-xs text-cyan-100">
+          {persistenceNote}
         </div>
       )}
 
