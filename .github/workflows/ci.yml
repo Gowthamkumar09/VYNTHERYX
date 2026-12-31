@@ -1,4 +1,4 @@
-name: VYNTRIX CI
+name: VYNTHERYX CI
 
 on:
   push:
@@ -19,3 +19,5 @@ jobs:
       - run: npm run build
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:applications
+      - run: npm run smoke
