@@ -379,7 +379,7 @@ export class ToolRegistry {
         });
 
         scored.sort((a, b) => b.similarity - a.similarity);
-        return { results: scored.slice(0, limit) };
+        return { results: scored.filter((r) => r.similarity >= 0.08).slice(0, limit) };
       },
     });
 

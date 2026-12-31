@@ -55,6 +55,7 @@ import type {
   WorkspaceDTO,
   WorkspaceSettingsDTO,
 } from '@vyntheryx/shared';
+import { ValidationError } from '../security/validation.js';
 import { SecretVault } from '../security/vault.js';
 
 function nowIso(): string {
@@ -72,6 +73,18 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+/** Provider keys must only ever go to HTTPS endpoints (local Ollama excepted). */
+export function assertProviderBaseUrl(type: string, baseUrl: string | null | undefined): void {
+  if (!baseUrl) return;
+  let url: URL;
+  try { url = new URL(baseUrl); } catch { throw new ValidationError('Provider baseUrl must be a valid URL'); }
+  if (url.username || url.password) throw new ValidationError('Provider baseUrl must not contain credentials');
+  if (url.protocol === 'https:') return;
+  const loopback = ['127.0.0.1','localhost','::1','[::1]'].includes(url.hostname);
+  if (type === 'ollama' && url.protocol === 'http:' && loopback) return;
+  throw new ValidationError('Provider baseUrl must use HTTPS (http allowed only for local Ollama)');
 }
 
 export interface StoredProviderSecret {
@@ -689,6 +702,7 @@ export class VyntheryxStore {
   }
 
   createProvider(input: CreateProviderInput): ProviderDTO {
+    assertProviderBaseUrl(input.type, input.baseUrl);
     const id = newId('prv');
     const ts = nowIso();
     const encrypted = input.apiKey ? this.vault.encrypt(input.apiKey) : '';
@@ -735,6 +749,17 @@ export class VyntheryxStore {
       .prepare('SELECT * FROM provider_configs WHERE id = ?')
       .get(id) as Record<string, unknown> | undefined;
     if (!existing) return null;
+    const nextType = input.type ?? String(existing.type);
+    const nextBaseUrl = input.baseUrl !== undefined ? input.baseUrl || null : (existing.base_url as string | null);
+    assertProviderBaseUrl(nextType, nextBaseUrl);
+    // Changing where a stored key will be sent requires re-entering it,
+    // otherwise a baseUrl edit silently exfiltrates the old key.
+    const destinationChanged =
+      nextType !== String(existing.type) ||
+      (nextBaseUrl ?? '') !== String(existing.base_url ?? '');
+    if (destinationChanged && String(existing.encrypted_api_key ?? '') && !input.apiKey) {
+      throw new ValidationError('Re-enter the API key when changing provider type or baseUrl');
+    }
 
     const ts = nowIso();
     const encrypted =
@@ -1207,7 +1232,6 @@ export class VyntheryxStore {
       .prepare('SELECT * FROM thinkspace_nodes WHERE id = ?')
       .get(nodeId) as Record<string, unknown> | undefined;
     if (!existing) return null;
-
     const ts = nowIso();
     this.db
       .prepare(

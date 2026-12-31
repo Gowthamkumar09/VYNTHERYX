@@ -71,6 +71,7 @@ export function registerMemoryRoutes(
           similarity: Number((sim * 0.65 + keywordScore).toFixed(4)),
         };
       })
+      .filter((r) => (r.similarity ?? 0) >= 0.08)
       .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0));
 
     return { items: scored, ...counts };

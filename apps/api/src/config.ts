@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -187,7 +188,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     keyPath,
     rootDir,
     applicationsDir: path.join(rootDir, 'applications'),
-    reportsDir: path.join(rootDir, 'reports'),
+    reportsDir: process.env.VYNTHERYX_REPORTS_DIR
+      ? path.resolve(rootDir, process.env.VYNTHERYX_REPORTS_DIR)
+      : process.env.NODE_TEST_CONTEXT
+        ? path.join(os.tmpdir(), 'vyntheryx-test-reports')
+        : path.join(rootDir, 'reports'),
     documentationDir: path.join(rootDir, 'documentation'),
     bugReportsDir: path.join(rootDir, 'bug-reports'),
     webDistDir: process.env.VYNTHERYX_WEB_DIST

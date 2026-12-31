@@ -563,7 +563,6 @@ export class ModelGateway {
             controller.abort();
             reject(new Error(`Provider ${provider.name} timeout after ${timeoutMs}ms`));
           }, timeoutMs);
-          timer.unref?.();
         }),
       ]);
     } finally {

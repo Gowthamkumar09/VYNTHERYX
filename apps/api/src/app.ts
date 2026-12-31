@@ -120,9 +120,14 @@ export const CONTENT_SECURITY_POLICY = [
 export function parseCookie(header: string | undefined, name: string): string {
   for (const part of (header ?? '').split(';')) {
     const [k, ...rest] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(rest.join('=') ?? '');
+    if (k === name) { try { return decodeURIComponent(rest.join('=') ?? ''); } catch { return ''; } }
   }
   return '';
+}
+
+export function normalizedPathname(rawUrl: string): string {
+  const raw = rawUrl.split('?')[0];
+  try { return decodeURIComponent(raw).replace(/\/{2,}/g, '/'); } catch { return raw; }
 }
 
 export function tokenMatches(presented: string, expectedToken: string): boolean {
@@ -306,12 +311,11 @@ export async function buildApp(
     '/api/v1/growth/overview',
     '/api/v1/deployment/overview',
     '/api/v1/scheduler/overview',
-    // Bug repair counts only; titles/evidence/repair stay operator-only.
-    '/api/v1/bugs/summary',
     '/api/v1/advanced/status',
     // Scouted issues are public GitHub issues; solver proposals are
     // stripped for non-operators in the route itself.
     '/api/v1/advanced/scout',
+    '/api/v1/bugs/summary',
   ]);
   const isPublicReadOnly = (method: string, pathname: string) =>
     method === 'GET' &&
@@ -330,7 +334,7 @@ export async function buildApp(
     return bucket.count > limit;
   };
   app.addHook('onRequest', async (req, reply) => {
-    const ratePath = req.url.split('?')[0];
+    const ratePath = normalizedPathname(req.url);
     if (ratePath.startsWith('/api/v1/')) {
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
       const isAuth = ratePath === '/api/v1/auth/session' && req.method === 'POST';
@@ -349,7 +353,7 @@ export async function buildApp(
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
-    const pathname = req.url.split('?')[0];
+    const pathname = normalizedPathname(req.url);
     if (!pathname.startsWith('/api/v1/')) return;
     // Session endpoints validate/clear the token themselves.
     if (pathname === '/api/v1/auth/session') return;
@@ -381,6 +385,9 @@ export async function buildApp(
       return;
     }
 
+    if (runtime.config.trustProxy) {
+      return reply.code(401).send({ code: 'UNAUTHORIZED', error: 'VYNTHERYX_API_TOKEN is required when proxy trust is enabled' });
+    }
     if (runtime.config.isProduction) {
       // Fail closed in production even for loopback/proxy-local requests:
       // behind Render/a reverse proxy every request can look local.
@@ -457,7 +464,7 @@ export async function buildApp(
         error: 'Missing or invalid API token',
       });
     }
-    if (!apiToken && isProduction) {
+    if (!apiToken && (isProduction || runtime.config.trustProxy)) {
       return reply.code(401).send({
         code: 'UNAUTHORIZED',
         error:
@@ -508,7 +515,7 @@ export async function buildApp(
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/')) {
+      if (normalizedPathname(req.url).startsWith('/api/')) {
         return reply.code(404).send({ error: 'API route not found' });
       }
       reply.header('Cache-Control', 'no-cache');
