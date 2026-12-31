@@ -106,8 +106,14 @@ function readmeDescription(readme: string): string {
   return text.slice(0, 400);
 }
 
-function detectLanguage(dir: string, manifestLanguage?: string): string {
-  if (manifestLanguage?.trim()) return manifestLanguage.trim().toLowerCase();
+/** Corrupted manifests may carry non-string fields; never trust types. */
+function manifestText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function detectLanguage(dir: string, manifestLanguage?: unknown): string {
+  const declared = manifestText(manifestLanguage);
+  if (declared) return declared.toLowerCase();
   const has = (name: string) => fs.existsSync(path.join(dir, name));
   if (has('requirements.txt') || has('pyproject.toml')) return 'python';
   if (has('package.json') || has('server.mjs')) return 'nodejs';
@@ -145,9 +151,10 @@ export function scanDiskApplications(applicationsDir: string): DiskApplication[]
     // A folder with neither manifest nor README is not a generated app.
     if (!manifestRaw && !readme) continue;
     const language = detectLanguage(rootPath, manifest.language);
+    const declaredCreatedAt = manifestText(manifest.createdAt);
     let createdAt: string | null =
-      manifest.createdAt && !Number.isNaN(Date.parse(manifest.createdAt))
-        ? new Date(manifest.createdAt).toISOString()
+      declaredCreatedAt && !Number.isNaN(Date.parse(declaredCreatedAt))
+        ? new Date(declaredCreatedAt).toISOString()
         : null;
     if (!createdAt) {
       try {
@@ -158,12 +165,12 @@ export function scanDiskApplications(applicationsDir: string): DiskApplication[]
     }
     apps.push({
       slug,
-      name: manifest.name?.trim() || readmeTitle(readme) || titleFromSlug(slug),
+      name: manifestText(manifest.name) || readmeTitle(readme) || titleFromSlug(slug),
       description:
-        manifest.description?.trim() ||
+        manifestText(manifest.description) ||
         readmeDescription(readme) ||
         `Generated application committed at applications/${slug}.`,
-      category: manifest.category?.trim() || 'Uncategorized',
+      category: manifestText(manifest.category) || 'Uncategorized',
       language,
       techStack:
         Array.isArray(manifest.techStack) && manifest.techStack.length
@@ -185,6 +192,8 @@ export interface RehydrateResult {
   created: number;
   existing: number;
   skippedDeleted: number;
+  /** Apps whose insert failed; skipped, never blocking the rest. */
+  failed: number;
 }
 
 /**
@@ -199,7 +208,7 @@ export function rehydrateApplicationsFromDisk(
 ): RehydrateResult {
   const wsId = workspaceId || store.listWorkspaces()[0]?.id;
   if (!wsId) {
-    return { workspaceId: null, scanned: 0, created: 0, existing: 0, skippedDeleted: 0 };
+    return { workspaceId: null, scanned: 0, created: 0, existing: 0, skippedDeleted: 0, failed: 0 };
   }
   const diskApps = scanDiskApplications(config.applicationsDir);
   const existingSlugs = new Set(store.listApplications(wsId).map((a) => a.slug));
@@ -210,6 +219,7 @@ export function rehydrateApplicationsFromDisk(
   let created = 0;
   let existing = 0;
   let skippedDeleted = 0;
+  let failed = 0;
   for (const disk of diskApps) {
     if (existingSlugs.has(disk.slug)) {
       existing++;
@@ -219,28 +229,33 @@ export function rehydrateApplicationsFromDisk(
       skippedDeleted++;
       continue;
     }
-    const record = store.createApplication({
-      workspaceId: wsId,
-      name: disk.name,
-      slug: disk.slug,
-      description: disk.description,
-      category: disk.category,
-      language: disk.language,
-      techStack: disk.techStack,
-      rootPath: disk.rootPath,
-      githubRepo,
-      readmeMarkdown: disk.readmeMarkdown,
-      createdAt: disk.createdAt ?? undefined,
-    });
-    store.updateApplication(record.id, {
-      buildLog:
-        `Rehydrated from applications/${disk.slug} on disk (manifest + README) ` +
-        'after a database reset. Build/test status is pending because nothing ' +
-        'has been re-verified in this database yet.',
-    });
-    created++;
+    try {
+      const record = store.createApplication({
+        workspaceId: wsId,
+        name: disk.name,
+        slug: disk.slug,
+        description: disk.description,
+        category: disk.category,
+        language: disk.language,
+        techStack: disk.techStack,
+        rootPath: disk.rootPath,
+        githubRepo,
+        readmeMarkdown: disk.readmeMarkdown,
+        createdAt: disk.createdAt ?? undefined,
+      });
+      store.updateApplication(record.id, {
+        buildLog:
+          `Rehydrated from applications/${disk.slug} on disk (manifest + README) ` +
+          'after a database reset. Build/test status is pending because nothing ' +
+          'has been re-verified in this database yet.',
+      });
+      created++;
+    } catch {
+      // One corrupted app must not crash recovery for every other app.
+      failed++;
+    }
   }
-  return { workspaceId: wsId, scanned: diskApps.length, created, existing, skippedDeleted };
+  return { workspaceId: wsId, scanned: diskApps.length, created, existing, skippedDeleted, failed };
 }
 
 export interface DeployableApplication {

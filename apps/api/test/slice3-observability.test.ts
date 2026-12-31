@@ -100,7 +100,7 @@ describe('slice3: deep health (#71) + backup drill (#57)', () => {
       assert.equal(health.checks.providers.configured, false);
       assert.equal(health.checks.failureAlertWebhookConfigured, true);
       assert.ok(health.checks.budget.limit > 0);
-      assert.equal(health.checks.budget.accounting, 'per-process');
+      assert.equal(health.checks.budget.accounting, 'durable-sqlite');
       assert.ok(!res.body.includes('hooks.example.com'));
       assert.ok(!res.body.includes('secret-path'));
     } finally {

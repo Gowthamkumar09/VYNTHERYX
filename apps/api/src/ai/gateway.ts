@@ -193,9 +193,10 @@ export class TokenBudgetExceededError extends Error {
     readonly estimatedTokens: number,
   ) {
     super(
-      `Token budget hard stop: ${usedTokens} tokens already used in this process, ` +
+      `Token budget hard stop: ${usedTokens} tokens already used ` +
+        `(durable accounting; restarting does not reset it), ` +
         `next call estimated at ${estimatedTokens}, limit is ${limit}. ` +
-        'Raise the workspace tokenBudgetLimit (or VYNTHERYX_TOKEN_BUDGET_LIMIT) or restart the process.',
+        'Raise the workspace tokenBudgetLimit (or VYNTHERYX_TOKEN_BUDGET_LIMIT) to continue.',
     );
     this.name = 'TokenBudgetExceededError';
   }
@@ -206,8 +207,42 @@ export interface TokenBudgetStatus {
   usedTokens: number;
   remainingTokens: number;
   source: 'env' | 'workspace-setting' | 'default';
-  /** Accounting is per-process telemetry; it resets on restart. */
-  accounting: 'per-process';
+  /**
+   * 'durable-sqlite': usedTokens comes from token_usage_events and
+   * survives restarts. 'per-process': durable store unavailable
+   * (e.g. a partial test double), so only this process is counted.
+   */
+  accounting: 'durable-sqlite' | 'per-process';
+  /** Workspace the totals are scoped to; null = all workspaces. */
+  workspaceId: string | null;
+  /** Durable total behind usedTokens; null when per-process only. */
+  durableUsedTokens: number | null;
+  /** Tokens spent by this process since it started (telemetry). */
+  processUsedTokens: number;
+}
+
+/**
+ * Optional per-call attribution for durable accounting. Callers that
+ * know their workspace/agent/source should pass these; unattributed
+ * calls are still recorded (agent 'unattributed', source 'gateway',
+ * default workspace) so the budget hard stop never under-counts.
+ */
+export interface UsageAttribution {
+  workspaceId?: string | null;
+  agentId?: string | null;
+  source?: string | null;
+}
+
+export interface AgentUsageAggregate {
+  agentId: string;
+  source: string;
+  calls: number;
+  tokensIn: number;
+  tokensOut: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  costIsEstimate: true;
+  lastAt: string | null;
 }
 
 export interface ProviderUsageMetrics {
@@ -218,6 +253,29 @@ export interface ProviderUsageMetrics {
   tokensOut: number;
   estimatedCostUsd: number;
   avgLatencyMs: number;
+  /** Where the durable fields below come from (see TokenBudgetStatus). */
+  accounting: 'durable-sqlite' | 'per-process';
+  /** Pricing is an indicative estimate, never provider billing truth. */
+  pricing: 'estimate';
+  pricingNote: string;
+  /** Restart-safe totals from token_usage_events; null if unavailable. */
+  durable: {
+    calls: number;
+    tokensIn: number;
+    tokensOut: number;
+    totalTokens: number;
+    estimatedCostUsd: number;
+    costIsEstimate: true;
+    firstAt: string | null;
+    lastAt: string | null;
+  } | null;
+  /**
+   * Per-agent cost aggregation (durable when available, else this
+   * process). Aggregates only — no prompts, responses or keys.
+   */
+  byAgent: AgentUsageAggregate[];
+  /** Successful calls whose durable write failed (counted in-process). */
+  durableWriteFailures: number;
   byProvider: Record<
     string,
     {
@@ -270,7 +328,10 @@ export function estimateCallCostUsd(
 
 export class ModelGateway {
   private readonly adapters: Record<ProviderType, ProviderAdapter>;
-  private readonly telemetry: ProviderUsageMetrics = {
+  private readonly telemetry: Omit<
+    ProviderUsageMetrics,
+    'accounting' | 'pricing' | 'pricingNote' | 'durable' | 'byAgent' | 'durableWriteFailures'
+  > = {
     requests: 0,
     failures: 0,
     rateLimits: 0,
@@ -281,6 +342,11 @@ export class ModelGateway {
     byProvider: {},
   };
   private totalLatencyMs = 0;
+  /** This process's per-agent buckets (fallback when durable is absent). */
+  private readonly processByAgent = new Map<string, AgentUsageAggregate>();
+  /** Tokens this process successfully persisted (avoids double-counting). */
+  private persistedProcessTokens = 0;
+  private durableWriteFailures = 0;
   /** providerId -> epoch ms until which it is skipped (Infinity = this process). */
   private readonly providerCooldownUntil = new Map<string, number>();
 
@@ -466,15 +532,48 @@ export class ModelGateway {
     });
   }
 
+  /** Resolve an attribution workspace to a row that exists (or default). */
+  private resolveAttributionWorkspace(requested?: string | null): string | null {
+    try {
+      if (typeof this.store.resolveWorkspaceId === 'function') {
+        return this.store.resolveWorkspaceId(requested ?? null);
+      }
+      return this.store.listWorkspaces()[0]?.id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Durable totals, or null when the store cannot provide them. */
+  private durableTotals(workspaceId: string | null) {
+    try {
+      if (typeof this.store.getTokenUsageTotals !== 'function') return null;
+      return this.store.getTokenUsageTotals(workspaceId);
+    } catch {
+      return null;
+    }
+  }
+
   /**
-   * Token-budget hard stop (#126): every generate/generateJson call in
-   * the process funnels through here, so checking before the provider
-   * chain covers all call paths. Limit = VYNTHERYX_TOKEN_BUDGET_LIMIT
-   * when set, else the workspace tokenBudgetLimit setting. Used tokens
-   * are this process's telemetry (in+out), so the counter resets on
-   * restart — labelled per-process, never presented as billing truth.
+   * Token-budget hard stop (#126, durable): every generate/generateJson
+   * call funnels through here, so checking before the provider chain
+   * covers all call paths. Limit = VYNTHERYX_TOKEN_BUDGET_LIMIT when
+   * set, else the workspace tokenBudgetLimit setting. Used tokens come
+   * from token_usage_events (SQLite), so the cap survives restarts;
+   * this process's not-yet-persisted tokens are added on top so a
+   * failed durable write can never silently widen the budget. Only
+   * when the durable store is unavailable does it fall back to
+   * per-process telemetry, labelled as such. Cost figures remain
+   * estimates, never billing truth.
+   *
+   * Scope: with a workspaceId, that workspace's durable total and
+   * setting; without one, the host-wide durable total against the
+   * env limit or the first workspace's setting.
    */
-  getTokenBudgetStatus(): TokenBudgetStatus {
+  getTokenBudgetStatus(workspaceId?: string | null): TokenBudgetStatus {
+    const scopedWorkspaceId = workspaceId
+      ? this.resolveAttributionWorkspace(workspaceId)
+      : null;
     let limit = 2_500_000;
     let source: TokenBudgetStatus['source'] = 'default';
     if (this.config.tokenBudgetLimit > 0) {
@@ -482,7 +581,7 @@ export class ModelGateway {
       source = 'env';
     } else {
       try {
-        const wsId = this.store.listWorkspaces()[0]?.id;
+        const wsId = scopedWorkspaceId ?? this.store.listWorkspaces()[0]?.id;
         if (wsId) {
           limit = this.store.getWorkspaceSettings(wsId).tokenBudgetLimit;
           source = 'workspace-setting';
@@ -491,13 +590,36 @@ export class ModelGateway {
         // Settings unreadable: keep the default ceiling, still enforced.
       }
     }
-    const usedTokens = this.telemetry.tokensIn + this.telemetry.tokensOut;
+    const processUsedTokens = this.telemetry.tokensIn + this.telemetry.tokensOut;
+    const durable = this.durableTotals(scopedWorkspaceId);
+    if (!durable) {
+      return {
+        limit,
+        usedTokens: processUsedTokens,
+        remainingTokens: Math.max(0, limit - processUsedTokens),
+        source,
+        accounting: 'per-process',
+        workspaceId: scopedWorkspaceId,
+        durableUsedTokens: null,
+        processUsedTokens,
+      };
+    }
+    // Durable already includes this process's persisted calls; add only
+    // the unpersisted remainder (failed writes) to avoid double-counting.
+    // For a workspace-scoped status the process remainder is still added
+    // in full: conservative (may block slightly early after a write
+    // failure), never permissive.
+    const unpersisted = Math.max(0, processUsedTokens - this.persistedProcessTokens);
+    const usedTokens = durable.totalTokens + unpersisted;
     return {
       limit,
       usedTokens,
       remainingTokens: Math.max(0, limit - usedTokens),
       source,
-      accounting: 'per-process',
+      accounting: 'durable-sqlite',
+      workspaceId: scopedWorkspaceId,
+      durableUsedTokens: durable.totalTokens,
+      processUsedTokens,
     };
   }
 
@@ -505,8 +627,13 @@ export class ModelGateway {
     messages: GenerateOptions['messages'];
     systemInstruction?: string;
     maxTokens?: number;
+    workspaceId?: string | null;
   }): void {
-    const { limit, usedTokens } = this.getTokenBudgetStatus();
+    // An env limit is a host-wide cap, so it is checked against the
+    // global durable total even for workspace-attributed calls.
+    const { limit, usedTokens } = this.getTokenBudgetStatus(
+      this.config.tokenBudgetLimit > 0 ? null : options.workspaceId,
+    );
     if (limit <= 0) return; // explicit 0 in settings = operator disabled the cap
     const promptChars =
       (options.systemInstruction?.length ?? 0) +
@@ -521,12 +648,13 @@ export class ModelGateway {
   }
 
   async generate(
-    options: Omit<GenerateOptions, 'model'> & {
-      providerId?: string | null;
-      model?: string | null;
-      taskComplexity?: 'low' | 'medium' | 'high';
-      excludeProviderIds?: string[];
-    },
+    options: Omit<GenerateOptions, 'model'> &
+      UsageAttribution & {
+        providerId?: string | null;
+        model?: string | null;
+        taskComplexity?: 'low' | 'medium' | 'high';
+        excludeProviderIds?: string[];
+      },
   ): Promise<GenerateResult & { provider: ResolvedProvider }> {
     this.assertTokenBudget(options);
     const fullChain = this.resolveProviderChain(options.providerId, options.excludeProviderIds ?? []);
@@ -579,7 +707,7 @@ export class ModelGateway {
       const bucket = this.bucketFor(provider, model);
       try {
         const result = await this.generateWithTimeout(adapter, provider, { ...options, model });
-        return this.recordSuccessTelemetry(provider, bucket, result);
+        return this.recordSuccessTelemetry(provider, bucket, result, options);
       } catch (err) {
         this.telemetry.failures++;
         bucket.failures++;
@@ -595,7 +723,7 @@ export class ModelGateway {
             const b2 = this.bucketFor(provider, fallbackModel);
             try {
               const retryRes = await this.generateWithTimeout(adapter, provider, { ...options, model: fallbackModel });
-              recovered = this.recordSuccessTelemetry(provider, b2, retryRes);
+              recovered = this.recordSuccessTelemetry(provider, b2, retryRes, options);
               break;
             } catch {
               this.telemetry.failures++;
@@ -677,6 +805,7 @@ export class ModelGateway {
       lastModel: string;
     },
     result: GenerateResult,
+    attribution: UsageAttribution = {},
   ): GenerateResult & { provider: ResolvedProvider } {
     this.telemetry.tokensIn += result.tokensIn;
     this.telemetry.tokensOut += result.tokensOut;
@@ -684,11 +813,12 @@ export class ModelGateway {
     this.telemetry.avgLatencyMs = Math.round(
       this.totalLatencyMs / Math.max(1, this.telemetry.requests),
     );
+    const model = result.model || provider.defaultModel;
     const cost = estimateCallCostUsd(
       provider.type,
       result.tokensIn,
       result.tokensOut,
-      result.model || provider.defaultModel,
+      model,
     );
     this.telemetry.estimatedCostUsd = Number(
       (this.telemetry.estimatedCostUsd + cost).toFixed(6),
@@ -698,22 +828,98 @@ export class ModelGateway {
     pBucket.estimatedCostUsd = Number(
       (pBucket.estimatedCostUsd + cost).toFixed(6),
     );
+    // Per-agent bucket for this process (durable aggregation is read
+    // back from SQLite in getUsageMetrics when available).
+    const agentId = attribution.agentId?.trim() || 'unattributed';
+    const source = attribution.source?.trim() || 'gateway';
+    const agentKey = `${agentId}\u0000${source}`;
+    const agentBucket =
+      this.processByAgent.get(agentKey) ??
+      ({
+        agentId, source, calls: 0, tokensIn: 0, tokensOut: 0,
+        totalTokens: 0, estimatedCostUsd: 0, costIsEstimate: true,
+        lastAt: null,
+      } satisfies AgentUsageAggregate);
+    agentBucket.calls++;
+    agentBucket.tokensIn += result.tokensIn;
+    agentBucket.tokensOut += result.tokensOut;
+    agentBucket.totalTokens = agentBucket.tokensIn + agentBucket.tokensOut;
+    agentBucket.estimatedCostUsd = Number(
+      (agentBucket.estimatedCostUsd + cost).toFixed(6),
+    );
+    agentBucket.lastAt = new Date().toISOString();
+    this.processByAgent.set(agentKey, agentBucket);
+    // Durable per-call row. A write failure must not fail a call the
+    // provider already completed (and may have billed); it is counted
+    // and the tokens stay in the in-process remainder the budget
+    // check adds on top of the durable total.
+    try {
+      if (typeof this.store.recordTokenUsage === 'function') {
+        this.store.recordTokenUsage({
+          workspaceId: this.resolveAttributionWorkspace(attribution.workspaceId),
+          providerId: provider.id,
+          providerName: provider.name,
+          providerType: provider.type,
+          model,
+          agentId,
+          source,
+          tokensIn: result.tokensIn,
+          tokensOut: result.tokensOut,
+          estimatedCostUsd: cost,
+          latencyMs: result.latencyMs,
+        });
+        this.persistedProcessTokens += result.tokensIn + result.tokensOut;
+      }
+    } catch {
+      this.durableWriteFailures++;
+    }
     return { ...result, provider };
   }
 
+  /**
+   * Usage metrics for the existing providers/deployment consumers.
+   * Top-level counters are this process's telemetry (unchanged);
+   * `durable` and `byAgent` are restart-safe aggregates from SQLite
+   * when available. Aggregates only: no prompts, responses or keys,
+   * and every cost figure is labelled an estimate.
+   */
   getUsageMetrics(): ProviderUsageMetrics {
+    const durable = this.durableTotals(null);
+    let byAgent: AgentUsageAggregate[] | null = null;
+    if (durable) {
+      try {
+        if (typeof this.store.listTokenUsageByAgent === 'function') {
+          byAgent = this.store.listTokenUsageByAgent(null);
+        }
+      } catch {
+        byAgent = null;
+      }
+    }
+    if (!byAgent) {
+      byAgent = [...this.processByAgent.values()]
+        .map((b) => ({ ...b }))
+        .sort((a, b) => b.estimatedCostUsd - a.estimatedCostUsd || b.calls - a.calls);
+    }
     return {
       ...this.telemetry,
+      accounting: durable ? 'durable-sqlite' : 'per-process',
+      pricing: 'estimate',
+      pricingNote:
+        'Estimated from indicative per-model rates; free tiers often cost $0. Not provider billing truth.',
+      durable,
+      byAgent,
+      durableWriteFailures: this.durableWriteFailures,
       byProvider: structuredClone(this.telemetry.byProvider),
     };
   }
 
   async generateJson<T>(
-    options: Omit<GenerateOptions, 'model'> & {
-      providerId?: string | null;
-      model?: string | null;
-      jsonSchema: Record<string, unknown>;
-    },
+    options: Omit<GenerateOptions, 'model'> &
+      UsageAttribution & {
+        providerId?: string | null;
+        model?: string | null;
+        jsonSchema: Record<string, unknown>;
+      },
   ): Promise<{ data: T; raw: GenerateResult; provider: ResolvedProvider }> {
     // Up to 3 attempts; a provider returning invalid/schema-breaking JSON
     // is excluded next attempt so a different brain tries (fewer repeats

@@ -29,3 +29,7 @@ CI (`.github/workflows/ci.yml`) runs build + typecheck + root test.
   around the agent, not compiled C++ test binaries.
 - Sandbox execution has **no network isolation** (process isolation
   only); tests assert env secret-stripping, not network blocking.
+
+Coverage for all surfaces (API + agents + web, per-surface JSON,
+env gates, measured values) and durable token accounting are
+documented in `docs/ACCOUNTING_AND_COVERAGE.md`; run `npm run coverage`.

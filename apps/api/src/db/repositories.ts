@@ -61,6 +61,23 @@ import { BUILTIN_SPECIALIST_AGENTS } from './builtin-agents.js';
 export { BUILTIN_SPECIALIST_AGENTS } from './builtin-agents.js';
 export type { BuiltinSpecialistAgent } from './builtin-agents.js';
 import { SecretVault } from '../security/vault.js';
+import {
+  getTokenUsageTotals,
+  listTokenUsageByAgent,
+  listTokenUsageByProvider,
+  recordTokenUsage,
+  type TokenUsageAgentAggregate,
+  type TokenUsageEventInput,
+  type TokenUsageProviderAggregate,
+  type TokenUsageTotals,
+} from './token-usage.js';
+
+export type {
+  TokenUsageAgentAggregate,
+  TokenUsageEventInput,
+  TokenUsageProviderAggregate,
+  TokenUsageTotals,
+} from './token-usage.js';
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -381,6 +398,12 @@ export class VyntheryxStore {
       updatedAt: String(r.updated_at),
     };
   }
+
+  // ── Token usage accounting (durable, migration v7; see token-usage.ts) ──
+  recordTokenUsage(input: TokenUsageEventInput): void { recordTokenUsage(this.db, input); }
+  getTokenUsageTotals(workspaceId?: string | null): TokenUsageTotals { return getTokenUsageTotals(this.db, workspaceId); }
+  listTokenUsageByAgent(workspaceId?: string | null, limit = 100): TokenUsageAgentAggregate[] { return listTokenUsageByAgent(this.db, workspaceId, limit); }
+  listTokenUsageByProvider(workspaceId?: string | null, limit = 100): TokenUsageProviderAggregate[] { return listTokenUsageByProvider(this.db, workspaceId, limit); }
 
   // ── Providers ───────────────────────────────────────────────────────────────
   listProviders(): ProviderDTO[] {

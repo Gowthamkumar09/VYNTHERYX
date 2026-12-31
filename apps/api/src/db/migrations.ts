@@ -601,6 +601,39 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    // Additive only: one row per successful provider call so token
+    // accounting and the budget hard stop survive process restarts.
+    // workspace_id is deliberately NOT a cascading FK: deleting a
+    // workspace must not erase the spend history that the budget
+    // hard stop is computed from. No prompt/response text is stored.
+    version: 7,
+    name: 'token_usage_events_v7',
+    sql: `
+      CREATE TABLE IF NOT EXISTS token_usage_events (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT,
+        provider_id TEXT NOT NULL DEFAULT '',
+        provider_name TEXT NOT NULL DEFAULT '',
+        provider_type TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        agent_id TEXT NOT NULL DEFAULT 'unattributed',
+        source TEXT NOT NULL DEFAULT 'gateway',
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        estimated_cost_usd REAL NOT NULL DEFAULT 0,
+        cost_is_estimate INTEGER NOT NULL DEFAULT 1,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_token_usage_ws_ts
+        ON token_usage_events(workspace_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_token_usage_agent
+        ON token_usage_events(agent_id, source, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_token_usage_provider
+        ON token_usage_events(provider_id, model, created_at DESC);
+    `,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

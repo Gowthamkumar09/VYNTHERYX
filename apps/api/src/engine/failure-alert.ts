@@ -1,6 +1,7 @@
 import { logEvent } from '../observability.js';
 import {
   assertPublicWebUrl,
+  fetchPublicUrl,
   readResponseTextCapped,
   type HostResolver,
 } from '../security/ssrf.js';
@@ -29,7 +30,7 @@ export class FailureAlerter {
   constructor(
     private readonly webhookUrl: string,
     private readonly cooldownMs = 15 * 60 * 1000,
-    private readonly fetchFn: FetchFn = (url, init) => fetch(url, init),
+    private readonly fetchFn?: FetchFn,
     private readonly resolve?: HostResolver,
   ) {}
 
@@ -49,7 +50,7 @@ export class FailureAlerter {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5_000);
       try {
-        const res = await this.fetchFn(url.toString(), {
+        const init: RequestInit = {
           method: 'POST',
           redirect: 'manual',
           signal: controller.signal,
@@ -61,7 +62,12 @@ export class FailureAlerter {
             detail: redactSecrets(detail).slice(0, 1000),
             timestamp: new Date().toISOString(),
           }),
-        });
+        };
+        // Default path is DNS-pinned (no re-resolution TOCTOU); an
+        // injected fetchFn is a test seam only.
+        const res = this.fetchFn
+          ? await this.fetchFn(url.toString(), init)
+          : (await fetchPublicUrl(url.toString(), init, { resolve: this.resolve, maxRedirects: 0 })).res;
         await readResponseTextCapped(res, 16_384).catch(() => undefined);
         if (res.status >= 200 && res.status < 300) {
           return { sent: true, reason: 'sent', status: res.status };
