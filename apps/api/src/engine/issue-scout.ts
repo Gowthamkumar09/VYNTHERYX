@@ -44,11 +44,36 @@ export interface SolveProposal {
   createdAt: string;
 }
 
+export type ScoutSolveStageStatus = 'pending' | 'running' | 'done' | 'failed';
+export interface ScoutSolveStage {
+  key: string;
+  label: string;
+  status: ScoutSolveStageStatus;
+  detail: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+export interface ScoutSolveRun {
+  id: string;
+  issueUrl: string;
+  repo: string;
+  number: number;
+  title: string;
+  assignedAgent: string;
+  status: 'running' | 'done' | 'failed';
+  stages: ScoutSolveStage[];
+  startedAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+}
+
 export interface ScoutState {
   lastRunAt: string | null;
   query: string;
   issues: ScoutedIssue[];
   proposals: SolveProposal[];
+  solveRun: ScoutSolveRun | null;
   error: string | null;
 }
 
@@ -84,9 +109,17 @@ export function scoutPath(reportsDir: string): string {
 
 export function loadScoutState(reportsDir: string): ScoutState {
   try {
-    return JSON.parse(fs.readFileSync(scoutPath(reportsDir), 'utf8')) as ScoutState;
+    const parsed = JSON.parse(fs.readFileSync(scoutPath(reportsDir), 'utf8')) as Partial<ScoutState>;
+    return {
+      lastRunAt: parsed.lastRunAt ?? null,
+      query: parsed.query ?? SCOUT_QUERY,
+      issues: parsed.issues ?? [],
+      proposals: parsed.proposals ?? [],
+      solveRun: parsed.solveRun ?? null,
+      error: parsed.error ?? null,
+    };
   } catch {
-    return { lastRunAt: null, query: SCOUT_QUERY, issues: [], proposals: [], error: null };
+    return { lastRunAt: null, query: SCOUT_QUERY, issues: [], proposals: [], solveRun: null, error: null };
   }
 }
 
@@ -176,6 +209,7 @@ export async function runIssueScout(
       query: SCOUT_LANGUAGES.map((l) => scoutQueryFor(l.language)).join(' | '),
       issues,
       proposals: prev.proposals,
+      solveRun: prev.solveRun,
       error: errors.length ? `partial: ${errors.join('; ')}` : null,
     };
     saveScoutState(reportsDir, state);
@@ -237,4 +271,141 @@ export async function proposeSolution(
   state.proposals = [proposal, ...state.proposals.filter((p) => p.issueUrl !== issue.url)].slice(0, 20);
   saveScoutState(reportsDir, state);
   return proposal;
+}
+
+const SOLVE_STAGES: Array<[string, string]> = [
+  ['picked', 'Pick random issue'],
+  ['fetching', 'Fetch issue details'],
+  ['researching', 'Deep research'],
+  ['planning', 'Fix + test plan'],
+  ['approval', 'Awaiting your approval'],
+];
+
+/** Random pick, preferring issues with no proposal yet so Run does new work. */
+export function pickRandomScoutIssue(
+  state: ScoutState,
+  random: () => number = Math.random,
+): ScoutedIssue | null {
+  if (state.issues.length === 0) return null;
+  const proposed = new Set(state.proposals.map((p) => p.issueUrl));
+  const fresh = state.issues.filter((i) => !proposed.has(i.url));
+  const pool = fresh.length > 0 ? fresh : state.issues;
+  const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(random() * pool.length)));
+  return pool[idx];
+}
+
+function setStage(run: ScoutSolveRun, key: string, status: ScoutSolveStageStatus, detail: string): void {
+  const now = new Date().toISOString();
+  const stage = run.stages.find((s) => s.key === key);
+  if (stage) {
+    stage.status = status;
+    stage.detail = detail;
+    if (status === 'running' && !stage.startedAt) stage.startedAt = now;
+    if (status === 'done' || status === 'failed') stage.finishedAt = now;
+  }
+  run.updatedAt = now;
+}
+
+function persistRun(reportsDir: string, run: ScoutSolveRun): ScoutState {
+  const state = loadScoutState(reportsDir);
+  state.solveRun = run;
+  saveScoutState(reportsDir, state);
+  return state;
+}
+
+/**
+ * Create a live solve run for one randomly picked scouted issue.
+ * Returns the existing run instead if one is already actively solving,
+ * so double-clicks never start duplicate solver work.
+ */
+export function createScoutSolveRun(
+  reportsDir: string,
+  random: () => number = Math.random,
+): { state: ScoutState; run: ScoutSolveRun | null; alreadyRunning: boolean } {
+  const state = loadScoutState(reportsDir);
+  const active = state.solveRun;
+  if (active?.status === 'running' && Date.now() - Date.parse(active.updatedAt) < 5 * 60_000) {
+    return { state, run: active, alreadyRunning: true };
+  }
+  const issue = pickRandomScoutIssue(state, random);
+  if (!issue) return { state, run: null, alreadyRunning: false };
+  const now = new Date().toISOString();
+  const run: ScoutSolveRun = {
+    id: `scout-solve-${Date.now()}`,
+    issueUrl: issue.url,
+    repo: issue.repo,
+    number: issue.number,
+    title: issue.title,
+    assignedAgent: issue.assignedAgent,
+    status: 'running',
+    stages: SOLVE_STAGES.map(([key, label]) => ({
+      key, label,
+      status: key === 'picked' ? 'done' : 'pending',
+      detail: key === 'picked' ? `Randomly picked ${issue.repo}#${issue.number} (${issue.score}/100)` : 'Waiting',
+      startedAt: key === 'picked' ? now : null,
+      finishedAt: key === 'picked' ? now : null,
+    })),
+    startedAt: now,
+    updatedAt: now,
+    finishedAt: null,
+    error: null,
+  };
+  return { state: persistRun(reportsDir, run), run, alreadyRunning: false };
+}
+
+/**
+ * Execute a created solve run, persisting every stage transition so the
+ * dashboard polling GET /advanced/scout shows real live progress.
+ * Internal only: fetches the public issue, deep-researches, and stores a
+ * draft proposal. No comment/fork/branch/PR is ever created externally.
+ */
+export async function executeScoutSolveRun(
+  reportsDir: string,
+  runId: string,
+  gateway: CoreAgentGateway,
+  fetchFn: typeof fetch = fetch,
+  token?: string,
+): Promise<ScoutSolveRun | null> {
+  const state = loadScoutState(reportsDir);
+  const run = state.solveRun;
+  if (!run || run.id !== runId) return run ?? null;
+  const issue = state.issues.find((i) => i.url === run.issueUrl);
+  try {
+    if (!issue) throw new Error('Picked issue is no longer in scout results; press Run scout again.');
+    setStage(run, 'fetching', 'running', `Reading ${issue.repo}#${issue.number} from GitHub`);
+    persistRun(reportsDir, run);
+    const res = await fetchFn(`https://api.github.com/repos/${issue.repo}/issues/${issue.number}`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'VYNTHERYX-Issue-Scout',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) throw new Error(`GitHub issue fetch HTTP ${res.status}`);
+    const data = (await res.json()) as { body?: string };
+    setStage(run, 'fetching', 'done', `Issue body loaded (${(data.body ?? '').length} chars)`);
+    setStage(run, 'researching', 'running', `${issue.assignedAgent} researching root cause`);
+    persistRun(reportsDir, run);
+    const proposal = await proposeSolution(reportsDir, issue, data.body ?? '', gateway);
+    // proposeSolution rewrote the state file; reload run object is ours,
+    // persistRun merges it back without dropping the new proposal.
+    setStage(run, 'researching', 'done', proposal.summary.slice(0, 160));
+    setStage(run, 'planning', 'done', `${proposal.fixPlan.length} fix step(s), ${proposal.testPlan.length} test step(s) drafted`);
+    setStage(run, 'approval', 'done', 'Draft ready below — nothing submitted. You approve, human submits.');
+    run.status = 'done';
+    run.finishedAt = new Date().toISOString();
+    run.error = null;
+    persistRun(reportsDir, run);
+    return run;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const current = run.stages.find((s) => s.status === 'running')
+      ?? run.stages.find((s) => s.status === 'pending');
+    if (current) setStage(run, current.key, 'failed', message);
+    run.status = 'failed';
+    run.error = message;
+    run.finishedAt = new Date().toISOString();
+    persistRun(reportsDir, run);
+    return run;
+  }
 }

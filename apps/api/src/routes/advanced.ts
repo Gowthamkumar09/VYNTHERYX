@@ -31,6 +31,8 @@ import type { PatchFile } from '../engine/patch-guardrails.js';
 import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fineTuneDataset, listPlugins, nextLevelStatus, observabilityReport, recordTrace, runMultiRoundDebate, sandboxPlan, triageIssue, visualQaPlan } from '../engine/next-level.js';
 import { loadAttempts } from '../engine/patch-ml.js';
 import {
+  createScoutSolveRun,
+  executeScoutSolveRun,
   loadScoutState,
   proposeSolution,
   runIssueScout,
@@ -169,13 +171,33 @@ export function registerAdvancedRoutes(
   app.get('/api/v1/advanced/scout', async (req) => {
     const scout = loadScoutState(rt.config.reportsDir);
     return {
-      scout: isOperator(req) ? scout : { ...scout, proposals: [] },
+      scout: isOperator(req) ? scout : { ...scout, proposals: [], solveRun: null },
     };
   });
 
-  app.post('/api/v1/advanced/scout/run', async () => ({
-    scout: await runIssueScout(rt.config.reportsDir, fetch, rt.config.githubToken),
-  }));
+  // Run scout = refresh external issues, randomly pick ONE, and start
+  // the solver immediately. Stage transitions persist to the scout
+  // state file, so the dashboard polls GET /advanced/scout (2s while
+  // running) and renders the live solving chart. Internal draft only:
+  // no external comment/fork/PR; operator approves, human submits.
+  app.post('/api/v1/advanced/scout/run', async (_req, reply) => {
+    const refreshed = await runIssueScout(rt.config.reportsDir, fetch, rt.config.githubToken);
+    const { state, run, alreadyRunning } = createScoutSolveRun(rt.config.reportsDir);
+    if (!run) {
+      return reply.code(422).send({
+        error: refreshed.error
+          ? `No scouted issues to solve yet. Scout refresh error: ${refreshed.error}`
+          : 'No scouted issues to solve yet. Try again after the next scout refresh.',
+        scout: state,
+      });
+    }
+    if (!alreadyRunning) {
+      void executeScoutSolveRun(
+        rt.config.reportsDir, run.id, rt.gateway, fetch, rt.config.githubToken,
+      ).catch(() => { /* failure is persisted on the run itself */ });
+    }
+    return reply.code(202).send({ scout: state, solveRun: run, alreadyRunning });
+  });
 
   app.post('/api/v1/advanced/scout/propose', async (req, reply) => {
     const body = (req.body || {}) as { url?: string };

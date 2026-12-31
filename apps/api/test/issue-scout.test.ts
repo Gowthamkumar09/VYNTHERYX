@@ -6,7 +6,10 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 import { buildApp } from '../src/app.js';
 import {
+  createScoutSolveRun,
+  executeScoutSolveRun,
   loadScoutState,
+  pickRandomScoutIssue,
   proposeSolution,
   scoreScoutItems,
 } from '../src/engine/issue-scout.js';
@@ -90,4 +93,59 @@ test('scout GET is public for issues, proposals operator-only, run stays locked'
   } finally {
     await app.close();
   }
+});
+
+
+test('run picks a random fresh issue and live stages reach awaiting approval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-solve-'));
+  const issues = scoreScoutItems([
+    item(),
+    item({ number: 8, html_url: 'https://github.com/acme/lib/issues/8', title: 'Second issue' }),
+  ] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: new Date().toISOString(), query: 'q', issues, proposals: [], error: null,
+  }));
+  // random()=0.99 must pick the last fresh issue, proving random selection.
+  assert.equal(pickRandomScoutIssue(loadScoutState(dir), () => 0.99)?.number, issues[issues.length - 1].number);
+  const { run, alreadyRunning } = createScoutSolveRun(dir, () => 0.99);
+  assert.equal(alreadyRunning, false);
+  assert.equal(run?.status, 'running');
+  assert.equal(run?.stages[0].status, 'done');
+  // Double-click guard: second create returns the same active run.
+  assert.equal(createScoutSolveRun(dir).alreadyRunning, true);
+  const gateway = {
+    generateJson: async () => ({
+      data: {
+        summary: 'Root cause found.', rootCauseHypotheses: ['off-by-one'],
+        filesToInspect: ['src/parser.ts'], fixPlan: ['failing test first', 'fix bound'],
+        testPlan: ['npm test'], risks: ['empty input'],
+      },
+      raw: { tokensIn: 1, tokensOut: 1 },
+    }),
+  };
+  const fakeFetch = async () => ({
+    ok: true, status: 200, json: async () => ({ body: 'issue body' }),
+  });
+  const done = await executeScoutSolveRun(dir, run!.id, gateway as never, fakeFetch as never);
+  assert.equal(done?.status, 'done');
+  assert.ok(done?.stages.every((stage) => stage.status === 'done'));
+  const state = loadScoutState(dir);
+  assert.equal(state.solveRun?.status, 'done');
+  assert.equal(state.proposals.length, 1);
+  assert.equal(state.proposals[0].status, 'draft-awaiting-operator-approval');
+});
+
+test('solver failure is persisted on the run with a failed stage, not silent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-solve-fail-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: new Date().toISOString(), query: 'q', issues: [issue], proposals: [], error: null,
+  }));
+  const { run } = createScoutSolveRun(dir, () => 0);
+  const fakeFetch = async () => ({ ok: false, status: 403, json: async () => ({}) });
+  const failed = await executeScoutSolveRun(dir, run!.id, {} as never, fakeFetch as never);
+  assert.equal(failed?.status, 'failed');
+  assert.match(failed?.error ?? '', /HTTP 403/);
+  assert.ok(failed?.stages.some((stage) => stage.status === 'failed'));
+  assert.equal(loadScoutState(dir).solveRun?.error, failed?.error);
 });

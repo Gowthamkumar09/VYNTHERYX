@@ -1,16 +1,40 @@
 import { useEffect, useState } from 'react';
 import { api, isAuthError } from '../lib/api';
+import { WorkflowChart, type WorkflowNode } from '../components/WorkflowChart';
 
 /**
  * Issue Scout dashboard: external good-first-issues scored by the scout
  * agent, plus solver proposals. Proposals are drafts awaiting operator
  * approval — nothing is commented or submitted to GitHub automatically.
  */
+
+function solveNodes(run: any, starting: boolean): WorkflowNode[] {
+  const stages = run?.stages ?? [
+    { key: 'picked', label: 'Pick random issue', status: 'running', detail: 'Refreshing scout and picking one issue at random' },
+    { key: 'fetching', label: 'Fetch issue details', status: 'pending', detail: 'Waiting' },
+    { key: 'researching', label: 'Deep research', status: 'pending', detail: 'Waiting' },
+    { key: 'planning', label: 'Fix + test plan', status: 'pending', detail: 'Waiting' },
+    { key: 'approval', label: 'Awaiting your approval', status: 'pending', detail: 'Waiting' },
+  ];
+  return stages.map((stage: any, i: number) => ({
+    id: stage.key,
+    title: stage.label,
+    subtitle: run?.assignedAgent ?? 'solver-agent',
+    status: stage.status === 'done' ? 'done' : stage.status,
+    badge: `stage ${i + 1}/${stages.length}`,
+    detail: stage.detail,
+    dependsOn: i === 0 ? [] : [stages[i - 1].key],
+    kind: i === stages.length - 1 ? 'ship' : 'agent',
+  }));
+}
+
 export function IssueScoutPage() {
   const [state, setState] = useState<any>(null);
   const [locked, setLocked] = useState(false);
   const [busy, setBusy] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [starting, setStarting] = useState(false);
 
   const load = () => {
     api.issueScout()
@@ -20,24 +44,46 @@ export function IssueScoutPage() {
         else setLoadError(e instanceof Error ? e.message : 'Could not load scouted issues.');
       });
   };
+  const solving = starting || state?.solveRun?.status === 'running';
   useEffect(() => {
     load();
-    // Scout refreshes every 30 min on the server; keep the page current
-    // without a manual refresh.
-    const t = setInterval(load, 60_000);
+    // Poll fast (2s) while a solve run is live so the chart moves in
+    // real time; slow (60s) otherwise for the 30-min scout refresh.
+    const t = setInterval(load, solving ? 2_000 : 60_000);
     return () => clearInterval(t);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solving]);
 
   const run = async () => {
     setBusy('scout');
-    try { setState((await api.runIssueScout()).scout); }
-    catch (e) { if (isAuthError(e)) setLocked(true); }
-    setBusy('');
+    setStarting(true);
+    setActionError('');
+    setLocked(false);
+    try {
+      const r = await api.runIssueScout();
+      setState(r.scout);
+      if (r.solveRun?.status === 'failed') setActionError(r.solveRun.error ?? 'Solver failed.');
+    } catch (e) {
+      if (isAuthError(e)) {
+        setLocked(true);
+        setActionError('Operator locked — unlock in Settings, then press Run scout again.');
+      } else {
+        setActionError(e instanceof Error ? e.message : 'Run scout failed.');
+      }
+      load();
+    } finally {
+      setBusy('');
+      setStarting(false);
+    }
   };
   const propose = async (url: string) => {
     setBusy(url);
+    setActionError('');
     try { await api.proposeSolution(url); load(); }
-    catch (e) { if (isAuthError(e)) setLocked(true); }
+    catch (e) {
+      if (isAuthError(e)) { setLocked(true); setActionError('Operator locked — unlock in Settings first.'); }
+      else setActionError(e instanceof Error ? e.message : 'Solver proposal failed.');
+    }
     setBusy('');
   };
 
@@ -62,16 +108,41 @@ export function IssueScoutPage() {
         </div>
         <button type="button"
           onClick={run}
-          disabled={busy === 'scout'}
+          disabled={busy === 'scout' || solving}
           className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50"
         >
-          {busy === 'scout' ? 'Scouting…' : 'Run scout'}
+          {busy === 'scout' ? 'Picking + solving…' : solving ? 'Solving live…' : 'Run scout: pick random + solve'}
         </button>
       </header>
       {locked && (
         <p className="text-sm text-amber-300">
           Operator locked — issues above are public, but running the scout and solver proposals need the operator token (unlock in Settings).
         </p>
+      )}
+      {actionError && (
+        <p className="rounded-2xl border border-rose-400/40 bg-rose-400/10 p-3 text-sm text-rose-200">
+          {actionError}
+        </p>
+      )}
+      {(starting || state?.solveRun) && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-white">
+            Live solving{state?.solveRun ? `: ${state.solveRun.repo}#${state.solveRun.number} — ${state.solveRun.title}` : ': picking a random scouted issue…'}
+          </h2>
+          <WorkflowChart
+            title={state?.solveRun ? `Solver · ${state.solveRun.assignedAgent}` : 'Solver · starting'}
+            live={solving}
+            nodes={solveNodes(state?.solveRun, starting)}
+          />
+          {state?.solveRun?.status === 'failed' && (
+            <p className="text-sm text-rose-300">Solver failed: {state.solveRun.error}</p>
+          )}
+          {state?.solveRun?.status === 'done' && (
+            <p className="text-sm text-emerald-300">
+              Draft proposal ready below — nothing was commented or submitted externally. You approve, human submits.
+            </p>
+          )}
+        </section>
       )}
       <section className="space-y-3">
         {(state?.issues ?? []).map((issue: any) => (

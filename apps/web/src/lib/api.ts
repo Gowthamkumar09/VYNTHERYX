@@ -1039,7 +1039,10 @@ export const api = {
     ),
   issueScout: () => request<{ scout: any }>('/api/v1/advanced/scout'),
   runIssueScout: () =>
-    request<{ scout: any }>('/api/v1/advanced/scout/run', { method: 'POST' }),
+    request<{ scout: any; solveRun: any; alreadyRunning?: boolean }>(
+      '/api/v1/advanced/scout/run',
+      { method: 'POST', timeoutMs: 120_000 },
+    ),
   proposeSolution: (url: string) =>
     request<{ proposal: any }>('/api/v1/advanced/scout/propose', {
       method: 'POST',
