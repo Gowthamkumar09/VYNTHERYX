@@ -1,5 +1,9 @@
 # VYNTHERYX
 
+## ▶ Try VYNTHERYX live: [https://vyntheryx.onrender.com](https://vyntheryx.onrender.com)
+
+**Open the live website to try it:** <https://vyntheryx.onrender.com> — public read-only dashboard and guided public login; operator controls stay authenticated.
+
 > Renamed from VYNTRIX to **VYNTHERYX** on 2026-12-24 (name collision with existing AI companies). Legacy `VYNTRIX_*` env vars still work as fallbacks; rename secrets to `VYNTHERYX_*` when convenient. Historical daily reports keep the old name.
 
 

@@ -1,5 +1,8 @@
 # VYNTHERYX
 
+Try VYNTHERYX live: https://vyntheryx.onrender.com
+Live website (try it): https://vyntheryx.onrender.com/
+
 > VYNTHERYX is an open-source autonomous AI software engineering organisation by Gowtham Kumar Pittu: 25 specialist agents, Issue Scout, Mission Control, and a mechanical evidence gate requiring a real diff, passing tests and a hashed build before work is called done.
 
 Creator: Gowtham Kumar Pittu
