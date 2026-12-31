@@ -99,8 +99,10 @@ export function scanJavaScriptSource(source, file = '<inline>') {
 
 
 // ---------------------------------------------------------------------------
-// Real AST analysis via the TypeScript compiler parser (already a workspace
-// devDependency; no new dependency). Regexes cannot tell `eval(` in a string
+// Real AST analysis via the TypeScript compiler parser. TypeScript 7 is a
+// native compiler with no JS API, so the parser comes from the official
+// @typescript/typescript6 compatibility package when `typescript` itself
+// exposes no createSourceFile. Regexes cannot tell `eval(` in a string
 // or comment from a real call, cannot see that `obj.eval()` is not the global
 // eval, and cannot judge a .then() chain's actual shape. The AST can.
 // If typescript is not installed (standalone agent use), we fall back to the
@@ -111,7 +113,13 @@ let tsLoadTried = false;
 async function loadTypeScript() {
   if (!tsLoadTried) {
     tsLoadTried = true;
-    try { tsModule = (await import('typescript')).default; } catch { tsModule = null; }
+    try {
+      const ts = (await import('typescript')).default;
+      tsModule = typeof ts?.createSourceFile === 'function'
+        ? ts
+        : (await import('@typescript/typescript6')).default;
+      if (typeof tsModule?.createSourceFile !== 'function') tsModule = null;
+    } catch { tsModule = null; }
   }
   return tsModule;
 }

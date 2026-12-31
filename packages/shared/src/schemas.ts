@@ -231,7 +231,7 @@ export const CreateThinkSpaceNodeSchema = z.object({
   content: z.string().max(16000).optional().default(''),
   x: z.number().default(120),
   y: z.number().default(120),
-  metadata: z.record(z.unknown()).optional().default({}),
+  metadata: z.record(z.string(), z.unknown()).optional().default({}),
 });
 
 export const UpdateThinkSpaceNodeSchema = CreateThinkSpaceNodeSchema.partial();
@@ -343,8 +343,8 @@ export const CreateAgentSchema = z.object({
   role: z.string().min(1).max(120),
   description: z.string().max(500).optional().default(''),
   systemPrompt: z.string().min(1).max(16000),
-  inputSchemaJson: z.record(z.unknown()).optional(),
-  outputSchemaJson: z.record(z.unknown()).optional(),
+  inputSchemaJson: z.record(z.string(), z.unknown()).optional(),
+  outputSchemaJson: z.record(z.string(), z.unknown()).optional(),
   providerId: z.string().optional().nullable(),
   model: z.string().optional().nullable(),
   enabledTools: z.array(z.string()).optional().default([
