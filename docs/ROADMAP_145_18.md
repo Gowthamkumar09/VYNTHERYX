@@ -1,0 +1,320 @@
+# ROADMAP 145 + 18 — audited checklist
+
+Audited against `main` at `a81b173` (2026-12-31, SSRF/strict-JSON/cost/sandbox-heap/publisher-gate fix) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
+
+**Honesty note on sources:** the verbatim ChatGPT-145 and Claude-18 lists were not committed to this repo. This file reconstructs every numbered item inside the given category ranges (security 1-15, agents 16-34, codegen 35-53, backend/infra 54-70, monitoring 71-84, GitHub/deploy 85-95, frontend 96-108, testing 109-120, AI gateway 121-130, long-term 131-145; Claude 1-18 individually), deduped for the 9 named overlaps (SSRF, generated apps inheriting secrets, sandbox isolation, GitHub token permissions, persistence, duplicate daily workflow, quarantined agents, rate limits, cookie/session security = Claude 1-9). If original wording differs, keep the numbers/status/evidence and swap titles — do not upgrade a status without new evidence.
+
+**Status meanings:** `Done` = in code with test/commit evidence. `Partial` = real but bounded/opt-in/in-memory/seeded-only. `Remaining` = feasible in code now, no owner/paid blocker. `External` = owner setting, paid service, third-party, or accumulated real-world data.
+
+**Counts:** ChatGPT 145 — Done 44 / Partial 58 / Remaining-feasible 27 / External-owner-paid 16. Claude 18 — Done 0 / Partial 11 / Remaining-feasible 4 / External-owner-paid 3. Deduped unique set (145 + Claude 10-18 = 154) — Done 44 / Partial 64 / Remaining-feasible 29 / External-owner-paid 17.
+
+**Top remaining feasible slices, priority order:**
+1. **P0 secrets inheritance (#2):** shared allowlist-env builder for `app-runner.ts`, `app-factory.ts` verify, `agent-registry.ts` verify; canary-secret regression test. Generated code currently receives every host secret.
+2. **Auth rate limit + session hardening (#5/#6):** limiter on `/auth/session` and writes, server-side session id (not raw token) with revoke/rotate, HSTS + Permissions-Policy (#8).
+3. **SSRF residuals (#1):** cap `web_fetch` body while streaming, SSRF-check deploy webhook URL, align research-agent with `assertPublicWebUrl`.
+4. **Publisher approval default-on (#44)** and **Dependabot + CODEOWNERS (#90)** — small, pushable, no owner paste.
+5. **API structured logging + request IDs (#62/#63)**, deep health check (#71), failure alert webhook (#77).
+6. **Coverage gate + Playwright smoke (#112/#114)** and `applications/*` Python tests in CI (#115).
+7. **Split `repositories.ts` (#65)**, pagination (#67), compression (#69), DB backup/restore drill (#57).
+8. **Prompt-injection fencing (#130)**, token-budget hard stop (#126), duplicate generated-app cleanup (#43).
+
+
+## ChatGPT 1-15: Security
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 1 | [ ] SSRF: DNS, IPv6, redirect revalidation for web_fetch | Partial | `a81b173` `tools/registry.ts:assertPublicWebUrl` + `test/chatgpt-bugs.test.ts`; residual: DNS-rebinding TOCTOU (documented in code), unbounded `res.text()` before slice, deploy-webhook URL not SSRF-checked (`app-runner.ts:184`), research-agent still hostname-only |
+| 2 | [ ] Generated apps / spawned tests inheriting secrets | Remaining | P0: `app-runner.ts:84` spreads `...process.env`; same in `app-factory.ts` verify + `agent-registry.ts` verify (only NODE_TEST_CONTEXT deleted). Only sandbox (`next-level.ts`) strips env. Fix: shared allowlist env builder + regression test with a canary secret |
+| 3 | [ ] Sandbox isolation for generated/untrusted code | Partial | `next-level.ts:sandboxPlan/runSandboxed` allowlist cmd, stripped env, 256MB heap cap (`a81b173`), timeout/output cap; honest limit in code: process-only, network NOT blocked, no container/VM/seccomp/fs jail |
+| 4 | [x] Operator auth, fail-closed in production | Done | `app.ts` onRequest hook: public GET allowlist only, writes/sensitive GET 401, prod without token fails closed; `test/web-api-auth.test.ts` |
+| 5 | [ ] Cookie / session security | Partial | HttpOnly+SameSite=Strict+Secure(prod)+CSRF custom header on cookie writes (`app.ts:402-432`), token purged from localStorage (`web/src/lib/api.ts`); but cookie value IS the raw operator token, 7-day Max-Age, no server-side session/revoke/rotation, no login rate limit |
+| 6 | [ ] API rate limiting (auth + writes + public reads) | Remaining | No limiter in `app.ts` (no @fastify/rate-limit, no 429 path); provider-429 classification in `ai/gateway.ts` is outbound only. `/auth/session` is brute-forceable at network speed |
+| 7 | [x] CORS allowlist | Done | `app.ts` + `config.ts:VYNTHERYX_CORS_ORIGINS`, never `origin:true`; `docs/SECURITY.md` |
+| 8 | [ ] Security headers (CSP etc.) | Partial | CSP self+fonts, nosniff, X-Frame-Options DENY, Referrer-Policy (`app.ts:303-306`); missing HSTS + Permissions-Policy |
+| 9 | [ ] Input validation on every route | Partial | Zod schemas (`packages/shared/src/schemas.ts`) on create/update routes + `security/validation.ts` GitHub/path allowlists; many advanced/action routes parse manually, `deployWebhookUrl` only max(500) |
+| 10 | [ ] Secret scanning + redaction before push | Partial | `redactSecrets` everywhere, `scanRepoFilesForSecrets` blocks staged secret patterns/.env/.key/.db (`github-ecosystem.ts`); no gitleaks/history scan, pattern list is finite |
+| 11 | [ ] Provider-key vault encryption at rest | Partial | AES-256-GCM `security/vault.ts`, masked previews only, `test/db-vault.test.ts`; master key file sits beside DB on same disk, so disk compromise = both |
+| 12 | [x] Path traversal guards | Done | `security/validation.ts` + app-factory resolve checks; `test/security.test.ts`, `test/audit-fixes.test.ts` |
+| 13 | [ ] Command-injection surface | Partial | execFile/spawn shell:false + arg validation in agents/git; risk remains by design: generated code and agent tests execute on host (see #2/#3) |
+| 14 | [ ] Dependency vulnerability scanning in CI | Remaining | No Dependabot/CodeQL/`npm audit` gate in `.github/workflows/ci.yml`; dependency-management agent audits specs, not CVEs |
+| 15 | [ ] GitHub token least-privilege + secrets separation | External | Docs specify fine-grained PAT (`docs/DEPLOY_24_7.md`, `render.yaml`); actual token scope unverifiable from repo, both engine workflows receive ALL provider secrets + PAT with contents/issues/PR write. Owner steps below |
+
+## ChatGPT 16-34: Agents
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 16 | [x] 25 registered agents with manifests | Done | 25 `agents/*/manifest.json`, `agents/registry.mjs` discovery, count!=25 fails tests (`docs/TESTING.md`) |
+| 17 | [ ] Quarantined stray agent folders removed | Partial | 8 strays (`ai_ml, ai_ml_engineer, aiml-engineer, backend, cpp, database_engineer, exampleAgent, frontend`) quarantined + CI-enforced, folders still in repo; deletion owner step below |
+| 18 | [x] All-25 real-data daily sweep | Done | `engine/all-agents.ts:runAllAgents` real repo inputs, `engine/persisted-stats.ts`/`sweep-history.ts`, per-agent ok/fail from committed reports (`394fb7f`) |
+| 19 | [ ] Honest idle for agents with no matching code | Partial | C/Java/C++ agents honest-idle/lowest (no such code in repo); they cannot earn real-work evidence until such code exists |
+| 20 | [x] Per-agent executed tests | Done | 25 agent suites + `agents/_shared` via `scripts/run-agent-tests.mjs` in root `npm test` |
+| 21 | [x] Manifest schema validation, no swallowed errors | Done | `agents/_shared/validate-manifest.mjs`, `test/validateManifest.test.mjs` (25 valid, strays quarantined) |
+| 22 | [x] Shared agent CLI + structured logging/correlationId | Done | `224771d` `agents/_shared/logger.mjs` AsyncLocalStorage correlationId, `--trace-id`, `test/logging-correlation.test.mjs` |
+| 23 | [ ] Dedupe agent template code | Partial | `agents/_shared/` + duplicate-code-scanner exist; 25 agents still carry similar boilerplate and `_shared/autofix.mjs`/`remediation.mjs` are large |
+| 24 | [x] Agent verify timeouts/concurrency on free hosting | Done | `1d9828f`+`d3f0849`: bounded concurrency 2, 90s/agent, 180s client timeout, visible failures |
+| 25 | [ ] LLM judgement for every agent every sweep | Partial | `engine/llm-reasoning.ts` exists; free-tier quota means not all 25 get LLM judgement each sweep on deployed host |
+| 26 | [x] Debate/judge honesty (no manufactured proceed) | Done | `docs/ADVANCED_FEATURES.md`: no LLM signal or judge<50 forces revise, security veto; `test/advanced.test.ts` |
+| 27 | [ ] Failure memory / codebase RAG | Partial | `reports/memory/failures.jsonl` (75 rows) + hashed 24-dim embeddings; recall approximate, not a hosted embedding model |
+| 28 | [x] Issue Scout surfaces other people's issues publicly | Done | `dc3d5c9` public read allowlist, proposals stripped for non-operators; `engine/issue-scout.ts`, `test/issue-scout.test.ts` |
+| 29 | [x] Solver approval gate (no auto comment/fork/PR) | Done | `issue-scout.ts` hard rule + draft-awaiting-operator-approval status; human submits |
+| 30 | [ ] Mission queue persistence across restart | Partial | `cae8fc9`+`a2b926f` rehydrate from bridged GitHub issues, `7850a98` progress saved; Render disk still ephemeral, queued!=running |
+| 31 | [ ] Mission speed / budget fairness | Partial | `7850a98` stages-first, 20-min budget, deferred retry; `017852b` anti-starvation; cadence still bounded by daily/6h engine + quota |
+| 32 | [ ] Agent capability benchmark | Partial | 408/408 seeded faults through round 16 (`d29ca1e`, `scripts/agent-benchmark.mjs`); seeded faults are not real-world merged work, honest rating ~87-88/100, not 90 |
+| 33 | [ ] Real merged C/Java/C++ work as evidence | External | Needs real external repos/PRs merged; cannot be manufactured in-repo |
+| 34 | [ ] Per-agent heartbeat / liveness SLA | Partial | Sweep results + scheduler overview persisted; no per-agent heartbeat timestamp/SLA alerting |
+
+## ChatGPT 35-53: Codegen quality
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 35 | [x] Mechanical completion-evidence gate | Done | `02ac2d8` real diff + tests/typecheck + hashed artifact + verified commit; `engine/patch-guardrails.ts:checkCompletionEvidence`, `test/completion-evidence.test.ts` |
+| 36 | [x] Small-slice diff caps | Done | `patch-guardrails.ts:SMALL_SLICE_LIMITS`, `test/small-slice-guardrails.test.ts` |
+| 37 | [x] Anti-fake-close guardrails | Done | Evidence gate + dead-CSS/visual guardrails; judge/agent approval advisory only |
+| 38 | [ ] Visual QA | Partial | `engine/visual-qa.ts` executed source audit in tests; no headless-browser pixel diff/mobile render in CI (`docs/TESTING.md`) |
+| 39 | [x] Human screenshot approval for website work | Done | `patch-guardrails.ts:hasHumanScreenshotApproval`, verified-human comment only |
+| 40 | [x] Publish quality gate for generated apps | Done | `engine/publish-quality-gate.ts` + test: real tests/README/example/LICENSE required |
+| 41 | [x] Generated-app dedupe | Done | `engine/app-dedupe.ts` + test, checks existing apps/repos table |
+| 42 | [x] Generated apps ship tests/README/LICENSE/example | Done | 21 `applications/*` each with tests/README/LICENSE/SECURITY/ARCHITECTURE; gate enforces |
+| 43 | [ ] Duplicate/similar generated apps cleaned up | Partial | Near-duplicates still committed (e.g. stridekv-sdk vs stridekv-python-sdk, solo-sdk family); dedupe prevents new, does not merge old |
+| 44 | [ ] Publisher approval gate default-on | Partial | Gate shipped `a81b173` but opt-in: `.env.example VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=0`; flip default or set env on host |
+| 45 | [x] Strict generateJson (never schema-invalid) | Done | `a81b173` `ai/gateway.ts:validateJsonAgainstSchema`, `test/chatgpt-bugs.test.ts` |
+| 46 | [x] Repair retry fed with real failure output | Done | Daily loop repair retry + self-healing CI diagnosis (`docs/ADVANCED_FEATURES.md`) |
+| 47 | [ ] ML patch predictor trained | Partial | `engine/patch-ml.ts`, 84 rows in `reports/ml/patch-attempts.jsonl`, gate is 200+; explicitly not trained yet |
+| 48 | [ ] Auto test generation quality | Partial | Contract tests only (exports exist); behavioural assertions still from acceptance criteria |
+| 49 | [x] Security scanner blocks critical patch findings | Done | Advanced scanner in daily loop before writing patch files; critical blocks into repair |
+| 50 | [x] Duplicate-code scanner | Done | `agents/_shared/duplicate-code-scanner.mjs` + test |
+| 51 | [ ] Mechanical autofix with refusals | Partial | `agents/_shared/autofix.mjs` applies safe fixes, refuses destructive/ambiguous; coverage is pattern-bounded |
+| 52 | [ ] Codegen breadth across languages | Partial | Node/Python strong; C/Java/C++ generation+verification thin (contract tests, compiler/JDK not in CI) |
+| 53 | [x] Provenance honesty (who solved what) | Done | `a5df407` `docs/provenance/` Muse-solved vs VYNTHERYX-solved, unknown marked |
+
+## ChatGPT 54-70: Backend / infra
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 54 | [ ] Persistence across host restart (rehydration) | Partial | `a4754b2` History/Observability/Memory, `ebeb028` 21 apps, `394fb7f` counters, all from committed reports/disk, live-vs-persisted labelled; underlying SQLite still resets on Render free |
+| 55 | [ ] Persistent disk / Postgres in production | External | `render.yaml` free plan has no disk; paid disk or external Postgres + owner account steps below |
+| 56 | [x] DB migrations, transactional | Done | `db/migrations.ts` BEGIN/COMMIT/ROLLBACK, WAL+foreign_keys+busy_timeout (`db/connection.ts`) |
+| 57 | [ ] DB backup / restore drill | Remaining | No backup job/export/restore test in repo; committed reports are partial truth, not a DB backup |
+| 58 | [ ] Duplicate-run lock | Partial | Code run-lock (`engine/run-lock.ts`) refuses overlap; workflow-level concurrency still missing (owner paste #86) |
+| 59 | [ ] True 24/7 engine | Partial | GitHub Actions daily+6h + opt-in scheduler (`VYNTHERYX_SCHEDULER`); Render free sleeps, keep-awake ping is external, no fake 24/7 claim in docs |
+| 60 | [x] Queue fairness / anti-starvation | Done | `017852b` seeded-before-filler, discovery budget cap, circuit breaker; fair interleaving in daily queue |
+| 61 | [x] Graceful shutdown | Done | `apps/api/src/index.ts` SIGINT/SIGTERM handler with force-exit timeout |
+| 62 | [ ] Structured logging in API (not just agents) | Partial | Agents done (#22); API Fastify `logger:false`, console.* in `app.ts`/runtime, no JSON request logs |
+| 63 | [ ] Request/correlation IDs end-to-end in API | Remaining | No x-request-id hook in `app.ts`; correlationId exists only in agent CLI path |
+| 64 | [ ] Config validation fail-fast | Partial | `config.ts` parses env + `.env.example` documented; no schema that fails boot listing every bad/missing var |
+| 65 | [ ] Split god files | Remaining | `db/repositories.ts` 3825 lines, `daily-engineering.ts` 2263, `github-ecosystem.ts` 1268, `advanced.ts` 1059; split by domain with tests unchanged |
+| 66 | [x] API versioning | Done | All routes under `/api/v1/*` (113 route registrations) |
+| 67 | [ ] Pagination/filtering on list endpoints | Remaining | No limit/offset handling in `routes/*.ts`; lists return whole collections (fine now, breaks as data grows) |
+| 68 | [ ] HTTP caching / ETag for API reads | Partial | Static assets immutable+index no-cache (`app.ts:cacheControlForStaticPath`); API GETs uncached, no ETag |
+| 69 | [ ] Response compression | Remaining | No @fastify/compress; large JSON overviews uncompressed |
+| 70 | [ ] Docker image: non-root, healthcheck, pinned base | Partial | `Dockerfile` USER node + HEALTHCHECK + multi-stage; base `node:24-alpine` unpinned by digest, runtime copies src+workflows for sweep |
+
+## ChatGPT 71-84: Monitoring
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 71 | [ ] Deep health endpoint (DB/disk/provider) | Partial | `/api/v1/health` shallow: status/uptime/provider count, no DB/disk/scheduler-heartbeat check |
+| 72 | [x] Route latency telemetry | Done | `engine/route-latency.ts` onResponse hook, route template only, capped file |
+| 73 | [ ] Observability persistence | Partial | `next-level.ts` traces in-memory (reset on redeploy) + persisted-report fallback (`a4754b2`); no durable trace store |
+| 74 | [ ] Provider quota/cost visibility | Partial | Model-aware cost estimates `a81b173` labelled estimated; telemetry in-memory, resets, not provider billing truth |
+| 75 | [x] Sweep/agent history persisted | Done | `engine/sweep-history.ts` + committed daily reports, counters survive restart (`394fb7f`) |
+| 76 | [x] Daily engineering reports | Done | `reports/daily/` + `reports/daily-engineering-*.md` committed by engine |
+| 77 | [ ] Alerting on engine/workflow failure | Remaining | No failure webhook/email; a red daily workflow is silent until someone looks |
+| 78 | [ ] Error tracking service | External | Needs owner account (e.g. Sentry free) + DSN secret; code hook is then small |
+| 79 | [ ] Uptime monitoring | External | Needs external monitor account/URL check; keep-awake ping is not alerting |
+| 80 | [ ] Log/report retention + rotation | Partial | Route-latency capped; failures/patch-attempts JSONL and daily reports grow unbounded in repo |
+| 81 | [ ] Prometheus metrics export | Remaining | No /metrics endpoint; observability is bespoke JSON |
+| 82 | [ ] Distributed tracing (OpenTelemetry) | Remaining | correlationId only; no spans/exporter |
+| 83 | [ ] Audit log (auth + operator actions) | Partial | Mission audit.jsonl + DB execution events; no auth success/failure or settings-change audit |
+| 84 | [ ] SLOs / error budget | Remaining | No defined SLO for sweep success, mission latency, or site uptime |
+
+## ChatGPT 85-95: GitHub / deploy
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 85 | [ ] Duplicate daily workflow (two 00:30 UTC crons) | External | `daily-engineering.yml` and `global-discovery.yml` both cron `30 0 * * *`; exact owner paste in `docs/WORKFLOW_OWNER_PASTE.md` + below (connector cannot push workflows) |
+| 86 | [ ] Workflow concurrency guard | External | Neither engine workflow has `concurrency:`; shared group paste below; code run-lock is mitigation only |
+| 87 | [ ] Workflow secrets separation | External | Both engine jobs get every provider key + PAT; split per job/step, owner paste below |
+| 88 | [x] CI build + typecheck + test on push/PR | Done | `.github/workflows/ci.yml` npm ci/build/typecheck/test |
+| 89 | [ ] Branch protection on main | External | Owner setting, unverifiable from repo; direct-to-main bot flow conflicts, needs deliberate rule design |
+| 90 | [ ] CODEOWNERS + Dependabot config | Remaining | Neither file exists; both are pushable (not workflow files), dependabot for npm+actions |
+| 91 | [ ] CodeQL + GitHub secret scanning/push protection | External | Owner enables in Settings>Security; CodeQL workflow file is owner-paste |
+| 92 | [ ] Release process (tags, notes) | Partial | Release-manager drafts notes/CHANGELOG (`advanced.ts`), no tag/release automation, version stuck 2.0.0/1.0.0 mix |
+| 93 | [ ] Render deploy config matches live | Partial | `render.yaml` scheduler=0 + service name vyntrix-core vs live scheduler on; blueprint drift risks resetting live settings on sync |
+| 94 | [ ] Rename leftovers (VYNTRIX->VYNTHERYX) | Partial | README/code renamed; workflow names, repo About, Render service still VYNTRIX/vyntrix-core (owner steps in WORKFLOW_OWNER_PASTE) |
+| 95 | [ ] Generated-repo publishing safety | Partial | Quality gate + opt-in approval (#44); PAT scope + create-repo permission are owner/external |
+
+## ChatGPT 96-108: Frontend
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 96 | [x] Public read-only vs operator UI | Done | Public GET allowlist, operator cookie session, proposals stripped for visitors |
+| 97 | [ ] Sidebar/navigation structure | Partial | Grouped sidebar (`components/Sidebar.tsx`) + mobile open/close; concurrent sidebar fixes may still land, re-verify after |
+| 98 | [ ] Mobile responsive render verified | Partial | CSS safeguards + source visual-QA; real mobile pixel render needs human screenshot (no browser CI) |
+| 99 | [ ] Accessibility (aria, focus, contrast) | Partial | 21 aria/role usages, semantic nav; no axe/Lighthouse gate, focus-trap/keyboard audit not evidenced |
+| 100 | [x] Code splitting / lazy pages | Done | `App.tsx` React.lazy+Suspense for pages/palette |
+| 101 | [x] Error boundary | Done | `components/ErrorBoundary.tsx` |
+| 102 | [ ] Loading/empty/error states honest | Partial | Scout/missions show counts/errors + polling fallback (`dc3d5c9`,`b1abf82`); not uniform across all pages |
+| 103 | [x] Live agent workflow chart | Done | `6f4496d` n8n-style DAG, honest queued/running/done colours |
+| 104 | [x] Command palette | Done | `components/CommandPalette.tsx` lazy-loaded |
+| 105 | [ ] Design consistency (black/white + mint) | Partial | Hero approved 2026-12-30; inner pages still mix legacy styles, palette tweak != redesign risk |
+| 106 | [ ] SEO/meta/OG tags | Partial | Title/description/theme-color in `index.html`; no OG/Twitter/canonical |
+| 107 | [ ] PWA / offline | Remaining | No service worker or web-app manifest |
+| 108 | [ ] i18n | Remaining | English-only UI strings |
+
+## ChatGPT 109-120: Testing
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 109 | [x] API test suite breadth | Done | 46 files in `apps/api/test/`, ~282 it/test blocks, runs in CI |
+| 110 | [x] Agent test suites in root test | Done | `scripts/run-agent-tests.mjs`, quarantine-aware, count enforced |
+| 111 | [ ] Web tests beyond source checks | Partial | `apps/web/test/web-shell.test.mjs` source-level only, explicitly not browser tests (`docs/TESTING.md`) |
+| 112 | [ ] Browser e2e (Playwright) | Remaining | No Playwright/Cypress anywhere; login->mission->queue flow untested in a real browser |
+| 113 | [ ] Visual regression tests | Remaining | No screenshot diffing; human screenshot is the gate |
+| 114 | [ ] Coverage measurement + gate | Remaining | No coverage script/threshold in any package.json; coverage/ only gitignored |
+| 115 | [ ] applications/* tests in CI | Remaining | Python apps verified at publish only, not per push (`docs/TESTING.md` known gap); add Python matrix job |
+| 116 | [ ] Compiled C/C++/Java tests | Partial | Node contract tests around agents; no gcc/JDK test binaries in CI |
+| 117 | [ ] Load/performance tests | Remaining | Route-latency telemetry exists, no load test or perf budget gate |
+| 118 | [ ] Fuzz/property tests for parsers/validators | Remaining | SSRF/validation/math parsers have example tests only; ideal fuzz targets |
+| 119 | [ ] Mutation testing | Remaining | Benchmark seeded faults are adjacent, not mutation score of own suite |
+| 120 | [ ] Security regression suite | Partial | `security.test.ts`+`chatgpt-bugs.test.ts`+`web-api-auth.test.ts`; no auth rate-limit/session-revoke tests because features absent (#5/#6) |
+
+## ChatGPT 121-130: AI gateway
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 121 | [x] Multi-provider fallback chain | Done | `ai/gateway.ts` Groq-first free chain, explicit provider = no fallback, `test/provider-fallback.test.ts` |
+| 122 | [x] Circuit breaker for dead/no-credit providers | Done | `gateway.ts` bucket cooldown, no-credit/auth classified, `test/provider-resilience.test.ts` |
+| 123 | [x] Provider timeout + abort propagation | Done | `gateway.ts:generateWithTimeout` AbortController, caller signal honoured |
+| 124 | [x] Strict JSON schema validation | Done | #45, `a81b173` |
+| 125 | [ ] Model-aware cost estimation | Partial | `estimateCallCostUsd` per-model table, free=0, unknown=labelled blend; estimates, not invoices, table will stale |
+| 126 | [ ] Token budget enforcement | Partial | Workspace tokenBudgetLimit setting + telemetry; hard stop across all call paths not evidenced |
+| 127 | [x] Smart provider routing by complexity | Done | Advanced smart router inside fallback, explicit choice/circuit breaker win |
+| 128 | [ ] Local Ollama / no-internet mode | Partial | `ai/adapters/ollama.ts` + qwen3:8b locally; deployed Render cannot reach laptop, wifi-off end-to-end unconfirmed |
+| 129 | [ ] Embeddings quality | Partial | Hashed 24-dim offline embeddings; no semantic model, recall approximate |
+| 130 | [ ] Prompt-injection fencing for untrusted content | Remaining | web_fetch/scouted-issue/repo text flows into prompts; no explicit untrusted-content fencing/instruction hierarchy test. (Streaming itself: Partial-done via SSE cognitive/orchestration routes + provider streaming) |
+
+## ChatGPT 131-145: Long-term
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| 131 | [ ] Fine-tuned patch model | External | 84/200 rows and no training compute; data accumulation is the honest path |
+| 132 | [ ] Multi-repo manager depth | Partial | Health scoring worst-first; no cross-repo actions/PRs |
+| 133 | [ ] MCP plugin system (real external servers) | Partial | Scoped in-process plugin registry (`next-level.ts`); not connecting to external MCP servers |
+| 134 | [ ] Plugin marketplace | Remaining | No discovery/install/trust model; depends on #133 |
+| 135 | [ ] Multi-user accounts | Remaining | Single shared operator token by design today |
+| 136 | [ ] RBAC / scoped operator roles | Remaining | Binary public-vs-operator only |
+| 137 | [ ] Billing / multi-tenancy | External | Needs payment provider + legal/tax setup; not a code-only slice |
+| 138 | [ ] Public API + SDK | Partial | `docs/API.md` + versioned routes; no API keys for third parties, no SDK, no deprecation policy |
+| 139 | [ ] Mobile app | Remaining | Responsive web only |
+| 140 | [ ] Voice mission control | External | Explicitly skipped by owner; reopen only on owner say-so |
+| 141 | [ ] Contributors/stars/forks traction | External | CONTRIBUTING + good-first-issue #41 ready; traction cannot be coded |
+| 142 | [ ] Real external merged PRs at scale | External | Scout/solver approval-gated; merges depend on maintainers |
+| 143 | [ ] Capability 90+/100 honestly | Partial | ~87-88 seeded; blockers external (LLM quota, real C/Java/C++ merges, accumulated data) |
+| 144 | [ ] One-click self-hosting | Partial | Dockerfile+compose+DEPLOY_24_7 docs; env/token/provider setup still manual multi-step |
+| 145 | [ ] Trademark/domain secured | External | Name collision was reason for rename; no legal clearance evidenced |
+
+## Claude 1-18 (individually; 1-9 are the deduped overlaps)
+
+| # | Item | Status | Evidence / next step |
+|---|------|--------|----------------------|
+| C1 | [ ] SSRF DNS/IPv6/redirect (=ChatGPT #1) | Partial | Same evidence as #1; `a81b173` landed, TOCTOU/webhook/body-cap residuals remain |
+| C2 | [ ] Generated apps inheriting secrets (=#2) | Remaining | Same P0 as #2: app-runner/app-factory/agent-registry spread process.env |
+| C3 | [ ] Sandbox isolation (=#3) | Partial | Same as #3: stripped env+heap cap, no network/container isolation |
+| C4 | [ ] GitHub token permissions (=#15) | External | Same as #15; owner fine-grained token steps below |
+| C5 | [ ] Persistence on ephemeral disk (=#54/#55) | Partial | Rehydration code done (`a4754b2`,`ebeb028`,`394fb7f`); durable disk/Postgres external |
+| C6 | [ ] Duplicate daily workflow (=#85) | External | Owner paste below; connector cannot push workflow files |
+| C7 | [ ] Quarantined agent folders (=#17) | Partial | Quarantine enforced in CI; folders still present, deletion owner step below |
+| C8 | [ ] Rate limits (=#6) | Remaining | No API/auth limiter in `app.ts` |
+| C9 | [ ] Cookie/session security (=#5) | Partial | HttpOnly/Strict/CSRF done; raw-token cookie, no revoke/rotate/rate-limit |
+| C10 | [ ] God files, esp. repositories.ts (=#65) | Remaining | 3825-line repositories.ts is the top split target |
+| C11 | [ ] No e2e / no coverage gate (=#112/#114) | Remaining | Source-level web tests only; no Playwright, no coverage threshold |
+| C12 | [ ] API structured logging + request IDs (=#62/#63) | Partial | Agent logging done `224771d`; API logger:false, no request-id |
+| C13 | [ ] Observability persistence + alerting (=#73/#77) | Partial | Persisted fallbacks exist; traces in-memory, failures silent |
+| C14 | [ ] Dependabot/CodeQL/branch protection (=#89-#91) | External | Settings + owner-paste workflow; CODEOWNERS/dependabot.yml themselves are Remaining-feasible (#90) |
+| C15 | [ ] Duplicate generated apps (=#43) | Partial | Dedupe prevents new; committed near-duplicates remain |
+| C16 | [ ] README claims vs reality | Partial | README/docs mostly honest (limits labelled, provenance); legacy VYNTRIX names + 24/7 wording need continued care, About still stale |
+| C17 | [ ] Frontend a11y + mobile visual QA (=#98/#99/#113) | Partial | Source audit only; no axe, no pixel/mobile browser gate |
+| C18 | [ ] ML predictor untrained (=#47/#131) | Partial | 84/200 rows, gate honest, not trained |
+
+## Exact owner steps (cannot be pushed by the connector / need owner account)
+
+Workflow files under `.github/workflows/` return 403 through the Muse GitHub connector, so these are owner paste, one file at a time, mobile browser github.com, pencil icon, indentation exact. Full context: `docs/WORKFLOW_OWNER_PASTE.md`.
+
+### A. Duplicate daily workflow + concurrency + renames (#85/#86/#94)
+
+1. Open https://github.com/Gowthamkumar09/VYNTHERYX/edit/main/.github/workflows/global-discovery.yml — replace the `name:` line and whole `on:` block with:
+   ```yaml
+   name: VYNTHERYX Autonomous Global Discovery
+
+   on:
+     schedule:
+       - cron: '0 */6 * * *'
+     workflow_dispatch:
+
+   concurrency:
+     group: vyntheryx-engine
+     cancel-in-progress: false
+   ```
+   This deletes the duplicate `- cron: '30 0 * * *'` (daily-engineering already runs 00:30 UTC / 06:00 IST). Also rename steps `Checkout VYNTRIX Monorepo` -> `Checkout VYNTHERYX Monorepo` and `Run Autonomous Global Discovery & Daily Engineering CLI` -> `Run Autonomous Global Discovery CLI`. Commit.
+2. Open https://github.com/Gowthamkumar09/VYNTHERYX/edit/main/.github/workflows/daily-engineering.yml — set `name: VYNTHERYX Daily Autonomous Engineering (06:00 AM IST)`, add directly after the `on:` block (before `permissions:`/`jobs:`):
+   ```yaml
+   concurrency:
+     group: vyntheryx-engine
+     cancel-in-progress: false
+   ```
+   Rename step `Run VYNTRIX Daily Engineering Verification` -> `Run VYNTHERYX Daily Engineering Verification`. Commit. The shared group makes GitHub queue the two engine workflows instead of overlapping.
+3. Open https://github.com/Gowthamkumar09/VYNTHERYX/edit/main/.github/workflows/ci.yml — `name: VYNTRIX CI` -> `name: VYNTHERYX CI`, and add:
+   ```yaml
+   concurrency:
+     group: ci-${{ github.ref }}
+     cancel-in-progress: true
+   ```
+   Commit. Then verify: Actions tab shows no two engine runs starting 00:30 UTC, and a manual `workflow_dispatch` of global-discovery queues behind a running daily run instead of parallel-running.
+
+### B. Workflow secrets separation (#87/#15)
+
+Today both engine jobs receive every provider secret plus the PAT. In each workflow file, delete secret env lines the job does not need, keeping only:
+- `daily-engineering.yml`: the provider keys the daily loop actually uses (Groq first; keep fallbacks only if wanted) + `VYNTHERYX_GITHUB_PAT`/`GITHUB_TOKEN` for commit/push + mission bridge. Remove keys for providers not in the fallback chain you accept.
+- `global-discovery.yml`: same minimal set; if discovery should never publish app repos, also set `VYNTHERYX_CREATE_APP_REPOS` empty/`0` there and drop the PAT's repo-creation ability (see C).
+- `ci.yml`: no secrets at all (already true — keep it that way; never add provider keys to CI, PR code runs there).
+- Reduce `permissions:` per workflow to the minimum: CI needs only `contents: read` (add that block); engine workflows keep `contents: write, issues: write, pull-requests: write` only while the bot truly pushes/comments.
+Verify with a manual dispatch of each workflow after editing; a missing-secret failure names the exact variable to restore.
+
+### C. Fine-grained GitHub token (#15/#95)
+
+1. GitHub -> Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens -> Generate new token.
+2. Resource owner: `Gowthamkumar09`. Repository access: **Only select repositories** -> `VYNTHERYX` only (separate token for app-repo publishing if that stays enabled — fine-grained tokens cannot create repos unless scoped to all repositories, see `docs/CREATE_APP_REPOS.md`; prefer approval-gated publishing with `VYNTHERYX_PUBLISH_REQUIRE_APPROVAL=1`).
+3. Permissions: Metadata read-only (auto), Issues read/write, Contents read/write only if the hosted server must commit/push, Pull requests read/write only if used. Nothing else. Expiry 90 days, calendar reminder to rotate.
+4. Put it only in Render env (`GITHUB_TOKEN`) and GitHub Actions secrets (`VYNTHERYX_GITHUB_PAT`) — never in code/chat/issues. Revoke the old broad token after one green daily run + one Mission Control approval bridge test.
+
+### D. Persistent disk / Postgres (#54/#55)
+
+Option 1, Render paid disk (simplest, keeps SQLite): Render dashboard -> service -> Disks -> Add disk, mount path `/app/data`, smallest size; redeploy; verify by creating a mission, restarting the service, and confirming queue/history survive without GitHub rehydration. Also set `VYNTHERYX_SCHEDULER=1` only on the always-on instance and reconcile `render.yaml` so a blueprint sync cannot reset it.
+Option 2, external Postgres (free tiers exist but check card verification first): provision, set `DATABASE_URL` secret on host, requires a code slice first (repositories are SQLite `DatabaseSync` today — no Postgres adapter exists yet, so this is Remaining-code + External-account, not config-only).
+Either way, back up before switching and keep committed `reports/` as the audit trail.
+
+### E. Container / network isolation for generated code (#3)
+
+Current sandbox is process-only with network open — do not run truly untrusted code in it. Owner/host options, cheapest first:
+1. Run generated apps/tests in a throwaway Docker container: `docker run --rm --network none --read-only --memory 256m --cpus 1 -v <app>:/app:ro -w /app node:24-alpine node --test` (needs Docker on the host; Render free cannot do this).
+2. On a VM you control (Oracle/local), same container flags plus a non-root user and tmpfs `/tmp`.
+3. Code slice to wire it: make `runSandboxed` prefer container execution when `VYNTHERYX_SANDBOX_CONTAINER=1`, fall back to process sandbox with the honest label. Until then the UI/docs must keep saying network NOT blocked.
+
+### F. Delete quarantined agent folders (#17)
+
+Snapshot pushes cannot delete. In a local clone (or GitHub web UI, folder by folder):
+```bash
+git rm -r agents/ai_ml agents/ai_ml_engineer agents/aiml-engineer agents/backend agents/cpp agents/database_engineer agents/exampleAgent agents/frontend
+git commit -m "chore: delete quarantined stray agent folders"
+git push
+```
+Then remove the quarantine list entries in `agents/registry.mjs`/`scripts/run-agent-tests.mjs` in a follow-up commit and confirm root `npm test` still reports exactly 25 agents. Check first that nothing imports from those folders (`grep -R "agents/ai_ml\|exampleAgent" apps agents --include='*.ts' --include='*.mjs'`).
+
+### G. Repo settings (#89/#91/#94)
+
+- About: repo page gear icon -> description `VYNTHERYX — 25-agent autonomous AI software engineering org. Fake-done is mechanically blocked: real diff + tests + hashed build artifact + human screenshot approval.`, website `https://vyntheryx.onrender.com`, topics `ai-agents, autonomous-agents, typescript, good-first-issue`.
+- Settings -> Security: enable secret scanning + push protection + Dependabot alerts (free for public repos).
+- Branch protection: Settings -> Branches -> rule for `main` requiring CI status check; decide deliberately how the bot's direct-to-main commits coexist (required checks yes, required PR review would break the current engine flow).
+- Render dashboard: rename service from vyntrix-core only there (renaming in `render.yaml` creates a second service).
+
