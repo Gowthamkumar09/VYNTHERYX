@@ -1,15 +1,31 @@
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { repoGrowthProfiles } from '../engine/sidebar-rehydrate.js';
 import {
-  growthPersistenceNote,
-  repoGrowthProfiles,
-} from '../engine/sidebar-rehydrate.js';
+  OPERATOR_COOKIE,
+  operatorSessionValid,
+  parseCookie,
+  tokenMatches,
+} from '../security/operator-session.js';
 
 export function registerGrowthRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
+  const isOperator = (req: { headers: Record<string, string | string[] | undefined> }) => {
+    const { apiToken, isProduction } = rt.config;
+    if (!apiToken) return !isProduction;
+    const header = String(req.headers.authorization || '');
+    if (header.startsWith('Bearer ') && tokenMatches(header.slice(7), apiToken)) return true;
+    return operatorSessionValid(
+      parseCookie(String(req.headers.cookie || ''), OPERATOR_COOKIE),
+      apiToken,
+    );
+  };
+
   app.get('/api/v1/growth/overview', async (req) => {
+    const operator = isOperator(req);
+    if (operator) await rt.stateVault.hydrate();
     const { workspaceId, applicationId } = req.query as {
       workspaceId?: string;
       applicationId?: string;
@@ -35,13 +51,12 @@ export function registerGrowthRoutes(
       apps,
       new Set(liveProfiles.map((profile) => profile.applicationId)),
     );
-    const profiles = [...liveProfiles, ...repoProfiles];
-    const campaigns = rt.store.listGrowthCampaigns(wsId, applicationId);
-    const assets = rt.store.listGrowthAssets(wsId, applicationId);
+    const profiles = operator ? [...liveProfiles, ...repoProfiles] : repoProfiles;
+    const campaigns = operator ? rt.store.listGrowthCampaigns(wsId, applicationId) : [];
+    const assets = operator ? rt.store.listGrowthAssets(wsId, applicationId) : [];
     const targetAppId = applicationId || apps[0]?.id;
-    const analytics = targetAppId
-      ? rt.store.listGrowthAnalytics(targetAppId)
-      : [];
+    const analytics =
+      operator && targetAppId ? rt.store.listGrowthAnalytics(targetAppId) : [];
 
     const recommendations: string[] = [];
     for (const appItem of apps) {
@@ -69,36 +84,44 @@ export function registerGrowthRoutes(
       assets,
       analytics,
       recommendations,
-      persistence: growthPersistenceNote(
-        liveProfiles.length,
-        repoProfiles.length,
-        apps.length,
-      ),
+      persistence: {
+        liveProfiles: operator ? liveProfiles.length : 0,
+        repoProfiles: repoProfiles.length,
+        applications: apps.length,
+        source: operator
+          ? 'Operator Growth rows sync to the encrypted GitHub state vault and restore after a host restart when configured. Repo profiles derive from committed READMEs.'
+          : 'Public view: repo-derived profiles only. Operator campaigns, assets and analytics are not exposed to visitors.',
+        vault: operator ? rt.stateVault.status() : undefined,
+      },
     };
   });
 
   app.post('/api/v1/growth/applications/:appId/optimize', async (req) => {
     const { appId } = req.params as { appId: string };
     const profile = await rt.growth.optimizeVisibility(appId);
-    return { profile };
+    const vault = await rt.stateVault.syncNow();
+    return { profile, vault };
   });
 
   app.post('/api/v1/growth/applications/:appId/campaign', async (req) => {
     const { appId } = req.params as { appId: string };
     const items = await rt.growth.generateLaunchCampaign(appId);
-    return { items };
+    const vault = await rt.stateVault.syncNow();
+    return { items, vault };
   });
 
   app.post('/api/v1/growth/applications/:appId/studio', async (req) => {
     const { appId } = req.params as { appId: string };
     const assets = await rt.growth.generateStudioAssets(appId);
-    return { assets };
+    const vault = await rt.stateVault.syncNow();
+    return { assets, vault };
   });
 
   app.post('/api/v1/growth/applications/:appId/analytics', async (req) => {
     const { appId } = req.params as { appId: string };
     const snapshot = await rt.growth.captureAnalyticsSnapshot(appId);
-    return { snapshot };
+    const vault = await rt.stateVault.syncNow();
+    return { snapshot, vault };
   });
 
   app.get('/api/v1/growth/org', async (req) => {
@@ -127,6 +150,7 @@ export function registerGrowthRoutes(
     if (!updated) {
       return reply.code(404).send({ error: 'Campaign item not found' });
     }
-    return { item: updated };
+    const vault = await rt.stateVault.syncNow();
+    return { item: updated, vault };
   });
 }

@@ -52,6 +52,26 @@ import { registerSchedulerRoutes } from './routes/scheduler.js';
 import { registerThinkSpaceRoutes } from './routes/thinkspaces.js';
 import { registerWorkspaceRoutes } from './routes/workspaces.js';
 import { redactSecrets, ValidationError } from './security/validation.js';
+import {
+  canonicalPathname,
+  mintOperatorSession,
+  OPERATOR_COOKIE,
+  operatorSessionValid,
+  parseCookie,
+  tokenMatches,
+} from './security/operator-session.js';
+import { OperatorStateVault } from './engine/operator-state-vault.js';
+
+export {
+  canonicalPathname,
+  canonicalPathname as normalizedPathname,
+  mintOperatorSession,
+  OPERATOR_COOKIE,
+  OPERATOR_SESSION_TTL_MS,
+  operatorSessionValid,
+  parseCookie,
+  tokenMatches,
+} from './security/operator-session.js';
 import { SecretVault } from './security/vault.js';
 import { ToolRegistry } from './tools/registry.js';
 
@@ -80,6 +100,7 @@ export interface VyntheryxRuntime {
   dailyEngineering: DailyEngineeringEngine;
   scheduler: DailyAutonomousScheduler;
   growth: GrowthEngine;
+  stateVault: OperatorStateVault;
   close: () => void;
 }
 
@@ -102,7 +123,6 @@ export function cacheControlForStaticPath(pathname: string): string {
   return 'public, max-age=3600';
 }
 
-export const OPERATOR_COOKIE = 'vyntheryx_operator';
 /** Strict CSP: self + Google Fonts only; no inline scripts, no framing. */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -116,41 +136,6 @@ export const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "object-src 'none'",
 ].join('; ');
-
-export function parseCookie(header: string | undefined, name: string): string {
-  for (const part of (header ?? '').split(';')) {
-    const [k, ...rest] = part.trim().split('=');
-    if (k === name) { try { return decodeURIComponent(rest.join('=') ?? ''); } catch { return ''; } }
-  }
-  return '';
-}
-
-export function normalizedPathname(rawUrl: string): string {
-  const raw = rawUrl.split('?')[0];
-  try { return decodeURIComponent(raw).replace(/\/{2,}/g, '/'); } catch { return raw; }
-}
-
-export function tokenMatches(presented: string, expectedToken: string): boolean {
-  const expected = Buffer.from(expectedToken);
-  const actual = Buffer.from(presented);
-  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
-}
-
-export const OPERATOR_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-/** Signed expiring session; cookie never contains the raw operator token.
- *  Revocation = rotate VYNTHERYX_API_TOKEN (invalidates all sessions). */
-export function mintOperatorSession(apiToken: string, now = Date.now()): string {
-  const exp = now + OPERATOR_SESSION_TTL_MS;
-  const sig = crypto.createHmac('sha256', apiToken).update(`v1.${exp}`).digest('base64url');
-  return `v1.${exp}.${sig}`;
-}
-export function operatorSessionValid(value: string, apiToken: string, now = Date.now()): boolean {
-  const [v, expRaw, sig] = String(value || '').split('.');
-  const exp = Number(expRaw);
-  if (v !== 'v1' || !Number.isFinite(exp) || exp <= now || !sig) return false;
-  const expected = crypto.createHmac('sha256', apiToken).update(`v1.${exp}`).digest('base64url');
-  return tokenMatches(sig, expected);
-}
 
 export interface BuildAppOptions {
   configOverrides?: Partial<AppConfig>;
@@ -222,6 +207,19 @@ export function createRuntime(options: BuildAppOptions = {}): VyntheryxRuntime {
     scheduler.start();
   }
   const growth = new GrowthEngine(store, gateway, config);
+  const stateVault = new OperatorStateVault({
+    store,
+    githubToken: config.githubToken,
+    apiToken: config.apiToken,
+    enabled: config.stateVaultEnabled,
+    repoFullName: () => {
+      const wsId = store.listWorkspaces()[0]?.id;
+      return wsId ? ecosystem.getMainRepoFullName(wsId) : null;
+    },
+    secrets: Object.values(config.envProviders).filter(
+      (v): v is string => typeof v === 'string' && v.length >= 8,
+    ),
+  });
 
   return {
     config,
@@ -245,6 +243,7 @@ export function createRuntime(options: BuildAppOptions = {}): VyntheryxRuntime {
     dailyEngineering,
     scheduler,
     growth,
+    stateVault,
     close: () => {
       scheduler.stop();
       runner.stopAll();
@@ -257,6 +256,13 @@ export async function buildApp(
   options: BuildAppOptions = {},
 ): Promise<{ app: FastifyInstance; runtime: VyntheryxRuntime }> {
   const runtime = createRuntime(options);
+  // Restore encrypted operator state before serving: a free-host restart
+  // wipes SQLite, the GitHub-issue vault is the durable copy. Bounded so
+  // a GitHub outage cannot hang startup; failure is reported in status.
+  await Promise.race([
+    runtime.stateVault.hydrate(),
+    new Promise((resolve) => setTimeout(resolve, 8000)),
+  ]);
   const app = Fastify({
     logger: false,
     trustProxy: runtime.config.trustProxy,
@@ -334,7 +340,7 @@ export async function buildApp(
     return bucket.count > limit;
   };
   app.addHook('onRequest', async (req, reply) => {
-    const ratePath = normalizedPathname(req.url);
+    const ratePath = canonicalPathname(req.url) ?? '/api/v1/__malformed__';
     if (ratePath.startsWith('/api/v1/')) {
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
       const isAuth = ratePath === '/api/v1/auth/session' && req.method === 'POST';
@@ -353,7 +359,13 @@ export async function buildApp(
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
-    const pathname = normalizedPathname(req.url);
+    const pathname = canonicalPathname(req.url);
+    if (pathname === null) {
+      return reply.code(401).send({
+        code: 'UNAUTHORIZED',
+        error: 'Malformed request path',
+      });
+    }
     if (!pathname.startsWith('/api/v1/')) return;
     // Session endpoints validate/clear the token themselves.
     if (pathname === '/api/v1/auth/session') return;
@@ -515,7 +527,7 @@ export async function buildApp(
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if (normalizedPathname(req.url).startsWith('/api/')) {
+      if ((canonicalPathname(req.url) ?? '').startsWith('/api/')) {
         return reply.code(404).send({ error: 'API route not found' });
       }
       reply.header('Cache-Control', 'no-cache');

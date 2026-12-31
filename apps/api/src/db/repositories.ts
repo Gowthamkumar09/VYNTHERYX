@@ -102,6 +102,44 @@ export interface StoredMemoryRecord extends MemoryNodeDTO {
   embedding: number[] | null;
 }
 
+export type OperatorStateTable =
+  | 'memory_nodes'
+  | 'cognitive_sessions'
+  | 'cognitive_steps'
+  | 'thinkspaces'
+  | 'thinkspace_nodes'
+  | 'thinkspace_edges'
+  | 'thinkspace_lab_sessions'
+  | 'growth_profiles'
+  | 'growth_campaigns'
+  | 'growth_assets'
+  | 'growth_analytics';
+
+export interface OperatorStateTombstone {
+  table: OperatorStateTable;
+  id: string;
+  deletedAt: string;
+}
+
+export interface OperatorStateTables {
+  tables: Partial<Record<OperatorStateTable, Array<Record<string, unknown>>>>;
+  tombstones: OperatorStateTombstone[];
+}
+
+export const OPERATOR_STATE_TABLES: OperatorStateTable[] = [
+  'memory_nodes',
+  'cognitive_sessions',
+  'cognitive_steps',
+  'thinkspaces',
+  'thinkspace_nodes',
+  'thinkspace_edges',
+  'thinkspace_lab_sessions',
+  'growth_profiles',
+  'growth_campaigns',
+  'growth_assets',
+  'growth_analytics',
+];
+
 const BUILTIN_SPECIALIST_AGENTS: Array<
   Omit<CreateAgentInput, 'workspaceId'> & { isBuiltin: boolean }
 > = [
@@ -3846,4 +3884,160 @@ export class VyntheryxStore {
       updatedAt: String(row.updated_at),
     }));
   }
+  // ── Encrypted operator-state vault snapshot ─────────────────────────────
+  // Raw-row export/import for the tables behind Memory / Cognitive /
+  // ThinkSpace / Growth. Workspace ids are random per DB reset and
+  // application ids change when disk rehydration recreates rows, so the
+  // snapshot stores a workspace placeholder and application slugs, then
+  // remaps both on import. Provider configs/secrets are never included.
+  exportOperatorState(tombstones: OperatorStateTombstone[] = []): OperatorStateTables {
+    const appSlug = new Map<string, string>();
+    for (const row of this.db
+      .prepare('SELECT id, slug FROM generated_applications')
+      .all() as Array<Record<string, unknown>>) {
+      appSlug.set(String(row.id), String(row.slug));
+    }
+    const tables: OperatorStateTables['tables'] = {};
+    for (const table of OPERATOR_STATE_TABLES) {
+      const rows = this.db.prepare(`SELECT * FROM ${table}`).all() as Array<
+        Record<string, unknown>
+      >;
+      tables[table] = rows.map((row) => {
+        const out: Record<string, unknown> = { ...row };
+        if ('workspace_id' in out) out.workspace_id = '__workspace__';
+        if (table === 'memory_nodes') out.embedding_json = null;
+        if (table === 'growth_assets') out.file_path = null;
+        if ('application_id' in out) {
+          out.application_slug = appSlug.get(String(out.application_id)) ?? null;
+          delete out.application_id;
+        }
+        if (table === 'thinkspace_lab_sessions') out.converted_app_id = null;
+        return out;
+      }).filter(
+        (row) => !('application_slug' in row) || row.application_slug !== null,
+      );
+    }
+    return { tables, tombstones };
+  }
+
+  importOperatorState(state: OperatorStateTables): { imported: number; skipped: number; deleted: number } {
+    const workspaceId = this.listWorkspaces()[0]?.id;
+    if (!workspaceId) return { imported: 0, skipped: 0, deleted: 0 };
+    const appBySlug = new Map<string, string>();
+    for (const app of this.listApplications(workspaceId)) appBySlug.set(app.slug, app.id);
+
+    // A fresh DB seeds a starter ThinkSpace with random ids. If the
+    // snapshot carries its own canvases, drop local starter-only canvases
+    // that are not in the snapshot instead of duplicating the seed.
+    const snapshotThinkIds = new Set(
+      (state.tables.thinkspaces ?? []).map((r) => String(r.id)),
+    );
+    if (snapshotThinkIds.size > 0) {
+      for (const ts of this.listThinkSpaces(workspaceId)) {
+        if (snapshotThinkIds.has(ts.id)) continue;
+        const graph = this.getThinkSpaceGraph(ts.id);
+        const starterOnly =
+          graph !== null &&
+          graph.nodes.length > 0 &&
+          graph.nodes.every((n) => n.metadata?.starter === true);
+        if (starterOnly) this.deleteThinkSpace(ts.id);
+      }
+    }
+
+    let imported = 0;
+    let skipped = 0;
+    let deleted = 0;
+    const tombstoneByKey = new Map(
+      state.tombstones.map((t) => [`${t.table}:${t.id}`, t.deletedAt]),
+    );
+    const rowTime = (row: Record<string, unknown>): string =>
+      String(row.updated_at ?? row.captured_at ?? row.created_at ?? '');
+
+    this.db.exec('BEGIN');
+    try {
+      for (const table of OPERATOR_STATE_TABLES) {
+        const columns = (
+          this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<Record<string, unknown>>
+        ).map((r) => String(r.name));
+        for (const raw of state.tables[table] ?? []) {
+          const row: Record<string, unknown> = { ...raw };
+          const tombstonedAt = tombstoneByKey.get(`${table}:${String(row.id)}`);
+          if (tombstonedAt && tombstonedAt >= rowTime(row)) {
+            skipped++;
+            continue;
+          }
+          if ('workspace_id' in row) row.workspace_id = workspaceId;
+          if ('application_slug' in row) {
+            const appId = appBySlug.get(String(row.application_slug));
+            delete row.application_slug;
+            if (!appId) {
+              skipped++;
+              continue;
+            }
+            row.application_id = appId;
+          }
+          const cols = columns.filter((c) => c in row);
+          if (!cols.includes('id')) {
+            skipped++;
+            continue;
+          }
+          if (table === 'growth_profiles') {
+            this.db
+              .prepare('DELETE FROM growth_profiles WHERE application_id = ? AND id != ?')
+              .run(String(row.application_id), String(row.id));
+          }
+          const updates = cols
+            .filter((c) => c !== 'id')
+            .map((c) => `${c} = excluded.${c}`)
+            .join(', ');
+          try {
+            this.db
+              .prepare(
+                `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ` +
+                  `ON CONFLICT(id) DO UPDATE SET ${updates}`,
+              )
+              .run(...cols.map((c) => (row[c] ?? null) as never));
+            imported++;
+          } catch {
+            skipped++;
+          }
+        }
+      }
+      for (const tombstone of [...state.tombstones].reverse()) {
+        if (!OPERATOR_STATE_TABLES.includes(tombstone.table)) continue;
+        const existing = this.db
+          .prepare(`SELECT * FROM ${tombstone.table} WHERE id = ?`)
+          .get(tombstone.id) as Record<string, unknown> | undefined;
+        if (existing && rowTime(existing) > tombstone.deletedAt) continue;
+        deleted += Number(
+          this.db
+            .prepare(`DELETE FROM ${tombstone.table} WHERE id = ?`)
+            .run(tombstone.id).changes,
+        );
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    // Fresh DBs seed a starter canvas with random ids; merging a vault
+    // snapshot with local state can leave two identical starter-only
+    // canvases. Keep the oldest, drop later seed duplicates.
+    const starterCanvases = this.listThinkSpaces(workspaceId)
+      .filter((ts) => {
+        const graph = this.getThinkSpaceGraph(ts.id);
+        return (
+          graph !== null &&
+          graph.nodes.length > 0 &&
+          graph.nodes.every((n) => n.metadata?.starter === true)
+        );
+      })
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    for (const duplicate of starterCanvases.slice(1)) {
+      deleted += Number(this.deleteThinkSpace(duplicate.id));
+    }
+    return { imported, skipped, deleted };
+  }
+
+
 }

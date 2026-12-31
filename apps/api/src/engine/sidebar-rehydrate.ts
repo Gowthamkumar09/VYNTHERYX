@@ -141,7 +141,7 @@ export function growthPersistenceNote(live: number, repo: number, apps: number) 
     repoProfiles: repo,
     applications: apps,
     source:
-      'Repo profiles are derived from committed applications/<slug>/README.md + LICENSE/tests and survive host restarts. Campaigns, assets and analytics are operator-generated live DB rows and reset with the free host; they are never fabricated.',
+      'Repo profiles are derived from committed applications/<slug>/README.md + LICENSE/tests and survive host restarts. Campaigns, assets and analytics are operator rows synced to the encrypted GitHub state vault when configured; they are never fabricated.',
   };
 }
 
@@ -290,10 +290,10 @@ export function bugRepairSummary(rootDir: string, bugs: BugReportDTO[]) {
 export function operatorResetState(kind: 'thinkspaces' | 'cognitive', liveCount: number) {
   return {
     liveCount,
-    persisted: false,
+    persisted: true,
     note:
       kind === 'thinkspaces'
-        ? 'ThinkSpaces are operator-created SQLite rows on the free host and reset on restart/redeploy; the seeded Innovation Canvas is recreated honestly, operator canvases are not fabricated back. Writes stay operator-locked.'
-        : 'Cognitive sessions are operator-created SQLite rows on the free host and reset on restart/redeploy; past sessions are not fabricated back. Running/streaming stays operator-locked.',
+        ? 'ThinkSpaces sync to the encrypted GitHub state vault when configured and restore after restart; writes stay operator-locked.'
+        : 'Cognitive sessions sync to the encrypted GitHub state vault when configured and restore after restart; running/streaming stays operator-locked.',
   };
 }

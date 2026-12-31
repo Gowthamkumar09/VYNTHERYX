@@ -4,6 +4,12 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
 import {
+  OPERATOR_COOKIE,
+  operatorSessionValid,
+  parseCookie,
+  tokenMatches,
+} from '../security/operator-session.js';
+import {
   advancedStatus,
   diagnoseCiFailure,
   draftRelease,
@@ -30,8 +36,6 @@ import {
   runIssueScout,
 } from '../engine/issue-scout.js';
 import { loadAlwaysOnState } from '../engine/always-on.js';
-import { TOP12, continuousImprovement, dashboardSnapshot, devopsDecision, independentQaGate, planOrchestration, routeModel, selfCorrectionDecision } from '../engine/top12.js';
-import { readSweepHistory } from '../engine/sweep-history.js';
 import { persistedObservability } from '../engine/repo-history.js';
 import {
   approveMission,
@@ -95,36 +99,12 @@ export function registerAdvancedRoutes(
 
   app.get('/api/v1/advanced/status', async () => {
     await rehydrateMissions();
-    const alwaysOn = loadAlwaysOnState(rt.config.reportsDir);
-    const missions = missionCounts(rt.config.reportsDir);
     return {
       features: [...advancedStatus(), ...nextLevelStatus()],
-      missions,
-      alwaysOn,
-      top12: {
-        systems: TOP12,
-        dashboard: dashboardSnapshot({
-          missionsQueued: missions.queued, missionsDone: missions.done,
-          sweepClean: alwaysOn.sweepClean, scoutIssues: alwaysOn.scoutIssues ?? 0,
-          heartbeatAt: alwaysOn.heartbeatAt || null, lastError: alwaysOn.lastError,
-        }),
-        improvement: continuousImprovement(readSweepHistory(rt.config.reportsDir), loadAttempts(rt.config.reportsDir)),
-        honestLimits: 'Sandbox is process isolation (no container/network block on free host); operator write persistence needs external DB/GitHub write-back.',
-      },
+      missions: missionCounts(rt.config.reportsDir),
+      alwaysOn: loadAlwaysOnState(rt.config.reportsDir),
+      stateVault: { enabled: rt.stateVault.status().enabled, configured: rt.stateVault.status().configured },
       note: 'Controls are operator-only; visitors see this status only.',
-    };
-  });
-
-  // Top-12 evaluate: operator-only deterministic gates (QA/router/
-  // self-correction/DevOps/orchestrator plan). No writes, no publishing.
-  app.post('/api/v1/advanced/top12/evaluate', async (req) => {
-    const b = (req.body || {}) as any;
-    return {
-      plan: b.goal ? planOrchestration(String(b.goal).slice(0, 500), Array.isArray(b.agents) ? b.agents.slice(0, 25) : []) : null,
-      qa: b.qa ? independentQaGate(b.qa) : null,
-      router: Array.isArray(b.models) ? routeModel(b.models.slice(0, 20), b.task ?? { complexity: 'medium' }) : null,
-      selfCorrection: Array.isArray(b.attempts) ? selfCorrectionDecision(b.attempts.slice(0, 10), b.maxAttempts) : null,
-      devops: b.devops ? devopsDecision(b.devops) : null,
     };
   });
 
@@ -139,20 +119,12 @@ export function registerAdvancedRoutes(
   const isOperator = (req: { headers: Record<string, string | string[] | undefined> }) => {
     const { apiToken, isProduction } = rt.config;
     if (!apiToken) return !isProduction;
-    const matches = (presented: string) => {
-      const a = Buffer.from(presented);
-      const b = Buffer.from(apiToken);
-      return a.length === b.length && crypto.timingSafeEqual(a, b);
-    };
     const header = String(req.headers.authorization || '');
-    if (header.startsWith('Bearer ') && matches(header.slice(7))) return true;
-    for (const part of String(req.headers.cookie || '').split(';')) {
-      const [k, ...rest] = part.trim().split('=');
-      if (k === 'vyntheryx_operator') {
-        try { return matches(decodeURIComponent(rest.join('='))); } catch { return false; }
-      }
-    }
-    return false;
+    if (header.startsWith('Bearer ') && tokenMatches(header.slice(7), apiToken)) return true;
+    return operatorSessionValid(
+      parseCookie(String(req.headers.cookie || ''), OPERATOR_COOKIE),
+      apiToken,
+    );
   };
   app.get('/api/v1/advanced/scout', async (req) => {
     const scout = loadScoutState(rt.config.reportsDir);
@@ -482,7 +454,8 @@ export function registerAdvancedRoutes(
       },
     });
     recordTrace({ ts: Date.now(), kind: 'multi-round-debate', ok: debate.final.decision === 'proceed' });
-    return { debate };
+    const vault = await rt.stateVault.syncNow();
+    return { debate, vault };
   });
   app.post('/api/v1/advanced/sandbox/plan', async (req) => {
     const b = (req.body || {}) as any;
@@ -505,16 +478,22 @@ export function registerAdvancedRoutes(
   // host restart, so also return persisted sweep/agent/report/ML stats
   // rehydrated from committed repo files — the page is never empty JSON
   // after a restart, and live vs persisted is labelled honestly.
-  app.get('/api/v1/advanced/observability', async () => ({
-    report: observabilityReport(),
-    persisted: persistedObservability(rt.config.rootDir),
-    liveNote:
-      'Live traces are in-memory for this process only and reset when the host restarts. ' +
-      'Persisted stats below are rehydrated from committed repo history.',
-  }));
+  app.get('/api/v1/advanced/observability', async () => {
+    await rt.stateVault.hydrate();
+    return {
+      report: observabilityReport(),
+      persisted: persistedObservability(rt.config.rootDir),
+      vault: rt.stateVault.status(),
+      liveNote:
+        'Traces sync to the encrypted GitHub state vault and restore after a host restart when configured. ' +
+        'Persisted stats below are rehydrated from committed repo history.',
+    };
+  });
   app.post('/api/v1/advanced/observability/trace', async (req) => {
     const b = (req.body || {}) as any;
-    return { trace: recordTrace({ ts: Date.now(), kind: String(b.kind ?? 'event'), agent: b.agent, provider: b.provider, ok: Boolean(b.ok), durationMs: b.durationMs, costUsd: b.costUsd, quotaUsed: b.quotaUsed, note: b.note }) };
+    const trace = recordTrace({ ts: Date.now(), kind: String(b.kind ?? 'event'), agent: b.agent, provider: b.provider, ok: Boolean(b.ok), durationMs: b.durationMs, costUsd: b.costUsd, quotaUsed: b.quotaUsed, note: b.note });
+    const vault = await rt.stateVault.syncNow();
+    return { trace, vault };
   });
   app.get('/api/v1/advanced/fine-tune/status', async () => {
     const ds = fineTuneDataset(loadAttempts(rt.config.reportsDir));

@@ -90,6 +90,8 @@ export interface AppConfig {
   corsOrigins: string[];
   scheduler: SchedulerConfig;
   appRepos: AppRepoConfig;
+  /** Encrypted GitHub-issue operator-state vault; opt out with VYNTHERYX_STATE_VAULT=0. */
+  stateVaultEnabled: boolean;
   envProviders: {
     /** Groq (OpenAI-compatible) — preferred free provider when set. */
     groqApiKey: string;
@@ -215,6 +217,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
           'http://localhost:5173',
         ],
     scheduler,
+    stateVaultEnabled: !['0', 'false', 'no', 'off'].includes((process.env.VYNTHERYX_STATE_VAULT || '').trim().toLowerCase()),
     appRepos: {
       enabled: parseBooleanEnv(process.env.VYNTHERYX_CREATE_APP_REPOS),
       pat: (process.env.VYNTHERYX_GITHUB_PAT || '').trim(),

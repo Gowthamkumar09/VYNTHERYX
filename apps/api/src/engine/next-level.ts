@@ -212,6 +212,20 @@ export function observabilityReport(events: TraceEvent[] = traces) {
   return { totalEvents: events.length, successRate: events.length ? Number((events.filter((e) => e.ok).length / events.length).toFixed(3)) : 0, totalCostUsd: Number(cost.toFixed(4)), byAgent, byProvider, recent: events.slice(-20) };
 }
 export function clearTracesForTest() { traces.length = 0; }
+export function listTraces(): TraceEvent[] { return traces.map((t) => ({ ...t })); }
+export function restoreTraces(events: TraceEvent[]): void {
+  const byKey = new Map<string, TraceEvent>();
+  for (const e of [...traces, ...(events ?? [])]) {
+    if (!e || typeof e.ts !== 'number' || typeof e.kind !== 'string') continue;
+    byKey.set(`${e.ts}|${e.kind}|${e.agent ?? ''}|${e.note ?? ''}`, {
+      ts: e.ts, kind: String(e.kind).slice(0, 60), agent: e.agent, provider: e.provider,
+      ok: Boolean(e.ok), durationMs: e.durationMs, costUsd: e.costUsd,
+      quotaUsed: e.quotaUsed, note: e.note ? redactAdvancedText(e.note).slice(0, 200) : undefined,
+    });
+  }
+  traces.length = 0;
+  traces.push(...[...byKey.values()].sort((a, b) => a.ts - b.ts).slice(-1000));
+}
 
 // 7. Fine-tune pipeline: export patch-attempt rows as instruction data,
 // honest gate — no training claim until enough real labelled rows.

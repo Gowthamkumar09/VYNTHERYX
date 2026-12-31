@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, isAuthError } from '../lib/api';
 
 /**
- * Observability: live in-memory traces (reset on host restart) plus
+ * Observability: traces restored from the encrypted state vault plus
  * persisted sweep/agent/report/ML stats rehydrated from committed repo
  * history, so the page shows real numbers after a Render restart
  * instead of empty JSON. Operator-only; visitors see the locked state.
@@ -141,11 +141,11 @@ export function ObservabilityPage() {
           </section>
 
           <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-            <h2 className="text-sm font-semibold text-white">Live traces (this process only)</h2>
+            <h2 className="text-sm font-semibold text-white">Traces (vault-restored + live)</h2>
             <p className="text-[11px] text-slate-500">{data.liveNote}</p>
             {byAgent.length === 0 && byProvider.length === 0 ? (
               <p className="text-xs text-slate-400">
-                No live traces recorded since this process started. That resets on
+                No traces recorded yet. Vault-restored traces appear here after
                 every host restart; persisted stats above are the durable record.
               </p>
             ) : (

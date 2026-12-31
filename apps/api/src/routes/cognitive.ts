@@ -1,19 +1,24 @@
 import { CognitiveRunRequestSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
-import { operatorResetState } from '../engine/sidebar-rehydrate.js';
 
 export function registerCognitiveRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/cognitive/sessions', async (req) => {
+    await rt.stateVault.hydrate();
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
     const sessions = wsId ? rt.store.listCognitiveSessions(wsId) : [];
     return {
       sessions,
-      persistence: operatorResetState('cognitive', sessions.length),
+      persistence: {
+        liveCount: sessions.length,
+        persisted: rt.stateVault.status().configured,
+        note: 'Cognitive sessions/steps sync to the encrypted GitHub state vault and restore after a host restart when configured.',
+        vault: rt.stateVault.status(),
+      },
     };
   });
 
@@ -35,13 +40,16 @@ export function registerCognitiveRoutes(
     if (!deleted) {
       return reply.code(404).send({ error: 'Cognitive session not found' });
     }
-    return { deleted: true };
+    rt.stateVault.recordTombstone('cognitive_sessions', id);
+    const vault = await rt.stateVault.syncNow();
+    return { deleted: true, vault };
   });
 
   app.post('/api/v1/cognitive/run', async (req) => {
     const parsed = CognitiveRunRequestSchema.parse(req.body);
     const result = await rt.cognitive.execute(parsed, () => {});
-    return result;
+    const vault = await rt.stateVault.syncNow();
+    return { ...result, vault };
   });
 
   app.post('/api/v1/cognitive/stream', async (req, reply) => {
@@ -68,6 +76,8 @@ export function registerCognitiveRoutes(
         (ev) => writeEvent(ev.type, ev),
         controller.signal,
       );
+      const vault = await rt.stateVault.syncNow();
+      writeEvent('persistence', { type: 'persistence', vault });
     } catch (err) {
       const code = (err as { code?: string }).code;
       writeEvent('error', {

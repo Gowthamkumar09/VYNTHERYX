@@ -8,19 +8,24 @@ import {
 } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
-import { operatorResetState } from '../engine/sidebar-rehydrate.js';
 
 export function registerThinkSpaceRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/thinkspaces', async (req) => {
+    await rt.stateVault.hydrate();
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
     const thinkspaces = wsId ? rt.store.listThinkSpaces(wsId) : [];
     return {
       thinkspaces,
-      persistence: operatorResetState('thinkspaces', thinkspaces.length),
+      persistence: {
+        liveCount: thinkspaces.length,
+        persisted: rt.stateVault.status().configured,
+        note: 'ThinkSpaces sync to the encrypted GitHub state vault and restore after a host restart when configured.',
+        vault: rt.stateVault.status(),
+      },
     };
   });
 
@@ -31,7 +36,8 @@ export function registerThinkSpaceRoutes(
       parsed.title,
       parsed.description,
     );
-    return reply.code(201).send({ thinkspace: created });
+    const vault = await rt.stateVault.syncNow();
+    return reply.code(201).send({ thinkspace: created, vault });
   });
 
   app.get('/api/v1/thinkspaces/:id', async (req, reply) => {
@@ -45,7 +51,9 @@ export function registerThinkSpaceRoutes(
     const { id } = req.params as { id: string };
     const deleted = rt.store.deleteThinkSpace(id);
     if (!deleted) return reply.code(404).send({ error: 'ThinkSpace not found' });
-    return { deleted: true };
+    rt.stateVault.recordTombstone('thinkspaces', id);
+    const vault = await rt.stateVault.syncNow();
+    return { deleted: true, vault };
   });
 
   app.post('/api/v1/thinkspaces/:id/nodes', async (req, reply) => {
@@ -55,7 +63,8 @@ export function registerThinkSpaceRoutes(
     }
     const parsed = CreateThinkSpaceNodeSchema.parse(req.body);
     const node = rt.store.createThinkSpaceNode(id, parsed);
-    return reply.code(201).send({ node });
+    const vault = await rt.stateVault.syncNow();
+    return reply.code(201).send({ node, vault });
   });
 
   app.patch('/api/v1/thinkspaces/:id/nodes/:nodeId', async (req, reply) => {
@@ -63,14 +72,17 @@ export function registerThinkSpaceRoutes(
     const parsed = UpdateThinkSpaceNodeSchema.parse(req.body);
     const updated = rt.store.updateThinkSpaceNode(nodeId, parsed);
     if (!updated) return reply.code(404).send({ error: 'Node not found' });
-    return { node: updated };
+    const vault = await rt.stateVault.syncNow();
+    return { node: updated, vault };
   });
 
   app.delete('/api/v1/thinkspaces/:id/nodes/:nodeId', async (req, reply) => {
     const { nodeId } = req.params as { id: string; nodeId: string };
     const deleted = rt.store.deleteThinkSpaceNode(nodeId);
     if (!deleted) return reply.code(404).send({ error: 'Node not found' });
-    return { deleted: true };
+    rt.stateVault.recordTombstone('thinkspace_nodes', nodeId);
+    const vault = await rt.stateVault.syncNow();
+    return { deleted: true, vault };
   });
 
   app.post('/api/v1/thinkspaces/:id/edges', async (req, reply) => {
@@ -80,14 +92,17 @@ export function registerThinkSpaceRoutes(
     }
     const parsed = CreateThinkSpaceEdgeSchema.parse(req.body);
     const edge = rt.store.createThinkSpaceEdge(id, parsed);
-    return reply.code(201).send({ edge });
+    const vault = await rt.stateVault.syncNow();
+    return reply.code(201).send({ edge, vault });
   });
 
   app.delete('/api/v1/thinkspaces/:id/edges/:edgeId', async (req, reply) => {
     const { edgeId } = req.params as { id: string; edgeId: string };
     const deleted = rt.store.deleteThinkSpaceEdge(edgeId);
     if (!deleted) return reply.code(404).send({ error: 'Edge not found' });
-    return { deleted: true };
+    rt.stateVault.recordTombstone('thinkspace_edges', edgeId);
+    const vault = await rt.stateVault.syncNow();
+    return { deleted: true, vault };
   });
 
   app.post('/api/v1/thinkspaces/:id/ai', async (req) => {
@@ -97,7 +112,8 @@ export function registerThinkSpaceRoutes(
       thinkspaceId: id,
       ...parsed,
     });
-    return result;
+    const vault = await rt.stateVault.syncNow();
+    return { ...result, vault };
   });
 
   app.get('/api/v1/thinkspaces/:id/lab', async (req) => {
@@ -112,6 +128,7 @@ export function registerThinkSpaceRoutes(
       thinkspaceId: id,
       ...parsed,
     });
-    return reply.code(201).send({ lab });
+    const vault = await rt.stateVault.syncNow();
+    return reply.code(201).send({ lab, vault });
   });
 }

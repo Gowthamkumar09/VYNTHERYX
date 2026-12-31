@@ -9,6 +9,7 @@ export function registerMemoryRoutes(
   rt: VyntheryxRuntime,
 ): void {
   app.get('/api/v1/memory', async (req) => {
+    await rt.stateVault.hydrate();
     const { workspaceId, q } = req.query as {
       workspaceId?: string;
       q?: string;
@@ -30,9 +31,10 @@ export function registerMemoryRoutes(
       liveCount: live.length,
       persistedCount: persisted.length,
       note:
-        'Persisted nodes are rehydrated from committed repo files and survive ' +
-        'host restarts (read-only). Live operator memories live in SQLite and ' +
-        'reset when the free host restarts.',
+        'Repo nodes are rehydrated from committed files (read-only). Operator ' +
+        'memories sync to the encrypted GitHub state vault and are restored ' +
+        'after a host restart when the vault is configured.',
+      vault: rt.stateVault.status(),
     };
     if (!q || !q.trim()) {
       return { items: records, ...counts };
@@ -86,7 +88,8 @@ export function registerMemoryRoutes(
       embeddingModel: emb.model,
     });
     const { embedding: _emb, ...dto } = created;
-    return reply.code(201).send({ item: { ...dto, persisted: false } });
+    const vault = await rt.stateVault.syncNow();
+    return reply.code(201).send({ item: { ...dto, persisted: vault.configured && !vault.lastError }, vault });
   });
 
   app.delete('/api/v1/memory/:id', async (req, reply) => {
@@ -102,6 +105,8 @@ export function registerMemoryRoutes(
     if (!deleted) {
       return reply.code(404).send({ error: 'Memory node not found' });
     }
-    return { deleted: true };
+    rt.stateVault.recordTombstone('memory_nodes', id);
+    const vault = await rt.stateVault.syncNow();
+    return { deleted: true, vault };
   });
 }

@@ -103,14 +103,14 @@ describe('sidebar Slice C repo rehydration', () => {
     assert.equal(global.builtApplications, 21);
   });
 
-  it('bug summary is counts only; reset state is honest', () => {
+  it('bug summary is counts only; vault state is honest', () => {
     const root = fixtureRoot();
     const summary = bugRepairSummary(root, []);
     assert.equal(summary.total, 0);
     assert.equal(summary.persistedFailureLessons, 2);
     assert.equal(summary.failureLessonsByStage.verify, 2);
-    assert.equal(operatorResetState('cognitive', 0).persisted, false);
-    assert.match(operatorResetState('thinkspaces', 1).note, /reset on restart/);
+    assert.equal(operatorResetState('cognitive', 0).persisted, true);
+    assert.match(operatorResetState('thinkspaces', 1).note, /state vault/);
   });
 
   it('public bug summary opens, bug details and writes stay operator-locked', async () => {
