@@ -3,18 +3,20 @@ import { api, isAuthError } from '../lib/api';
 import { WorkflowChart, type WorkflowNode } from '../components/WorkflowChart';
 
 /**
- * Issue Scout dashboard: external good-first-issues scored by the scout
- * agent, plus solver proposals. Proposals are drafts awaiting operator
- * approval — nothing is commented or submitted to GitHub automatically.
+ * Issue Scout dashboard: operator Run scout picks a random issue, the
+ * solver grounds an exact solution in the real repo files, verifies it,
+ * dedupes, then comments directly on the issue (kill switch + rate
+ * limit server-side). Manual Approve & comment / Reject are fallbacks.
  */
 
 function solveNodes(run: any, starting: boolean): WorkflowNode[] {
   const stages = run?.stages ?? [
     { key: 'picked', label: 'Pick random issue', status: 'running', detail: 'Refreshing scout and picking one issue at random' },
     { key: 'fetching', label: 'Fetch issue details', status: 'pending', detail: 'Waiting' },
-    { key: 'researching', label: 'Deep research', status: 'pending', detail: 'Waiting' },
-    { key: 'planning', label: 'Fix + test plan', status: 'pending', detail: 'Waiting' },
-    { key: 'approval', label: 'Awaiting your approval', status: 'pending', detail: 'Waiting' },
+    { key: 'grounding', label: 'Read real repo files', status: 'pending', detail: 'Waiting' },
+    { key: 'researching', label: 'Solve exact issue', status: 'pending', detail: 'Waiting' },
+    { key: 'verifying', label: 'Verify solution', status: 'pending', detail: 'Waiting' },
+    { key: 'approval', label: 'Comment directly', status: 'pending', detail: 'Waiting' },
   ];
   return stages.map((stage: any, i: number) => ({
     id: stage.key,
@@ -22,7 +24,7 @@ function solveNodes(run: any, starting: boolean): WorkflowNode[] {
     subtitle: run?.assignedAgent ?? 'solver-agent',
     status: stage.status === 'done' ? 'done' : stage.status,
     badge: `stage ${i + 1}/${stages.length}`,
-    detail: stage.detail,
+    detail: [stage.detail, stage.startedAt ? `started ${new Date(stage.startedAt).toLocaleTimeString()}` : '', stage.finishedAt ? `finished ${new Date(stage.finishedAt).toLocaleTimeString()}` : ''].filter(Boolean).join(' · '),
     dependsOn: i === 0 ? [] : [stages[i - 1].key],
     kind: i === stages.length - 1 ? 'ship' : 'agent',
   }));
@@ -30,7 +32,7 @@ function solveNodes(run: any, starting: boolean): WorkflowNode[] {
 
 const PROPOSAL_SECTIONS = [
   ['rootCauseHypotheses', 'Root-cause hypotheses'],
-  ['filesToInspect', 'Files to inspect'],
+  ['filesToInspect', 'Real files (verified in repo tree)'],
   ['fixPlan', 'Fix plan'],
   ['testPlan', 'Test plan'],
   ['risks', 'Risks'],
@@ -38,10 +40,11 @@ const PROPOSAL_SECTIONS = [
 
 function isRealDraft(p: any): boolean {
   return !!p && (p.fixPlan?.length ?? 0) >= 2 && (p.testPlan?.length ?? 0) >= 1
-    && (p.rootCauseHypotheses?.length ?? 0) >= 1 && String(p.summary ?? '').trim().length >= 40;
+    && (p.rootCauseHypotheses?.length ?? 0) >= 1 && String(p.summary ?? '').trim().length >= 40
+    && String(p.exactSolution ?? '').trim().length >= 120 && (p.evidence?.length ?? 0) >= 1;
 }
 
-function ProposalCard({ p }: { p: any }) {
+function ProposalCard({ p, busy, onApprove, onReject }: { p: any; busy?: string; onApprove?: (url: string) => void; onReject?: (url: string) => void }) {
   const real = isRealDraft(p);
   return (
     <article className={`rounded-2xl border bg-slate-900/60 p-4 ${real ? 'border-amber-400/30' : 'border-rose-400/40'}`}>
@@ -55,10 +58,45 @@ function ProposalCard({ p }: { p: any }) {
       </p>
       {!real && (
         <p className="mt-2 text-sm text-rose-300">
-          Empty/incomplete draft — not a real proposal. It is not ready for approval; press Run scout to retry.
+          Empty/incomplete or ungrounded draft — rejected, never commented. Press Run scout to retry.
         </p>
       )}
       <p className="mt-2 text-sm text-slate-200">{p.summary}</p>
+      {p.exactSolution && (
+        <div className="mt-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-300">Exact solution</h3>
+          <pre className="mt-1 whitespace-pre-wrap rounded-xl bg-slate-950/70 p-3 text-sm text-slate-200">{p.exactSolution}</pre>
+        </div>
+      )}
+      {(p.evidence ?? []).length > 0 && (
+        <div className="mt-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Evidence from real repo files</h3>
+          <ul className="mt-1 list-disc pl-5 text-sm text-slate-300">
+            {p.evidence.map((e: any, i: number) => <li key={i}><code>{e.path}</code> — {e.detail}</li>)}
+          </ul>
+        </div>
+      )}
+      {p.status === 'commented' && p.commentUrl && (
+        <p className="mt-3 text-sm text-emerald-300">
+          Commented directly: <a href={p.commentUrl} target="_blank" rel="noreferrer noopener noreferrer" className="underline">{p.commentUrl}</a>
+        </p>
+      )}
+      {p.status === 'rejected' && <p className="mt-3 text-sm text-rose-300">Rejected — not commented.</p>}
+      {p.commentError && <p className="mt-3 text-sm text-rose-300">Comment error: {p.commentError}</p>}
+      {real && p.status !== 'commented' && p.status !== 'rejected' && onApprove && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" disabled={busy === p.issueUrl} onClick={() => onApprove(p.issueUrl)}
+            className="rounded-full bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+            {busy === p.issueUrl ? 'Commenting…' : 'Approve & comment now'}
+          </button>
+          {onReject && (
+            <button type="button" disabled={busy === p.issueUrl} onClick={() => onReject(p.issueUrl)}
+              className="rounded-full border border-rose-400/50 px-3 py-1.5 text-xs font-semibold text-rose-200 disabled:opacity-50">
+              Reject
+            </button>
+          )}
+        </div>
+      )}
       {PROPOSAL_SECTIONS.map(([k, label]) => (
         <div key={k} className="mt-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -96,9 +134,9 @@ export function IssueScoutPage() {
   const solving = starting || state?.solveRun?.status === 'running';
   useEffect(() => {
     load();
-    // Poll fast (2s) while a solve run is live so the chart moves in
+    // Poll fast (1s) while a solve run is live so stages/logs move in
     // real time; slow (60s) otherwise for the 30-min scout refresh.
-    const t = setInterval(load, solving ? 2_000 : 60_000);
+    const t = setInterval(load, solving ? 1_000 : 60_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [solving]);
@@ -125,6 +163,23 @@ export function IssueScoutPage() {
       setStarting(false);
     }
   };
+  const approveComment = async (url: string) => {
+    if (!window.confirm(`Post this exact solution as a comment on ${url}?`)) return;
+    setBusy(url); setActionError('');
+    try { const r = await api.approveScoutComment(url); setState(r.scout); }
+    catch (e) {
+      if (isAuthError(e)) { setLocked(true); setActionError('Operator locked — unlock in Settings first.'); }
+      else setActionError(e instanceof Error ? e.message : 'Comment failed.');
+      load();
+    }
+    setBusy('');
+  };
+  const reject = async (url: string) => {
+    setBusy(url); setActionError('');
+    try { const r = await api.rejectScoutProposal(url); setState(r.scout); }
+    catch (e) { setActionError(e instanceof Error ? e.message : 'Reject failed.'); load(); }
+    setBusy('');
+  };
   const propose = async (url: string) => {
     setBusy(url);
     setActionError('');
@@ -142,8 +197,9 @@ export function IssueScoutPage() {
         <div>
           <h1 className="text-xl font-semibold text-white">Issue Scout</h1>
           <p className="text-sm text-slate-400 mt-1">
-            External good-first-issues, scored for quality. Solver proposals are
-            drafts — operator approves, human submits. No spam PRs.
+            External good-first-issues, scored for quality. Run scout solves one
+            from the real repo files, verifies it, then comments the exact
+            solution directly (dedupe + rate limit, no spam).
           </p>
           {state && (
             <p className="text-xs text-slate-500 mt-1">
@@ -183,6 +239,22 @@ export function IssueScoutPage() {
             live={solving}
             nodes={solveNodes(state?.solveRun, starting)}
           />
+          {(state?.solveRun?.logs ?? []).length > 0 && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                Live log {state.solveRun.startedAt ? `· started ${new Date(state.solveRun.startedAt).toLocaleTimeString()}` : ''}
+                {state.solveRun.finishedAt ? ` · finished ${new Date(state.solveRun.finishedAt).toLocaleTimeString()}` : solving ? ' · running…' : ''}
+              </h3>
+              <ol className="mt-2 space-y-1 font-mono text-xs text-slate-300">
+                {state.solveRun.logs.map((log: any, i: number) => (
+                  <li key={i}>
+                    <span className="text-slate-500">{new Date(log.at).toLocaleTimeString()}</span>{' '}
+                    <span className="text-emerald-300">[{log.stage}]</span> {log.message}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           {state?.solveRun?.status === 'failed' && (
             <p className="text-sm text-rose-300">Solver failed: {state.solveRun.error}</p>
           )}
@@ -191,13 +263,15 @@ export function IssueScoutPage() {
             return isRealDraft(draft) ? (
               <>
                 <p className="text-sm text-emerald-300">
-                  Draft proposal ready — nothing was commented or submitted externally. You approve, human submits.
+                  {draft.status === 'commented'
+                    ? 'Exact solution commented directly on the issue.'
+                    : 'Exact solution verified; see status below (rate limit / kill switch may hold the comment).'}
                 </p>
-                <ProposalCard p={draft} />
+                <ProposalCard p={draft} busy={busy} onApprove={approveComment} onReject={reject} />
               </>
             ) : (
               <p className="text-sm text-rose-300">
-                Run finished without a real draft (empty fix/test steps). Not ready — press Run scout to retry.
+                Run finished without a verified exact solution. Nothing commented — press Run scout to retry.
               </p>
             );
           })()}
@@ -227,7 +301,7 @@ export function IssueScoutPage() {
               disabled={busy === issue.url}
               className="mt-3 rounded-full border border-slate-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             >
-              {busy === issue.url ? 'Researching…' : 'Solver: deep-research proposal'}
+              {busy === issue.url ? 'Solving + commenting…' : 'Solve exact + comment directly'}
             </button>
           </article>
         ))}
@@ -237,9 +311,9 @@ export function IssueScoutPage() {
       </section>
       {(state?.proposals ?? []).length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-white">Solver proposals (awaiting your approval)</h2>
+          <h2 className="text-sm font-semibold text-white">Solver exact solutions</h2>
           {state.proposals.map((p: any) => (
-            <ProposalCard key={p.issueUrl} p={p} />
+            <ProposalCard key={p.issueUrl} p={p} busy={busy} onApprove={approveComment} onReject={reject} />
           ))}
         </section>
       )}

@@ -32,10 +32,14 @@ import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fi
 import { loadAttempts } from '../engine/patch-ml.js';
 import { PLUGIN_CATALOG, validatePluginManifest } from '../engine/plugin-catalog.js';
 import {
+  approveAndCommentProposal,
   createScoutSolveRun,
   executeScoutSolveRun,
+  fetchRepoGrounding,
   loadScoutState,
+  maybeAutoCommentProposal,
   proposeSolution,
+  rejectProposal,
   runIssueScout,
 } from '../engine/issue-scout.js';
 import { loadAlwaysOnState } from '../engine/always-on.js';
@@ -60,8 +64,8 @@ import {
  * issues only, proposals stripped) are public read-only. Every other route
  * — including reads that expose code excerpts or repo health — requires
  * the operator token via the app-level auth hook, and every POST is a
- * control. Nothing here posts to GitHub or publishes a release; PR
- * comments and release notes are drafts for operator approval.
+ * control. Scout auto-comments its grounded exact solution after an
+ * operator Run/propose trigger (kill switch + rate limit in engine).
  */
 export function registerAdvancedRoutes(
   app: FastifyInstance,
@@ -154,9 +158,8 @@ export function registerAdvancedRoutes(
 
   // Issue Scout: public read of scouted PUBLIC GitHub issues (any repo,
   // follower or not). Draft solver proposals are operator-only and are
-  // stripped below for visitors. Running scout/solver is operator-only
-  // (POST control, still 401 without the token). Nothing here writes to
-  // GitHub; proposals await operator approval, human submits.
+  // stripped below for visitors. Running scout/solver and Approve &
+  // comment / Reject are operator-only POST controls (401 without token).
   // Regression: this GET was missing from the public-read allowlist in
   // app.ts, so the dashboard 401'd and showed zero issues even while the
   // always-on scout had found 16.
@@ -232,10 +235,44 @@ export function registerAdvancedRoutes(
     });
     if (!res.ok) return reply.code(502).send({ error: `GitHub issue fetch HTTP ${res.status}` });
     const data = (await res.json()) as { body?: string };
-    const proposal = await proposeSolution(
-      rt.config.reportsDir, issue, data.body ?? '', rt.gateway,
-    );
-    return { proposal };
+    try {
+      const grounding = await fetchRepoGrounding(issue, data.body ?? '', fetch, rt.config.githubToken);
+      const draft = await proposeSolution(
+        rt.config.reportsDir, issue, data.body ?? '', rt.gateway, undefined, grounding,
+      );
+      const auto = await maybeAutoCommentProposal(
+        rt.config.reportsDir, issue.url, fetch, rt.config.githubToken,
+      );
+      return { proposal: auto.proposal, autoCommented: auto.autoCommented, reason: auto.reason };
+    } catch (err) {
+      return reply.code(502).send({ error: err instanceof Error ? err.message : 'Solver failed.' });
+    }
+  });
+
+  // Manual fallback Approve & comment (auto-comment normally does this):
+  // posts once, hash-marker dedupe.
+  app.post('/api/v1/advanced/scout/approve-comment', async (req, reply) => {
+    const body = (req.body || {}) as { url?: string };
+    if (!body.url) return reply.code(400).send({ error: 'url is required.' });
+    try {
+      const proposal = await approveAndCommentProposal(
+        rt.config.reportsDir, body.url, fetch, rt.config.githubToken,
+      );
+      return { proposal, scout: loadScoutState(rt.config.reportsDir) };
+    } catch (err) {
+      return reply.code(502).send({ error: err instanceof Error ? err.message : 'Comment failed.' });
+    }
+  });
+
+  app.post('/api/v1/advanced/scout/reject', async (req, reply) => {
+    const body = (req.body || {}) as { url?: string };
+    if (!body.url) return reply.code(400).send({ error: 'url is required.' });
+    try {
+      const proposal = rejectProposal(rt.config.reportsDir, body.url);
+      return { proposal, scout: loadScoutState(rt.config.reportsDir) };
+    } catch (err) {
+      return reply.code(400).send({ error: err instanceof Error ? err.message : 'Reject failed.' });
+    }
   });
 
   app.post('/api/v1/advanced/debate', async (req) => {

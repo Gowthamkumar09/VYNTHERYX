@@ -1049,6 +1049,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ url }),
     }),
+  approveScoutComment: (url: string) =>
+    request<{ proposal: any; scout: any }>('/api/v1/advanced/scout/approve-comment', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
+  rejectScoutProposal: (url: string) =>
+    request<{ proposal: any; scout: any }>('/api/v1/advanced/scout/reject', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
   missionPlan: (goal: string) =>
     request<{
       mission: any;

@@ -6,13 +6,54 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 import { buildApp } from '../src/app.js';
 import {
+  approveAndCommentProposal,
   createScoutSolveRun,
   executeScoutSolveRun,
+  fetchRepoGrounding,
   loadScoutState,
+  maybeAutoCommentProposal,
   pickRandomScoutIssue,
+  proposalGaps,
   proposeSolution,
+  rejectProposal,
   scoreScoutItems,
 } from '../src/engine/issue-scout.js';
+
+const exactFields = (file = 'src/parser.ts') => ({
+  exactSolution: `In ${file}, apply the exact boundary fix described in the fix plan so the reported edge case behaves correctly, keeping every other behaviour unchanged and covered by a regression test.`,
+  evidence: [{ path: file, detail: 'the boundary condition in this real file causes the reported edge case' }],
+});
+
+// Mock GitHub: issue + repo + tree + raw file + comments. No real writes.
+function mockGithub(opts: { existingMarker?: string; onComment?: (body: string) => void } = {}) {
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
+  const fetchFn = async (url: string, init: any = {}) => {
+    const method = init.method ?? 'GET';
+    calls.push({ url: String(url), method, body: init.body });
+    const u = String(url);
+    const json = (data: unknown, status = 200) => ({ ok: status < 300, status, json: async () => data, text: async () => JSON.stringify(data) });
+    if (u.endsWith('/comments') && method === 'POST') {
+      const body = JSON.parse(init.body).body as string;
+      opts.onComment?.(body);
+      return json({ id: 4242, html_url: 'https://github.com/acme/lib/issues/7#issuecomment-4242' }, 201);
+    }
+    if (u.includes('/comments?')) {
+      return json(opts.existingMarker
+        ? [{ id: 99, html_url: 'https://github.com/acme/lib/issues/7#issuecomment-99', body: `<!-- vyntheryx-scout:${opts.existingMarker} --> old` }]
+        : []);
+    }
+    if (u.includes('/git/trees/')) return json({ truncated: false, tree: [
+      { path: 'src/parser.ts', type: 'blob', size: 120 },
+      { path: 'src/index.ts', type: 'blob', size: 80 },
+      { path: 'README.md', type: 'blob', size: 50 },
+    ] });
+    if (u.includes('/contents/')) return { ok: true, status: 200, json: async () => ({}), text: async () => 'export function parse(tokens: string[]) { for (let i = 0; i < tokens.length - 1; i++) emit(tokens[i]); }' };
+    if (/\/repos\/acme\/lib$/.test(u)) return json({ default_branch: 'main' });
+    if (u.includes('/issues/')) return json({ body: 'parser drops trailing token', state: 'open' });
+    return json({}, 404);
+  };
+  return { fetchFn: fetchFn as never, calls };
+}
 
 const item = (over: Record<string, unknown> = {}) => ({
   number: 7,
@@ -48,6 +89,7 @@ test('solver proposal is a draft awaiting operator approval, never submitted', a
     generateJson: async () => ({
       data: {
         summary: 'Parser drops the trailing token at end of input stream.',
+        ...exactFields(),
         rootCauseHypotheses: ['off-by-one error in the tokenizer loop bound'],
         filesToInspect: ['src/parser.ts'],
         fixPlan: ['add a failing regression test first', 'fix the tokenizer loop bound'],
@@ -68,7 +110,7 @@ test('scout GET is public for issues, proposals operator-only, run stays locked'
   const [issue] = scoreScoutItems([item()] as never);
   fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
     lastRunAt: new Date().toISOString(), query: 'q', issues: [issue],
-    proposals: [{ issueUrl: issue.url, status: 'draft-awaiting-operator-approval', summary: 'secret draft with a real and specific summary text', rootCauseHypotheses: ['hypothesis with enough detail'], filesToInspect: ['src/parser.ts'], fixPlan: ['first concrete fix step here', 'second concrete fix step here'], testPlan: ['run the regression test suite'], risks: ['a concrete regression risk'], createdAt: new Date().toISOString() }],
+    proposals: [{ issueUrl: issue.url, status: 'draft-awaiting-operator-approval', summary: 'secret draft with a real and specific summary text', ...exactFields(), rootCauseHypotheses: ['hypothesis with enough detail'], filesToInspect: ['src/parser.ts'], fixPlan: ['first concrete fix step here', 'second concrete fix step here'], testPlan: ['run the regression test suite'], risks: ['a concrete regression risk'], createdAt: new Date().toISOString() }],
     error: null,
   }));
   const { app } = await buildApp({
@@ -90,13 +132,17 @@ test('scout GET is public for issues, proposals operator-only, run stays locked'
     assert.equal(op.json().scout.proposals.length, 1);
     const run = await app.inject({ method: 'POST', url: '/api/v1/advanced/scout/run', payload: {} });
     assert.equal(run.statusCode, 401);
+    for (const url of ['/api/v1/advanced/scout/approve-comment', '/api/v1/advanced/scout/reject']) {
+      const res = await app.inject({ method: 'POST', url, payload: { url: issue.url } });
+      assert.equal(res.statusCode, 401, url);
+    }
   } finally {
     await app.close();
   }
 });
 
 
-test('run picks a random fresh issue and live stages reach awaiting approval', async () => {
+test('run picks random issue, grounds exact solution, auto-comments directly once', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-solve-'));
   const issues = scoreScoutItems([
     item(),
@@ -116,23 +162,32 @@ test('run picks a random fresh issue and live stages reach awaiting approval', a
   const gateway = {
     generateJson: async () => ({
       data: {
-        summary: 'Root cause found in the parser loop boundary handling.', rootCauseHypotheses: ['off-by-one error in loop bound'],
+        summary: 'Root cause found in the parser loop boundary handling.', ...exactFields(), rootCauseHypotheses: ['off-by-one error in loop bound'],
         filesToInspect: ['src/parser.ts'], fixPlan: ['write failing test first for the edge', 'fix the loop bound condition'],
         testPlan: ['run the full npm test suite'], risks: ['empty input regression risk'],
       },
       raw: { tokensIn: 1, tokensOut: 1 },
     }),
   };
-  const fakeFetch = async () => ({
-    ok: true, status: 200, json: async () => ({ body: 'issue body' }),
-  });
-  const done = await executeScoutSolveRun(dir, run!.id, gateway as never, fakeFetch as never);
+  let commentedBody = '';
+  const { fetchFn, calls } = mockGithub({ onComment: (b) => { commentedBody = b; } });
+  const done = await executeScoutSolveRun(dir, run!.id, gateway as never, fetchFn, 'test-token');
   assert.equal(done?.status, 'done');
   assert.ok(done?.stages.every((stage) => stage.status === 'done'));
+  assert.deepEqual(done?.stages.map((x) => x.key), ['picked', 'fetching', 'grounding', 'researching', 'verifying', 'approval']);
+  assert.ok(done?.stages.every((x) => x.startedAt && x.finishedAt));
+  assert.ok((done?.logs ?? []).some((l) => l.stage === 'grounding' && /src\/parser\.ts/.test(l.message)));
+  assert.ok((done?.logs ?? []).some((l) => l.stage === 'approval' && /Comment live/.test(l.message)));
+  assert.match(done?.stages.at(-1)?.detail ?? '', /Commented directly: https:\/\/github\.com\/acme\/lib\/issues\/7#issuecomment-4242/);
   const state = loadScoutState(dir);
   assert.equal(state.solveRun?.status, 'done');
   assert.equal(state.proposals.length, 1);
-  assert.equal(state.proposals[0].status, 'draft-awaiting-operator-approval');
+  assert.equal(state.proposals[0].status, 'commented');
+  assert.equal(state.proposals[0].commentUrl, 'https://github.com/acme/lib/issues/7#issuecomment-4242');
+  assert.match(commentedBody, /Exact solution/);
+  assert.match(commentedBody, /src\/parser\.ts/);
+  assert.match(commentedBody, /vyntheryx-scout:/);
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
 });
 
 test('solver failure is persisted on the run with a failed stage, not silent', async () => {
@@ -152,6 +207,7 @@ test('solver failure is persisted on the run with a failed stage, not silent', a
 
 const realDraft = {
   summary: 'Keyboard focus is lost because interactive elements lack visible focus styles.',
+  ...exactFields('src/components/DebateInterface.tsx'),
   rootCauseHypotheses: ['focus-visible styles were never defined for debate controls'],
   filesToInspect: ['src/components/DebateInterface.tsx'],
   fixPlan: ['add failing accessibility test for keyboard focus order', 'add focus-visible styles and roving tabindex'],
@@ -159,7 +215,7 @@ const realDraft = {
   risks: ['tab order changes could confuse existing mouse users'],
 };
 const emptyDraft = {
-  summary: 'ok', rootCauseHypotheses: [], filesToInspect: [], fixPlan: [], testPlan: [], risks: [],
+  summary: 'ok', exactSolution: '', evidence: [], rootCauseHypotheses: [], filesToInspect: [], fixPlan: [], testPlan: [], risks: [],
 };
 
 test('empty proposal is rejected, retried with gaps, then real draft saved', async () => {
@@ -198,12 +254,73 @@ test('always-empty proposal fails honestly after 3 attempts, nothing saved, stag
   const gateway = {
     generateJson: async () => { calls += 1; return { data: emptyDraft, raw: { tokensIn: 1, tokensOut: 1 } }; },
   };
-  const fakeFetch = async () => ({ ok: true, status: 200, json: async () => ({ body: 'issue body' }) });
-  const failed = await executeScoutSolveRun(dir, run!.id, gateway as never, fakeFetch as never);
+  const { fetchFn, calls: ghCalls } = mockGithub();
+  const failed = await executeScoutSolveRun(dir, run!.id, gateway as never, fetchFn, 'test-token');
   assert.equal(calls, 3);
+  assert.equal(ghCalls.filter((c) => c.method === 'POST').length, 0);
   assert.equal(failed?.status, 'failed');
   assert.match(failed?.error ?? '', /empty\/incomplete proposal after 3 attempts/);
   assert.ok(!failed?.stages.some((s) => s.key === 'approval' && s.status === 'done'));
-  assert.ok(failed?.stages.some((s) => s.key === 'planning' && s.status === 'failed'));
+  assert.ok(failed?.stages.some((s) => s.key === 'researching' && s.status === 'failed'));
+  assert.ok((failed?.logs ?? []).length >= 4);
+  assert.ok(failed?.logs?.every((l) => !Number.isNaN(Date.parse(l.at))));
   assert.equal(loadScoutState(dir).proposals.length, 0);
+});
+
+
+test('grounding rejects invented paths; kill switch and rate limit hold auto-comment', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-ground-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  const { fetchFn } = mockGithub();
+  const grounding = await fetchRepoGrounding(issue, 'parser trailing token', fetchFn, 't');
+  assert.deepEqual(grounding.treePaths, ['src/parser.ts', 'src/index.ts', 'README.md']);
+  assert.ok(grounding.files.length >= 1);
+  const invented = {
+    summary: 'A sufficiently detailed summary of the parser boundary problem here.',
+    ...exactFields('tests/collision_test.c'),
+    rootCauseHypotheses: ['boundary condition excludes the final token'],
+    filesToInspect: ['tests/collision_test.c'],
+    fixPlan: ['add a failing regression test first', 'fix the loop boundary condition'],
+    testPlan: ['run the full regression test suite'],
+    risks: ['empty input could regress if unguarded'],
+  };
+  assert.ok(proposalGaps(invented, grounding).some((g) => g.includes('invented file path')));
+  const gateway = { generateJson: async () => ({ data: {
+    summary: 'Parser drops the trailing token at end of input stream.', ...exactFields(),
+    rootCauseHypotheses: ['off-by-one error in the tokenizer loop bound'],
+    filesToInspect: ['src/parser.ts'],
+    fixPlan: ['add a failing regression test first', 'fix the tokenizer loop bound'],
+    testPlan: ['run the full npm test suite'], risks: ['regression when input is empty'],
+  }, raw: { tokensIn: 1, tokensOut: 1 } }) };
+  await proposeSolution(dir, issue, 'body', gateway as never, undefined, grounding);
+  const killed = await maybeAutoCommentProposal(dir, issue.url, fetchFn, 't', { env: { VYNTHERYX_SCOUT_AUTO_COMMENT: '0' } });
+  assert.equal(killed.autoCommented, false);
+  assert.match(killed.reason, /kill switch/);
+  // Simulate a recent comment -> rate limit holds the next one.
+  const state = loadScoutState(dir);
+  state.lastAutoCommentAt = new Date().toISOString();
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify(state));
+  const limited = await maybeAutoCommentProposal(dir, issue.url, fetchFn, 't', { env: {} });
+  assert.equal(limited.autoCommented, false);
+  assert.match(limited.reason, /rate limit/);
+  assert.equal(loadScoutState(dir).proposals[0].status, 'draft-awaiting-operator-approval');
+});
+
+test('comment dedupe via marker and reject persistence', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-dedupe-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  const gateway = { generateJson: async () => ({ data: {
+    summary: 'Parser drops the trailing token at end of input stream.', ...exactFields(),
+    rootCauseHypotheses: ['off-by-one error in the tokenizer loop bound'],
+    filesToInspect: ['src/parser.ts'],
+    fixPlan: ['add a failing regression test first', 'fix the tokenizer loop bound'],
+    testPlan: ['run the full npm test suite'], risks: ['regression when input is empty'],
+  }, raw: { tokensIn: 1, tokensOut: 1 } }) };
+  const proposal = await proposeSolution(dir, issue, 'body', gateway as never);
+  const { fetchFn, calls } = mockGithub({ existingMarker: proposal.proposalHash });
+  const deduped = await approveAndCommentProposal(dir, issue.url, fetchFn, 't');
+  assert.equal(deduped.status, 'commented');
+  assert.equal(deduped.commentId, 99);
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
+  assert.throws(() => rejectProposal(dir, issue.url), /Already commented/);
 });

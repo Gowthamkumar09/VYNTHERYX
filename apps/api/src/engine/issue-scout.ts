@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -12,12 +13,14 @@ import {
  *
  * Scout: searches EXTERNAL open issues via the public GitHub Search API,
  * filters out crowded/stale/thin issues, and scores what remains.
- * Solver: deep-research proposal for ONE scouted issue (root-cause
- * hypotheses, files to inspect, fix plan, test plan, risks).
+ * Solver: grounded exact solution for ONE scouted issue. It reads the
+ * external repo tree + selected real files first; invented paths fail.
  *
- * Hard rules: nothing here comments, forks, branches or opens PRs.
- * A proposal is a draft for the operator; a human decides, a human
- * submits. Quality over count — no spam PRs, ever.
+ * Operator Run scout triggers: grounded solve -> verification -> dedupe
+ * -> direct comment automatically. Kill switch:
+ * VYNTHERYX_SCOUT_AUTO_COMMENT=0. Rate limit:
+ * VYNTHERYX_SCOUT_AUTO_COMMENT_MIN_INTERVAL_MS (default 15 min, 1/run).
+ * No fork/branch/PR. Fake/invented proposals are rejected, never posted.
  */
 export interface ScoutedIssue {
   repo: string;
@@ -35,17 +38,37 @@ export interface ScoutedIssue {
   assignedAgent: string;
 }
 
+export type SolveProposalStatus =
+  | 'draft-awaiting-operator-approval'
+  | 'commented'
+  | 'rejected';
+
 export interface SolveProposal {
   issueUrl: string;
   assignedAgent?: string;
-  status: 'draft-awaiting-operator-approval';
+  status: SolveProposalStatus;
   summary: string;
+  exactSolution: string;
+  evidence: Array<{ path: string; detail: string }>;
   rootCauseHypotheses: string[];
   filesToInspect: string[];
   fixPlan: string[];
   testPlan: string[];
   risks: string[];
   createdAt: string;
+  proposalHash?: string;
+  commentUrl?: string;
+  commentId?: number;
+  commentedAt?: string;
+  rejectedAt?: string;
+  commentError?: string;
+}
+
+export interface RepoGrounding {
+  defaultBranch: string;
+  treePaths: string[];
+  files: Array<{ path: string; content: string }>;
+  truncated: boolean;
 }
 
 export type ScoutSolveStageStatus = 'pending' | 'running' | 'done' | 'failed';
@@ -57,7 +80,9 @@ export interface ScoutSolveStage {
   startedAt: string | null;
   finishedAt: string | null;
 }
+export interface ScoutSolveLog { at: string; stage: string; message: string }
 export interface ScoutSolveRun {
+  logs?: ScoutSolveLog[];
   id: string;
   issueUrl: string;
   repo: string;
@@ -73,6 +98,7 @@ export interface ScoutSolveRun {
 }
 
 export interface ScoutState {
+  lastAutoCommentAt?: string | null;
   lastRunAt: string | null;
   query: string;
   issues: ScoutedIssue[];
@@ -121,10 +147,11 @@ export function loadScoutState(reportsDir: string): ScoutState {
       // Drop empty/fake drafts saved before the reality gate (0 fix steps).
       proposals: (parsed.proposals ?? []).filter((p) => isRealProposal(p)),
       solveRun: parsed.solveRun ?? null,
+      lastAutoCommentAt: parsed.lastAutoCommentAt ?? null,
       error: parsed.error ?? null,
     };
   } catch {
-    return { lastRunAt: null, query: SCOUT_QUERY, issues: [], proposals: [], solveRun: null, error: null };
+    return { lastRunAt: null, query: SCOUT_QUERY, issues: [], proposals: [], solveRun: null, lastAutoCommentAt: null, error: null };
   }
 }
 
@@ -215,6 +242,7 @@ export async function runIssueScout(
       issues,
       proposals: prev.proposals,
       solveRun: prev.solveRun,
+      lastAutoCommentAt: prev.lastAutoCommentAt ?? null,
       error: errors.length ? `partial: ${errors.join('; ')}` : null,
     };
     saveScoutState(reportsDir, state);
@@ -237,6 +265,11 @@ export async function runIssueScout(
 const step = z.string().trim().min(12).max(400);
 const proposalSchema = z.object({
   summary: z.string().trim().min(40).max(800),
+  exactSolution: z.string().trim().min(120).max(6000),
+  evidence: z.array(z.object({
+    path: z.string().trim().min(3).max(300),
+    detail: z.string().trim().min(12).max(500),
+  })).min(1).max(8),
   rootCauseHypotheses: z.array(step).min(1).max(6),
   filesToInspect: z.array(z.string().trim().min(3).max(200)).min(1).max(10),
   fixPlan: z.array(step).min(2).max(8),
@@ -247,20 +280,35 @@ const proposalSchema = z.object({
 export type ProposalDraft = z.infer<typeof proposalSchema>;
 
 /** Human-readable gaps in a candidate proposal; [] means real content. */
-export function proposalGaps(data: unknown): string[] {
+export function proposalGaps(data: unknown, grounding?: RepoGrounding | null): string[] {
   const parsed = proposalSchema.safeParse(data);
   if (parsed.success) {
     // Reject placeholder filler that passes length checks.
     const all = [
       parsed.data.summary,
+      parsed.data.exactSolution,
       ...parsed.data.rootCauseHypotheses,
       ...parsed.data.fixPlan,
       ...parsed.data.testPlan,
       ...parsed.data.risks,
     ].join(' ').toLowerCase();
-    return /\b(tbd|todo|placeholder|lorem|n\/a)\b/.test(all)
-      ? ['contains placeholder text (TBD/TODO/N/A)']
-      : [];
+    const gaps: string[] = [];
+    if (/\b(tbd|todo|placeholder|lorem|n\/a)\b/.test(all)) {
+      gaps.push('contains placeholder text (TBD/TODO/N/A)');
+    }
+    if (grounding) {
+      const real = new Set(grounding.treePaths);
+      for (const file of parsed.data.filesToInspect) {
+        if (!real.has(file)) gaps.push(`invented file path not in repo tree: ${file}`);
+      }
+      for (const ev of parsed.data.evidence) {
+        if (!real.has(ev.path)) gaps.push(`evidence path not in repo tree: ${ev.path}`);
+      }
+      if (!parsed.data.filesToInspect.some((f) => parsed.data.exactSolution.includes(f))) {
+        gaps.push('exactSolution must name at least one real file it changes');
+      }
+    }
+    return gaps;
   }
   return parsed.error.issues.map((i) => `${i.path.join('.') || 'proposal'}: ${i.message}`);
 }
@@ -269,15 +317,245 @@ export function isRealProposal(p: Partial<SolveProposal> | null | undefined): bo
   return !!p && proposalGaps(p).length === 0;
 }
 
+export function proposalHash(p: Pick<SolveProposal, 'issueUrl' | 'exactSolution'>): string {
+  return crypto.createHash('sha256').update(`${p.issueUrl}\n${p.exactSolution}`).digest('hex').slice(0, 24);
+}
+
+const ghHeaders = (token?: string, raw = false) => ({
+  Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+  'User-Agent': 'VYNTHERYX-Issue-Scout',
+  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+});
+
+/** Read the external repo's real tree + most relevant files. */
+export async function fetchRepoGrounding(
+  issue: ScoutedIssue,
+  issueBody: string,
+  fetchFn: typeof fetch = fetch,
+  token?: string,
+): Promise<RepoGrounding> {
+  const repoRes = await fetchFn(`https://api.github.com/repos/${issue.repo}`, { headers: ghHeaders(token) });
+  if (!repoRes.ok) throw new Error(`GitHub repo fetch HTTP ${repoRes.status}`);
+  const repo = (await repoRes.json()) as { default_branch?: string };
+  const branch = repo.default_branch || 'main';
+  const treeRes = await fetchFn(
+    `https://api.github.com/repos/${issue.repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+    { headers: ghHeaders(token) },
+  );
+  if (!treeRes.ok) throw new Error(`GitHub repo tree fetch HTTP ${treeRes.status}`);
+  const tree = (await treeRes.json()) as {
+    truncated?: boolean;
+    tree?: Array<{ path: string; type: string; size?: number }>;
+  };
+  const blobs = (tree.tree ?? []).filter((n) => n.type === 'blob' && (n.size ?? 0) <= 200_000);
+  const treePaths = blobs.map((n) => n.path);
+  if (treePaths.length === 0) throw new Error('External repo tree is empty; cannot ground an exact solution.');
+  const words = new Set(`${issue.title} ${issueBody}`.toLowerCase().match(/[a-z][a-z0-9_]{2,}/g) ?? []);
+  const extByLang: Record<string, string[]> = {
+    TypeScript: ['.ts', '.tsx', '.js', '.jsx'], C: ['.c', '.h'], Java: ['.java'], 'C++': ['.cpp', '.cc', '.hpp', '.h'],
+  };
+  const exts = extByLang[issue.language] ?? [];
+  const scored = blobs.map((n) => {
+    const lower = n.path.toLowerCase();
+    let score = exts.some((e) => lower.endsWith(e)) ? 4 : 0;
+    for (const w of words) if (lower.includes(w)) score += 3;
+    if (/(^|\/)(test|tests|spec|__tests__)(\/|\.)|test\.|_test\./.test(lower)) score += 1;
+    if (/(^|\/)(readme|contributing)(\.|$)/i.test(lower)) score += 1;
+    if (/node_modules|vendor|dist\/|\.min\./.test(lower)) score -= 20;
+    return { path: n.path, score };
+  }).sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+  const files: RepoGrounding['files'] = [];
+  for (const cand of scored.slice(0, 6)) {
+    try {
+      const res = await fetchFn(
+        `https://api.github.com/repos/${issue.repo}/contents/${cand.path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`,
+        { headers: ghHeaders(token, true) },
+      );
+      if (!res.ok) continue;
+      const text = typeof res.text === 'function' ? await res.text() : '';
+      if (text && !text.includes('\u0000')) files.push({ path: cand.path, content: text.slice(0, 6000) });
+    } catch { /* one unreadable file must not kill grounding */ }
+  }
+  if (files.length === 0) throw new Error('Could not read any real files from the external repo; refusing an ungrounded solution.');
+  return { defaultBranch: branch, treePaths, files, truncated: !!tree.truncated };
+}
+
+export function formatSolutionComment(p: SolveProposal): string {
+  const list = (items: string[]) => items.map((x) => `- ${x}`).join('\n');
+  return [
+    `<!-- vyntheryx-scout:${p.proposalHash ?? proposalHash(p)} -->`,
+    'Hi — I looked into this issue and here is a concrete solution/thoughts:',
+    '',
+    '## Exact solution',
+    p.exactSolution,
+    '',
+    '## Why this fixes it',
+    p.summary,
+    '',
+    '## Evidence from the repo',
+    p.evidence.map((e) => `- \`${e.path}\` — ${e.detail}`).join('\n'),
+    '',
+    '## Root cause',
+    list(p.rootCauseHypotheses),
+    '',
+    '## Files',
+    list(p.filesToInspect.map((f) => `\`${f}\``)),
+    '',
+    '## Fix steps',
+    p.fixPlan.map((x, i) => `${i + 1}. ${x}`).join('\n'),
+    '',
+    '## Tests',
+    list(p.testPlan),
+    '',
+    '## Risks / notes',
+    list(p.risks),
+    '',
+    '_AI-assisted analysis from VYNTHERYX Issue Scout, grounded in the repo files above. Happy to open a PR if this direction looks right._',
+  ].join('\n');
+}
+
+function parseIssueUrl(url: string): { repo: string; number: number } | null {
+  const m = url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)\/?$/);
+  return m ? { repo: m[1], number: Number(m[2]) } : null;
+}
+
+/**
+ * Direct comment (auto after verification, or manual fallback). Dedupe: persisted status + the
+ * hash marker searched in existing issue comments before posting, so
+ * double-clicks/restarts never post twice. Mocked in tests; the only
+ * real external write is this function after an operator click.
+ */
+export async function approveAndCommentProposal(
+  reportsDir: string,
+  issueUrl: string,
+  fetchFn: typeof fetch = fetch,
+  token?: string,
+  onLog?: (message: string) => void,
+): Promise<SolveProposal> {
+  if (!token) throw new Error('GITHUB_TOKEN is not configured on the server; cannot comment.');
+  const parsed = parseIssueUrl(issueUrl);
+  if (!parsed) throw new Error('Proposal issue URL is not a GitHub issue URL.');
+  const state = loadScoutState(reportsDir);
+  const proposal = state.proposals.find((p) => p.issueUrl === issueUrl);
+  if (!proposal) throw new Error('No solver proposal for this issue; run scout first.');
+  if (proposal.status === 'commented' && proposal.commentUrl) return proposal;
+  if (proposal.status === 'rejected') throw new Error('This proposal was rejected; run scout for a new one.');
+  proposal.proposalHash = proposal.proposalHash ?? proposalHash(proposal);
+  const marker = `vyntheryx-scout:${proposal.proposalHash}`;
+  onLog?.(`Dedupe: searching existing comments for marker ${marker}`);
+  // Existing-comment dedupe (covers restart after a successful post).
+  for (let page = 1; page <= 5; page += 1) {
+    const res = await fetchFn(
+      `https://api.github.com/repos/${parsed.repo}/issues/${parsed.number}/comments?per_page=100&page=${page}`,
+      { headers: ghHeaders(token) },
+    );
+    if (!res.ok) throw new Error(`GitHub comments fetch HTTP ${res.status}`);
+    const comments = (await res.json()) as Array<{ id: number; html_url: string; body?: string }>;
+    const existing = comments.find((c) => (c.body ?? '').includes(marker));
+    if (existing) {
+      onLog?.(`Dedupe hit: already commented at ${existing.html_url}; not posting again`);
+      proposal.status = 'commented';
+      proposal.commentId = existing.id;
+      proposal.commentUrl = existing.html_url;
+      proposal.commentedAt = proposal.commentedAt ?? new Date().toISOString();
+      delete proposal.commentError;
+      saveScoutState(reportsDir, state);
+      return proposal;
+    }
+    if (comments.length < 100) break;
+  }
+  onLog?.(`Dedupe clear: posting exact solution comment to ${parsed.repo}#${parsed.number}`);
+  const res = await fetchFn(
+    `https://api.github.com/repos/${parsed.repo}/issues/${parsed.number}/comments`,
+    {
+      method: 'POST',
+      headers: { ...ghHeaders(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: formatSolutionComment(proposal) }),
+    },
+  );
+  if (!res.ok) {
+    const detail = typeof res.text === 'function' ? (await res.text()).slice(0, 300) : '';
+    proposal.commentError = `GitHub comment HTTP ${res.status} ${detail}`.trim();
+    saveScoutState(reportsDir, state);
+    throw new Error(proposal.commentError);
+  }
+  const created = (await res.json()) as { id: number; html_url: string };
+  proposal.status = 'commented';
+  proposal.commentId = created.id;
+  proposal.commentUrl = created.html_url;
+  proposal.commentedAt = new Date().toISOString();
+  delete proposal.commentError;
+  saveScoutState(reportsDir, state);
+  return proposal;
+}
+
+export function scoutAutoCommentEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.VYNTHERYX_SCOUT_AUTO_COMMENT !== '0'
+    && env.VYNTHERYX_SCOUT_AUTO_COMMENT?.toLowerCase() !== 'false';
+}
+
+export function scoutAutoCommentMinIntervalMs(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.VYNTHERYX_SCOUT_AUTO_COMMENT_MIN_INTERVAL_MS);
+  return Number.isFinite(n) && n >= 0 ? n : 15 * 60_000;
+}
+
+/**
+ * Auto-comment gate: kill switch + token + rate limit (one comment per
+ * interval across all scout issues) + already-commented dedupe.
+ * Returns the proposal; status tells the UI what really happened.
+ */
+export async function maybeAutoCommentProposal(
+  reportsDir: string,
+  issueUrl: string,
+  fetchFn: typeof fetch = fetch,
+  token?: string,
+  opts: { env?: NodeJS.ProcessEnv; now?: number; onLog?: (message: string) => void } = {},
+): Promise<{ proposal: SolveProposal; autoCommented: boolean; reason: string }> {
+  const state = loadScoutState(reportsDir);
+  const proposal = state.proposals.find((p) => p.issueUrl === issueUrl);
+  if (!proposal) throw new Error('No solver proposal for this issue; run scout first.');
+  if (proposal.status === 'commented') return { proposal, autoCommented: false, reason: 'already commented (dedupe)' };
+  if (proposal.status === 'rejected') return { proposal, autoCommented: false, reason: 'proposal rejected' };
+  if (!scoutAutoCommentEnabled(opts.env)) return { proposal, autoCommented: false, reason: 'auto-comment kill switch is off (VYNTHERYX_SCOUT_AUTO_COMMENT=0)' };
+  if (!token) return { proposal, autoCommented: false, reason: 'GITHUB_TOKEN not configured; solution saved as draft' };
+  const now = opts.now ?? Date.now();
+  const last = Math.max(
+    Date.parse(state.lastAutoCommentAt ?? '') || 0,
+    ...state.proposals.map((p) => Date.parse(p.commentedAt ?? '') || 0),
+  );
+  const interval = scoutAutoCommentMinIntervalMs(opts.env);
+  if (last && now - last < interval) {
+    return { proposal, autoCommented: false, reason: `rate limit: next auto-comment in ${Math.ceil((interval - (now - last)) / 60000)} min; draft saved, manual Approve & comment still available` };
+  }
+  const commented = await approveAndCommentProposal(reportsDir, issueUrl, fetchFn, token, opts.onLog);
+  const after = loadScoutState(reportsDir);
+  after.lastAutoCommentAt = commented.commentedAt ?? new Date(now).toISOString();
+  saveScoutState(reportsDir, after);
+  return { proposal: commented, autoCommented: true, reason: 'commented directly after grounded verification + dedupe' };
+}
+
+export function rejectProposal(reportsDir: string, issueUrl: string): SolveProposal {
+  const state = loadScoutState(reportsDir);
+  const proposal = state.proposals.find((p) => p.issueUrl === issueUrl);
+  if (!proposal) throw new Error('No solver proposal for this issue; run scout first.');
+  if (proposal.status === 'commented') throw new Error('Already commented; cannot reject after posting.');
+  proposal.status = 'rejected';
+  proposal.rejectedAt = new Date().toISOString();
+  saveScoutState(reportsDir, state);
+  return proposal;
+}
+
 /**
  * Deep-research solve proposal for one scouted issue. Draft only:
  * status stays awaiting-operator-approval; no GitHub write happens here.
  */
 export const PROPOSAL_JSON_SCHEMA = {
   type: 'object',
-  required: ['summary', 'rootCauseHypotheses', 'filesToInspect', 'fixPlan', 'testPlan', 'risks'],
+  required: ['summary', 'exactSolution', 'evidence', 'rootCauseHypotheses', 'filesToInspect', 'fixPlan', 'testPlan', 'risks'],
   properties: {
     summary: { type: 'string', minLength: 40 },
+    exactSolution: { type: 'string', minLength: 120 },
+    evidence: { type: 'array', minItems: 1, items: { type: 'object', required: ['path', 'detail'], properties: { path: { type: 'string' }, detail: { type: 'string' } } } },
     rootCauseHypotheses: { type: 'array', minItems: 1, items: { type: 'string' } },
     filesToInspect: { type: 'array', minItems: 1, items: { type: 'string' } },
     fixPlan: { type: 'array', minItems: 2, items: { type: 'string' } },
@@ -292,6 +570,7 @@ export async function proposeSolution(
   issueBody: string,
   gateway: CoreAgentGateway,
   onAttempt?: (attempt: number, gaps: string[]) => void,
+  grounding?: RepoGrounding | null,
 ): Promise<SolveProposal> {
   const MAX_ATTEMPTS = 3;
   let gaps: string[] = [];
@@ -300,16 +579,19 @@ export async function proposeSolution(
     onAttempt?.(attempt, gaps);
     const retryNote = gaps.length
       ? `\n\nYour previous attempt was REJECTED as empty/incomplete: ${gaps.join('; ')}. ` +
-        'Return every section with real, specific content: summary 40+ chars, at least 1 root-cause ' +
+        'Return every section with real, specific content: summary 40+ chars, exactSolution 120+ chars naming a real file, evidence from real paths, at least 1 root-cause ' +
         'hypothesis, 1 file/area to inspect, 2 concrete fix steps, 1 test step, 1 risk. No placeholders.'
       : '';
     const { data } = await gateway.generateJson<ProposalDraft>({
       temperature: 0.2,
-      maxTokens: 2048,
+      maxTokens: 4096,
       timeoutMs: 60_000,
       systemInstruction:
-        'You are the VYNTHERYX Solver Agent. Research this external GitHub issue deeply and propose a fix plan. ' +
-        'Be honest about uncertainty; never invent file contents you have not seen. ' +
+        'You are the VYNTHERYX Solver Agent. Solve this exact external GitHub issue using ONLY the real repo tree/files provided. ' +
+        'exactSolution must be the concrete solution a maintainer can apply: name the real file(s), the exact code/logic change (include a code snippet when code changes), and the resulting behaviour. ' +
+        'filesToInspect and evidence paths MUST be copied exactly from the provided tree; invented paths are rejected. ' +
+        'If a new test file is needed, say create it in exactSolution/fixPlan but do NOT list it in filesToInspect/evidence. ' +
+        'Be internally consistent (e.g. do not claim both inclusive and exclusive edge behaviour). ' +
         'Every JSON section is required and must contain real specific steps — empty arrays are rejected. ' +
         'The plan must include a failing-test-first step and must be small enough for one quality PR. ' +
         UNTRUSTED_CONTENT_RULE +
@@ -325,11 +607,21 @@ export async function proposeSolution(
             `Title: ${issue.title}\nLabels: ${issue.labels.join(', ')}\n\n${issueBody}`,
             6000,
           ) +
+          (grounding
+            ? '\n\n' + fenceUntrustedContent(
+                `github-repo:${issue.repo}@${grounding.defaultBranch}`,
+                `Real file tree (${grounding.treePaths.length} files${grounding.truncated ? ', truncated by GitHub' : ''}):\n` +
+                grounding.treePaths.slice(0, 400).join('\n') +
+                '\n\nSelected real file contents:\n' +
+                grounding.files.map((f) => `--- ${f.path} ---\n${f.content}`).join('\n\n'),
+                30000,
+              )
+            : '') +
           retryNote,
       }],
       jsonSchema: PROPOSAL_JSON_SCHEMA as unknown as Record<string, unknown>,
     });
-    gaps = proposalGaps(data);
+    gaps = proposalGaps(data, grounding);
     if (gaps.length === 0) { parsed = proposalSchema.parse(data); break; }
   }
   if (!parsed) {
@@ -346,18 +638,23 @@ export async function proposeSolution(
     ...parsed,
     createdAt: new Date().toISOString(),
   };
+  proposal.proposalHash = proposalHash(proposal);
   const state = loadScoutState(reportsDir);
   state.proposals = [proposal, ...state.proposals.filter((p) => p.issueUrl !== issue.url)].slice(0, 20);
   saveScoutState(reportsDir, state);
   return proposal;
 }
 
+// Sequential real-work stages: a stage turns done only after its actual
+// fetch / grounding / LLM solve / verification / comment finishes.
+// No artificial delays — duration is the real work, logged with times.
 const SOLVE_STAGES: Array<[string, string]> = [
   ['picked', 'Pick random issue'],
   ['fetching', 'Fetch issue details'],
-  ['researching', 'Deep research'],
-  ['planning', 'Fix + test plan'],
-  ['approval', 'Awaiting your approval'],
+  ['grounding', 'Read real repo files'],
+  ['researching', 'Solve exact issue'],
+  ['verifying', 'Verify solution'],
+  ['approval', 'Comment directly'],
 ];
 
 /** Random pick, preferring issues with no proposal yet so Run does new work. */
@@ -367,8 +664,10 @@ export function pickRandomScoutIssue(
 ): ScoutedIssue | null {
   if (state.issues.length === 0) return null;
   const proposed = new Set(state.proposals.map((p) => p.issueUrl));
+  const closed = new Set(state.proposals.filter((p) => p.status !== 'draft-awaiting-operator-approval').map((p) => p.issueUrl));
   const fresh = state.issues.filter((i) => !proposed.has(i.url));
-  const pool = fresh.length > 0 ? fresh : state.issues;
+  const pool = fresh.length > 0 ? fresh : state.issues.filter((i) => !closed.has(i.url));
+  if (pool.length === 0) return null;
   const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(random() * pool.length)));
   return pool[idx];
 }
@@ -383,6 +682,12 @@ function setStage(run: ScoutSolveRun, key: string, status: ScoutSolveStageStatus
     if (status === 'done' || status === 'failed') stage.finishedAt = now;
   }
   run.updatedAt = now;
+}
+
+function logRun(reportsDir: string, run: ScoutSolveRun, stage: string, message: string): void {
+  run.logs = [...(run.logs ?? []), { at: new Date().toISOString(), stage, message }].slice(-80);
+  run.updatedAt = new Date().toISOString();
+  persistRun(reportsDir, run);
 }
 
 function persistRun(reportsDir: string, run: ScoutSolveRun): ScoutState {
@@ -428,6 +733,7 @@ export function createScoutSolveRun(
     updatedAt: now,
     finishedAt: null,
     error: null,
+    logs: [{ at: now, stage: 'picked', message: `Randomly picked ${issue.repo}#${issue.number} (${issue.score}/100): ${issue.title}` }],
   };
   return { state: persistRun(reportsDir, run), run, alreadyRunning: false };
 }
@@ -436,7 +742,7 @@ export function createScoutSolveRun(
  * Execute a created solve run, persisting every stage transition so the
  * dashboard polling GET /advanced/scout shows real live progress.
  * Internal only: fetches the public issue, deep-researches, and stores a
- * draft proposal. No comment/fork/branch/PR is ever created externally.
+ * exact solution, then auto-comments after verification/dedupe/rate-limit.
  */
 export async function executeScoutSolveRun(
   reportsDir: string,
@@ -444,6 +750,7 @@ export async function executeScoutSolveRun(
   gateway: CoreAgentGateway,
   fetchFn: typeof fetch = fetch,
   token?: string,
+  opts: { env?: NodeJS.ProcessEnv; now?: number } = {},
 ): Promise<ScoutSolveRun | null> {
   const state = loadScoutState(reportsDir);
   const run = state.solveRun;
@@ -452,7 +759,7 @@ export async function executeScoutSolveRun(
   try {
     if (!issue) throw new Error('Picked issue is no longer in scout results; press Run scout again.');
     setStage(run, 'fetching', 'running', `Reading ${issue.repo}#${issue.number} from GitHub`);
-    persistRun(reportsDir, run);
+    logRun(reportsDir, run, 'fetching', `GET issue ${issue.repo}#${issue.number}`);
     const res = await fetchFn(`https://api.github.com/repos/${issue.repo}/issues/${issue.number}`, {
       headers: {
         Accept: 'application/vnd.github+json',
@@ -461,26 +768,56 @@ export async function executeScoutSolveRun(
       },
     });
     if (!res.ok) throw new Error(`GitHub issue fetch HTTP ${res.status}`);
-    const data = (await res.json()) as { body?: string };
-    setStage(run, 'fetching', 'done', `Issue body loaded (${(data.body ?? '').length} chars)`);
-    setStage(run, 'researching', 'running', `${issue.assignedAgent} researching root cause`);
-    setStage(run, 'planning', 'running', 'Drafting fix + test plan (empty plans are rejected and retried)');
+    const data = (await res.json()) as { body?: string; state?: string };
+    if (data.state && data.state !== 'open') throw new Error(`Issue is ${data.state}; refusing to comment.`);
+    setStage(run, 'fetching', 'done', `Issue open, body loaded (${(data.body ?? '').length} chars)`);
+    logRun(reportsDir, run, 'fetching', `Issue fetched: state=open, body=${(data.body ?? '').length} chars, labels=${issue.labels.join(', ') || 'none'}`);
+
+    setStage(run, 'grounding', 'running', `Reading real repo tree/files in ${issue.repo}`);
+    logRun(reportsDir, run, 'grounding', `Fetching ${issue.repo} default branch + recursive tree`);
+    persistRun(reportsDir, run);
+    const grounding = await fetchRepoGrounding(issue, data.body ?? '', fetchFn, token);
+    setStage(run, 'grounding', 'done', `${grounding.treePaths.length} real paths, read ${grounding.files.length} file(s) @ ${grounding.defaultBranch}`);
+    logRun(reportsDir, run, 'grounding', `Tree: ${grounding.treePaths.length} paths${grounding.truncated ? ' (truncated)' : ''}; read files: ${grounding.files.map((f) => f.path).join(', ')}`);
+
+    setStage(run, 'researching', 'running', `${issue.assignedAgent} solving the exact issue from real files`);
+    logRun(reportsDir, run, 'researching', `Solver attempt 1/3: exact solution grounded in ${grounding.files.length} file(s)`);
     persistRun(reportsDir, run);
     const proposal = await proposeSolution(reportsDir, issue, data.body ?? '', gateway, (attempt, gaps) => {
       if (attempt > 1) {
-        setStage(run, 'planning', 'running',
-          `Attempt ${attempt}/3 — previous draft rejected: ${gaps.join('; ').slice(0, 180)}`);
-        persistRun(reportsDir, run);
+        setStage(run, 'researching', 'running', `Attempt ${attempt}/3 — previous draft rejected: ${gaps.join('; ').slice(0, 180)}`);
+        logRun(reportsDir, run, 'researching', `Attempt ${attempt}/3 after rejection: ${gaps.join('; ')}`);
       }
-    });
-    if (!isRealProposal(proposal)) {
-      throw new Error('Solver proposal failed the reality gate (empty fix/test steps); no draft saved.');
-    }
-    // proposeSolution rewrote the state file; reload run object is ours,
-    // persistRun merges it back without dropping the new proposal.
+    }, grounding);
     setStage(run, 'researching', 'done', proposal.summary.slice(0, 160));
-    setStage(run, 'planning', 'done', `${proposal.fixPlan.length} fix step(s), ${proposal.testPlan.length} test step(s) drafted`);
-    setStage(run, 'approval', 'done', 'Draft ready below — nothing submitted. You approve, human submits.');
+    logRun(reportsDir, run, 'researching', `Exact solution drafted (${proposal.exactSolution.length} chars, ${proposal.fixPlan.length} fix steps, ${proposal.testPlan.length} test steps)`);
+
+    setStage(run, 'verifying', 'running', 'Checking every cited path exists in the real tree');
+    logRun(reportsDir, run, 'verifying', `Verifying files: ${proposal.filesToInspect.join(', ')}`);
+    persistRun(reportsDir, run);
+    const verifyGaps = proposalGaps(proposal, grounding);
+    if (verifyGaps.length > 0) {
+      setStage(run, 'verifying', 'failed', verifyGaps.join('; '));
+      logRun(reportsDir, run, 'verifying', `Verification FAILED: ${verifyGaps.join('; ')}`);
+      throw new Error(`Solver proposal failed grounded verification (${verifyGaps.join('; ')}); not commented.`);
+    }
+    setStage(run, 'verifying', 'done', `All ${proposal.filesToInspect.length} file(s) + ${proposal.evidence.length} evidence path(s) real; no placeholders`);
+    logRun(reportsDir, run, 'verifying', 'Verification passed: paths real, exact solution names a changed file, no placeholders');
+
+    setStage(run, 'approval', 'running', 'Dedupe check, then commenting directly on the issue…');
+    logRun(reportsDir, run, 'approval', 'Auto-comment gate: kill switch + rate limit + dedupe');
+    persistRun(reportsDir, run);
+    const auto = await maybeAutoCommentProposal(reportsDir, issue.url, fetchFn, token, {
+      ...opts,
+      onLog: (message) => logRun(reportsDir, run, 'approval', message),
+    });
+    setStage(run, 'approval', 'done',
+      auto.autoCommented || auto.proposal.status === 'commented'
+        ? `Commented directly: ${auto.proposal.commentUrl}`
+        : `Exact solution ready; not auto-commented — ${auto.reason}.`);
+    logRun(reportsDir, run, 'approval', auto.autoCommented || auto.proposal.status === 'commented'
+      ? `Comment live: ${auto.proposal.commentUrl}`
+      : `Not auto-commented: ${auto.reason}`);
     run.status = 'done';
     run.finishedAt = new Date().toISOString();
     run.error = null;
@@ -495,6 +832,7 @@ export async function executeScoutSolveRun(
       const current = run.stages.find((s) => s.status === 'pending');
       if (current) setStage(run, current.key, 'failed', message);
     }
+    run.logs = [...(run.logs ?? []), { at: new Date().toISOString(), stage: 'failed', message }].slice(-80);
     run.status = 'failed';
     run.error = message;
     run.finishedAt = new Date().toISOString();

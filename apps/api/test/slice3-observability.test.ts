@@ -209,6 +209,8 @@ describe('slice3: prompt-injection fencing (#130)', () => {
         return {
           data: {
             summary: 'A real summary of the scouted issue and the proposed fix direction.',
+            exactSolution: 'In src/handler.ts, propagate the caught error to the caller instead of swallowing it, so the failure is visible and handled by the existing error path with a regression test.',
+            evidence: [{ path: 'src/handler.ts', detail: 'the handler catches and drops the error before the caller sees it' }],
             rootCauseHypotheses: ['The handler drops the error before it reaches the caller'],
             filesToInspect: ['src/handler.ts'],
             fixPlan: ['Add a failing regression test first', 'Fix the handler to propagate the error'],
