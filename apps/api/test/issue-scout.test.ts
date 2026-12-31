@@ -7,6 +7,8 @@ import test from 'node:test';
 import { buildApp } from '../src/app.js';
 import {
   approveAndCommentProposal,
+  buildScoutSolverPrompt,
+  SCOUT_PROMPT_BUDGETS,
   createScoutSolveRun,
   executeScoutSolveRun,
   fetchRepoGrounding,
@@ -419,4 +421,61 @@ test('solver JSON failure on one candidate picks another eligible issue automati
   assert.equal(done?.number, 8);
   assert.ok((done?.logs ?? []).some((l) => l.stage === 'skipped'));
   assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+});
+
+
+test('solver prompt is hard-capped with relevant snippets, not whole files/tree', () => {
+  const [issue] = scoreScoutItems([item({ title: 'Turn spreadsheet paste cells into a table' })] as never);
+  const filler = Array.from({length: 500}, (_,i)=>`const unrelated${i} = ${i};`).join('\n');
+  const grounding = {
+    defaultBranch: 'main',
+    treePaths: Array.from({length: 500}, (_,i)=>`src/module-${i}.ts`).concat(['src/client/editor.ts']),
+    files: Array.from({length: 6}, (_,i)=>({
+      path: i === 0 ? 'src/client/editor.ts' : `src/module-${i}.ts`,
+      content: `${filler}\nexport function handleSpreadsheetPaste(cells: string[][]) { return makeTable(cells); }\n${filler}`,
+    })),
+    truncated: false,
+  };
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    const prompt = buildScoutSolverPrompt(issue, 'spreadsheet paste table '.repeat(500), grounding, attempt);
+    assert.ok(prompt.content.length <= SCOUT_PROMPT_BUDGETS[attempt-1].maxPromptChars, `${attempt}: ${prompt.content.length}`);
+    assert.equal(prompt.maxOutputTokens, SCOUT_PROMPT_BUDGETS[attempt-1].maxOutputTokens);
+    assert.match(prompt.content, /handleSpreadsheetPaste/);
+    assert.doesNotMatch(prompt.content, /src\/module-499\.ts/);
+  }
+});
+
+test('Groq 413 retries with progressively smaller prompt and output cap', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-413-retry-'));
+  const [issue] = scoreScoutItems([item()] as never);
+  const lengths: number[] = []; const caps: number[] = [];
+  let calls = 0;
+  const gateway = { generateJson: async (opts: any) => {
+    calls += 1; lengths.push(opts.messages[0].content.length); caps.push(opts.maxTokens);
+    if (calls < 3) throw new Error('All AI providers failed (Groq (.env)): Groq (.env): OpenAI-compatible API (413): Request too large for model');
+    return { data: goodDraft(), raw: { tokensIn: 1, tokensOut: 1 } };
+  } };
+  const grounding = { defaultBranch:'main', treePaths:['src/parser.ts'], files:[{path:'src/parser.ts', content:'parser '.repeat(3000)}], truncated:false };
+  const proposal = await proposeSolution(dir, issue, 'parser '.repeat(1000), gateway as never, undefined, grounding);
+  assert.equal(calls, 3);
+  assert.ok(lengths[0] > lengths[1] && lengths[1] > lengths[2], lengths.join(','));
+  assert.deepEqual(caps, [1800,1400,1000]);
+  assert.equal(proposal.filesToInspect[0], 'src/parser.ts');
+});
+
+test('persistent 413 on one candidate picks another eligible issue', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-413-skip-'));
+  const issues = scoreScoutItems([item(), item({number:8, html_url:'https://github.com/acme/lib/issues/8', title:'Second parser issue'})] as never);
+  fs.writeFileSync(path.join(dir,'issue-scout.json'), JSON.stringify({lastRunAt:new Date().toISOString(),query:'q',issues,proposals:[],error:null}));
+  const {run} = createScoutSolveRun(dir, () => 0);
+  const gateway = { generateJson: async (opts:any) => {
+    if (/Issue #7/.test(opts.messages[0].content)) throw new Error('All AI providers failed (Groq): API (413) Request too large');
+    return {data:goodDraft(), raw:{tokensIn:1,tokensOut:1}};
+  }};
+  const {fetchFn,calls} = mockGithub();
+  const done = await executeScoutSolveRun(dir, run!.id, gateway as never, fetchFn, 'test-token', {random:()=>0});
+  assert.equal(done?.status,'done');
+  assert.equal(done?.number,8);
+  assert.ok((done?.logs ?? []).some((l)=>l.stage==='skipped' && /too large|413/.test(l.message)));
+  assert.equal(calls.filter((c)=>c.method==='POST').length,1);
 });

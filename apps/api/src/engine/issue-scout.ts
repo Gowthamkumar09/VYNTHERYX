@@ -629,6 +629,129 @@ export const PROPOSAL_JSON_SCHEMA = {
   },
 } as const;
 
+
+/**
+ * Groq/free-tier request-size guard. The old prompt could send
+ * 6 files x 6000 chars + 400 tree paths + issue + 4096 output tokens,
+ * which Groq rejects with HTTP 413 before solving starts. Scout now
+ * builds a hard-capped prompt from relevant snippets only and shrinks
+ * further on every retry. Budgets are total user-message characters;
+ * estimated input tokens are ~chars/4 and output is capped separately.
+ */
+export const SCOUT_PROMPT_BUDGETS = [
+  { maxPromptChars: 12_000, maxOutputTokens: 1_800, maxFiles: 4, maxTreePaths: 80, maxIssueChars: 2_500 },
+  { maxPromptChars: 8_000, maxOutputTokens: 1_400, maxFiles: 3, maxTreePaths: 50, maxIssueChars: 1_800 },
+  { maxPromptChars: 5_500, maxOutputTokens: 1_000, maxFiles: 2, maxTreePaths: 30, maxIssueChars: 1_200 },
+  { maxPromptChars: 3_800, maxOutputTokens: 800, maxFiles: 2, maxTreePaths: 20, maxIssueChars: 800 },
+] as const;
+
+export function isRequestTooLargeError(message: string): boolean {
+  return /\b413\b|request too large|payload too large|context length|maximum context|too many tokens|input.*too (large|long)/i.test(message);
+}
+
+const SNIPPET_STOPWORDS = new Set([
+  'the','and','for','with','from','this','that','when','into','issue','fix','add','use','using','should','would','could','please','thanks','github','good','first','help','wanted','labelled','labeled','enhancement','feature','bug',
+]);
+
+function issueKeywords(issue: ScoutedIssue, issueBody: string): string[] {
+  const words = `${issue.title} ${issueBody}`.toLowerCase().match(/[a-z][a-z0-9_]{2,}/g) ?? [];
+  const counts = new Map<string, number>();
+  for (const w of words) if (!SNIPPET_STOPWORDS.has(w)) counts.set(w, (counts.get(w) ?? 0) + 1);
+  return [...counts.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).slice(0,40).map(([w])=>w);
+}
+
+/** Relevant windows around keyword hits, never a blind head slice. */
+export function relevantSnippet(content: string, keywords: string[], maxChars: number): string {
+  if (maxChars <= 0) return '';
+  if (content.length <= maxChars) return content;
+  const lines = content.split('\n');
+  const scores = lines.map((line, idx) => {
+    const lower = line.toLowerCase();
+    let score = 0;
+    for (const w of keywords) if (lower.includes(w)) score += w.length > 5 ? 3 : 2;
+    if (/^\s*(export\s+)?(async\s+)?(function|class|interface|type|const|let|var)\b/.test(line)) score += 1;
+    if (/^\s*(import|#include|using|package)\b/.test(line)) score += 0.5;
+    return { idx, score };
+  });
+  const hits = scores.filter((x)=>x.score>0).sort((a,b)=>b.score-a.score || a.idx-b.idx).slice(0,8);
+  const ranges: Array<[number,number]> = [];
+  if (hits.length === 0) ranges.push([0, Math.min(lines.length - 1, 80)]);
+  for (const hit of hits) ranges.push([Math.max(0, hit.idx - 6), Math.min(lines.length - 1, hit.idx + 10)]);
+  ranges.sort((a,b)=>a[0]-b[0]);
+  const merged: Array<[number,number]> = [];
+  for (const r of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1] + 2) last[1] = Math.max(last[1], r[1]);
+    else merged.push([...r]);
+  }
+  let out = '';
+  for (const [start,end] of merged) {
+    const chunk = `// lines ${start + 1}-${end + 1}\n${lines.slice(start,end+1).join('\n')}`;
+    const next = out ? `${out}\n...\n${chunk}` : chunk;
+    if (next.length > maxChars) {
+      const room = maxChars - out.length - 5;
+      if (room > 120) out = `${out}${out ? '\n...\n' : ''}${chunk.slice(0, room)}`;
+      break;
+    }
+    out = next;
+  }
+  return out.slice(0, maxChars);
+}
+
+export function buildScoutSolverPrompt(
+  issue: ScoutedIssue,
+  issueBody: string,
+  grounding: RepoGrounding | null | undefined,
+  attempt: number,
+  retryNote = '',
+): { content: string; maxOutputTokens: number; estimatedInputTokens: number; budgetChars: number } {
+  const budget = SCOUT_PROMPT_BUDGETS[Math.min(Math.max(attempt,1), SCOUT_PROMPT_BUDGETS.length) - 1];
+  const keywords = issueKeywords(issue, issueBody);
+  const selected = (grounding?.files ?? []).slice(0, budget.maxFiles);
+  const relevantPaths = grounding ? [...new Set([
+    ...selected.map((f)=>f.path),
+    ...grounding.treePaths.filter((path)=>keywords.some((w)=>path.toLowerCase().includes(w))),
+    ...grounding.treePaths.filter((path)=>/(^|\/)(test|tests|spec|__tests__)(\/|\.)|readme|contributing/i.test(path)),
+  ])].slice(0, budget.maxTreePaths) : [];
+
+  const build = (fileChars: number, treeChars: number, issueChars: number) => {
+    const perFile = selected.length ? Math.max(350, Math.floor(fileChars / selected.length)) : 0;
+    const tree = relevantPaths.join('\n').slice(0, treeChars);
+    const files = selected.map((f)=>`--- ${f.path} (relevant snippets) ---\n${relevantSnippet(f.content, keywords, perFile)}`).join('\n\n');
+    return `Repo: ${issue.repo}\nIssue #${issue.number}\nURL: ${issue.url}\n\n` +
+      fenceUntrustedContent(
+        `github-issue:${issue.repo}#${issue.number}`,
+        `Title: ${issue.title}\nLabels: ${issue.labels.join(', ')}\n\n${issueBody.slice(0, issueChars)}`,
+        issueChars + 500,
+      ) +
+      (grounding ? '\n\n' + fenceUntrustedContent(
+        `github-repo:${issue.repo}@${grounding.defaultBranch}`,
+        `Relevant real paths (${relevantPaths.length} shown of ${grounding.treePaths.length}; cite only shown/selected paths):\n${tree}\n\nSelected real file snippets:\n${files}`,
+        treeChars + fileChars + 500,
+      ) : '') + retryNote.slice(0, 700);
+  };
+
+  // Reserve room for fences/retry text, then shrink deterministically
+  // until the complete user message is inside the hard budget.
+  let fileChars = Math.floor(budget.maxPromptChars * 0.52);
+  let treeChars = Math.floor(budget.maxPromptChars * 0.14);
+  let issueChars = Math.min(budget.maxIssueChars, Math.floor(budget.maxPromptChars * 0.18));
+  let content = build(fileChars, treeChars, issueChars);
+  while (content.length > budget.maxPromptChars && (fileChars > 700 || treeChars > 300 || issueChars > 400)) {
+    fileChars = Math.max(700, Math.floor(fileChars * 0.75));
+    treeChars = Math.max(300, Math.floor(treeChars * 0.75));
+    issueChars = Math.max(400, Math.floor(issueChars * 0.8));
+    content = build(fileChars, treeChars, issueChars);
+  }
+  if (content.length > budget.maxPromptChars) content = content.slice(0, budget.maxPromptChars);
+  return {
+    content,
+    maxOutputTokens: budget.maxOutputTokens,
+    estimatedInputTokens: Math.ceil(content.length / 4),
+    budgetChars: budget.maxPromptChars,
+  };
+}
+
 export async function proposeSolution(
   reportsDir: string,
   issue: ScoutedIssue,
@@ -648,51 +771,35 @@ export async function proposeSolution(
         'hypothesis, 1 file/area to inspect, 2 concrete fix steps, 1 test step, 1 risk. No placeholders.'
       : '';
     let data: ProposalDraft;
+    const prompt = buildScoutSolverPrompt(issue, issueBody, grounding, attempt, retryNote);
     try {
       ({ data } = await gateway.generateJson<ProposalDraft>({
       temperature: 0.2,
-      maxTokens: 4096,
+      maxTokens: prompt.maxOutputTokens,
       timeoutMs: 60_000,
       systemInstruction:
-        'You are the VYNTHERYX Solver Agent. Solve this exact external GitHub issue using ONLY the real repo tree/files provided. ' +
+        'You are the VYNTHERYX Solver Agent. Solve this exact external GitHub issue using ONLY the real repo paths/snippets provided. ' +
         'exactSolution must be the concrete solution a maintainer can apply: name the real file(s), the exact code/logic change (include a code snippet when code changes), and the resulting behaviour. ' +
-        'filesToInspect and evidence paths MUST be copied exactly from the provided tree; invented paths are rejected. ' +
+        'filesToInspect and evidence paths MUST be copied exactly from the provided paths; invented paths are rejected. ' +
         'If a new test file is needed, say create it in exactSolution/fixPlan but do NOT list it in filesToInspect/evidence. ' +
-        'Be internally consistent (e.g. do not claim both inclusive and exclusive edge behaviour). ' +
-        'Every JSON section is required and must contain real specific steps — empty arrays are rejected. ' +
-        'The plan must include a failing-test-first step and must be small enough for one quality PR. ' +
-        'Return COMPACT valid JSON only: escape every quote and newline inside strings, no raw line breaks in strings, no trailing commas, keep strings short. ' +
+        'Be internally consistent. Every JSON section is required with real specific steps; empty arrays are rejected. ' +
+        'Include a failing-test-first step and keep the change small enough for one quality PR. ' +
+        'Return COMPACT valid JSON only: escape quotes/newlines, no trailing commas, keep strings short. ' +
         UNTRUSTED_CONTENT_RULE +
         ' Output JSON only matching the schema.',
-      messages: [{
-        role: 'user',
-        // External issue text is untrusted data, fenced with a random
-        // nonce; the retry note is operator-side and stays outside.
-        content:
-          `Repo: ${issue.repo}\nIssue #${issue.number}\nURL: ${issue.url}\n\n` +
-          fenceUntrustedContent(
-            `github-issue:${issue.repo}#${issue.number}`,
-            `Title: ${issue.title}\nLabels: ${issue.labels.join(', ')}\n\n${issueBody}`,
-            6000,
-          ) +
-          (grounding
-            ? '\n\n' + fenceUntrustedContent(
-                `github-repo:${issue.repo}@${grounding.defaultBranch}`,
-                `Real file tree (${grounding.treePaths.length} files${grounding.truncated ? ', truncated by GitHub' : ''}):\n` +
-                grounding.treePaths.slice(0, 400).join('\n') +
-                '\n\nSelected real file contents:\n' +
-                grounding.files.map((f) => `--- ${f.path} ---\n${f.content}`).join('\n\n'),
-                30000,
-              )
-            : '') +
-          retryNote,
-      }],
+      messages: [{ role: 'user', content: prompt.content }],
         jsonSchema: PROPOSAL_JSON_SCHEMA as unknown as Record<string, unknown>,
       }));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // Malformed/schema-breaking model JSON must not kill the run:
-      // record it as a gap and retry with a stricter compact-JSON note.
+      // 413/context-too-large: next attempt uses the next smaller
+      // hard budget (fewer files/snippets/tree paths/output tokens).
+      // Gateway provider fallback already ran inside generateJson.
+      if (isRequestTooLargeError(message)) {
+        gaps = [`provider rejected request as too large; retrying with smaller grounded context (${SCOUT_PROMPT_BUDGETS[Math.min(attempt, SCOUT_PROMPT_BUDGETS.length - 1)].maxPromptChars} chars max)`];
+        continue;
+      }
+      // Malformed/schema-breaking model JSON must not kill the run.
       if (!/json|schema/i.test(message)) throw err;
       gaps = [`model returned malformed JSON (${message.slice(0, 160)}); reply with compact valid JSON only, escaped quotes/newlines, shorter strings`];
       continue;
@@ -912,7 +1019,7 @@ export async function executeScoutSolveRun(
         }, grounding);
       } catch (err) {
         const m = err instanceof Error ? err.message : String(err);
-        if (/empty\/incomplete proposal|malformed JSON|did not return valid JSON|schema/i.test(m)) {
+        if (/empty\/incomplete proposal|malformed JSON|did not return valid JSON|schema|request too large|\b413\b|context length|too many tokens/i.test(m)) {
           throw new Error(`SKIP_ISSUE: solver could not produce a valid grounded proposal for this issue (${m})`);
         }
         throw err;
