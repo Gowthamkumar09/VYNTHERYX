@@ -13,6 +13,7 @@ import {
   type HealthResponse,
 } from './lib/api';
 import { CommandCenterPage } from './pages/CommandCenterPage';
+import { t } from './lib/i18n';
 
 // Speed: only the default Command Center ships in the first bundle. Every
 // other page (and the markdown renderer they pull in) loads on first visit.
@@ -277,7 +278,7 @@ export function App() {
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[#00e5a0] focus:text-black focus:text-sm focus:font-semibold"
       >
-        Skip to main content
+        {t('skipToMain')}
       </a>
       <Sidebar
         activeSection={section}

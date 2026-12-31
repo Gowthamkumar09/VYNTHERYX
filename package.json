@@ -18,7 +18,11 @@
     "coverage": "node scripts/coverage.mjs",
     "db:backup-drill": "node scripts/db-backup-drill.mjs",
     "test:applications": "node scripts/run-application-tests.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "loadtest": "node scripts/load-test.mjs",
+    "visual:regression": "node scripts/visual-regression.mjs",
+    "test:mutation": "node scripts/mutation-test.mjs",
+    "retention": "node scripts/retention.mjs"
   },
   "engines": {
     "node": ">=20"

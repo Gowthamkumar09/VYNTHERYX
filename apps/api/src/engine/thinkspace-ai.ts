@@ -9,6 +9,7 @@ import type {
 } from '@vyntheryx/shared';
 import type { ModelGateway } from '../ai/gateway.js';
 import type { VyntheryxStore } from '../db/repositories.js';
+import { fenceOperatorInput, OPERATOR_INPUT_RULE } from '../security/prompt-fencing.js';
 
 interface GeneratedGraphExpansion {
   rationale: string;
@@ -95,10 +96,14 @@ export class ThinkSpaceAI {
         (e) =>
           `- ${e.sourceNodeId} --(${e.relation}: ${e.label})--> ${e.targetNodeId}`,
       ),
-      params.instruction ? `\nUser Instruction: ${params.instruction}` : '',
     ]
       .filter(Boolean)
       .join('\n');
+    // Node/title/description text may be pasted third-party content:
+    // fence it as data; the operator's own instruction stays outside.
+    const fencedContext =
+      fenceOperatorInput('thinkspace-nodes', contextSummary) +
+      (params.instruction ? `\n\nOperator instruction: ${params.instruction}` : '');
 
     const anchorX =
       selectedNodes.reduce((acc, n) => acc + n.x, 0) / selectedNodes.length;
@@ -114,8 +119,8 @@ export class ThinkSpaceAI {
         model: params.model,
         temperature: 0.25,
         systemInstruction:
-          'You are VYNTHERYX ThinkSpace Synthesizer. Merge the selected reasoning nodes and their edge relationships into a single authoritative Synthesis node.',
-        messages: [{ role: 'user', content: contextSummary }],
+          OPERATOR_INPUT_RULE + ' You are VYNTHERYX ThinkSpace Synthesizer. Merge the selected reasoning nodes and their edge relationships into a single authoritative Synthesis node.',
+        messages: [{ role: 'user', content: fencedContext }],
         jsonSchema: {
           type: 'object',
           properties: {
@@ -177,8 +182,8 @@ export class ThinkSpaceAI {
       providerId: params.providerId,
       model: params.model,
       temperature: params.action === 'critique' ? 0.3 : 0.5,
-      systemInstruction: modeInstruction,
-      messages: [{ role: 'user', content: contextSummary }],
+      systemInstruction: OPERATOR_INPUT_RULE + ' ' + modeInstruction,
+      messages: [{ role: 'user', content: fencedContext }],
       jsonSchema: {
         type: 'object',
         properties: {
@@ -294,14 +299,14 @@ export class ThinkSpaceAI {
 7. "The Risk Analyst" (security, reliability & operational failures)
 8. "The Final Decision Agent" (consolidates findings & recommends one concrete direction)
 
-Return rigorous, specific, non-generic JSON matching the schema. Feasibility scores are 0-100.`,
+Return rigorous, specific, non-generic JSON matching the schema. Feasibility scores are 0-100. ${OPERATOR_INPUT_RULE}`,
       messages: [
         {
           role: 'user',
-          content: [
+          content: fenceOperatorInput('thinkspace-idea', [
             `Raw Idea / Problem Statement:\n${params.idea}`,
             params.constraints ? `\nConstraints:\n${params.constraints}` : '',
-          ].join('\n'),
+          ].join('\n')),
         },
       ],
       jsonSchema: {

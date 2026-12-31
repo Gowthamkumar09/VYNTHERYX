@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#050506"/>
+  <circle cx="600" cy="255" r="150" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="2"/>
+  <circle cx="600" cy="255" r="118" fill="none" stroke="#00e5a0" stroke-opacity="0.7" stroke-width="2" stroke-dasharray="6 10"/>
+  <path d="M545 185 L585 185 L600 255 L590 285 Z" fill="#ffffff"/>
+  <path d="M655 185 L620 185 L600 255 L612 285 Z" fill="#c9ccd4"/>
+  <path d="M600 292 L612 312 L600 332 L588 312 Z" fill="#00e5a0"/>
+  <text x="600" y="470" text-anchor="middle" fill="#ffffff" font-family="Georgia, serif" font-size="72" letter-spacing="14">VYNTHERYX</text>
+  <text x="600" y="525" text-anchor="middle" fill="#9ca3af" font-family="system-ui, sans-serif" font-size="26">25-agent autonomous AI software engineering organisation</text>
+  <text x="600" y="565" text-anchor="middle" fill="#00e5a0" font-family="monospace" font-size="20">Fake-done is mechanically blocked</text>
+</svg>

@@ -151,7 +151,9 @@ test('index.html carries OG/Twitter/canonical meta (roadmap #106)', () => {
 test('app shell has keyboard skip link to main content (a11y #99)', () => {
   const app = read('src/App.tsx');
   assert.match(app, /href="#main-content"/);
-  assert.match(app, /Skip to main content/);
+  // Slice 5 i18n: label comes from the dictionary (en default).
+  assert.match(app, /t\('skipToMain'\)/);
+  assert.match(read('src/lib/i18n.ts'), /Skip to main content/);
   assert.match(app, /<main id="main-content" tabIndex=\{-1\}/);
   assert.match(app, /sr-only focus:not-sr-only/);
 });

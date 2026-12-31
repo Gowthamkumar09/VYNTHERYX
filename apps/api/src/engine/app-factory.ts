@@ -11,6 +11,7 @@ import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
 import { buildChildEnv } from '../security/child-env.js';
+import { fenceOperatorInput, OPERATOR_INPUT_RULE } from '../security/prompt-fencing.js';
 import {
   collectLocalExistingApps,
   DuplicateAppError,
@@ -589,6 +590,7 @@ Mandatory files:
         languageSpec,
         'Include "vyntheryx.meta.json" declaring { "createdBy": "VYNTHERYX AI", "language": "...", "name": "...", "category": "..." }.',
         'Keep "readmeMarkdown" concise (<400 chars — VYNTHERYX automatically expands all 21 documentation sections) and keep every generated code file clean and valid JSON.',
+        OPERATOR_INPUT_RULE,
         'Honesty rule: "keyFeatures", "description" and "apiDocumentation" must name ONLY behaviour implemented in the generated source files. No pipelines, fine-tuning, perception or distributed claims unless that code exists.',
         'Tests must contain at least 3 real assertions on behaviour (happy path + edge/error), never trivial assert-true.',
         'Provide "exampleCommand" (one runnable command) and "exampleOutput" (its real expected output).',
@@ -598,14 +600,12 @@ Mandatory files:
       messages: [
         {
           role: 'user',
-          content: [
+          content: fenceOperatorInput('app-factory-build-request', [
             `Build Request: ${input.prompt}`,
             `Category: ${input.category}`,
             requestedLang !== 'auto' ? `Required Language: ${requestedLang}` : '',
             input.appName ? `Requested App Name: ${input.appName}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n'),
+          ].filter(Boolean).join('\n')),
         },
       ],
       jsonSchema: {

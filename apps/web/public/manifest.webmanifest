@@ -1,0 +1,14 @@
+{
+  "name": "VYNTHERYX — Infinite Engineering",
+  "short_name": "VYNTHERYX",
+  "description": "Autonomous AI software engineering organisation of 25 specialist agents.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#050506",
+  "theme_color": "#050506",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/og.svg", "sizes": "1200x630", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

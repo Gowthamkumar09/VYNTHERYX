@@ -65,6 +65,55 @@ export interface AppRepoConfig {
   approvedSlugs?: string[];
 }
 
+export type OperatorRole = 'viewer' | 'operator' | 'admin';
+export interface OperatorAccount { name: string; role: OperatorRole; token: string }
+
+/** Parse VYNTHERYX_OPERATOR_ACCOUNTS; malformed entries are dropped, never guessed. */
+export function parseOperatorAccounts(raw: string | undefined): OperatorAccount[] {
+  const out: OperatorAccount[] = [];
+  for (const entry of (raw || '').split(';')) {
+    const parts = entry.split('|');
+    if (parts.length !== 3) continue;
+    const [name, role, token] = parts.map((x) => x.trim());
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(name)) continue;
+    if (role !== 'viewer' && role !== 'operator' && role !== 'admin') continue;
+    if (token.length < 12) continue; // scoped tokens must not be guessable-short
+    if (out.some((a) => a.name === name)) continue;
+    out.push({ name, role, token });
+  }
+  return out;
+}
+
+/**
+ * Fail-fast config validation (#64): every malformed value is listed at
+ * once instead of booting into a half-broken state. Only malformed
+ * values fail; optional-but-absent secrets stay a health/auth concern
+ * (production already fails closed without an operator token).
+ */
+export function validateConfig(config: AppConfig): string[] {
+  const issues: string[] = [];
+  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) issues.push(`port out of range: ${config.port}`);
+  for (const origin of config.corsOrigins) {
+    try { const u = new URL(origin); if (!['http:', 'https:'].includes(u.protocol)) issues.push(`cors origin not http(s): ${origin}`); }
+    catch { issues.push(`cors origin is not a URL: ${origin}`); }
+  }
+  const urls: Array<[string, string]> = [
+    ['groqBaseUrl', config.envProviders.groqBaseUrl], ['openaiBaseUrl', config.envProviders.openaiBaseUrl],
+    ['ollamaBaseUrl', config.envProviders.ollamaBaseUrl], ['alertWebhookUrl', config.alertWebhookUrl],
+    ['otlpEndpoint', config.otlpEndpoint],
+  ];
+  for (const [name, value] of urls) {
+    if (!value) continue;
+    try { const u = new URL(value); if (!['http:', 'https:'].includes(u.protocol)) issues.push(`${name} not http(s)`); }
+    catch { issues.push(`${name} is not a valid URL`); }
+  }
+  if (config.scheduler.dailyHourIst < 0 || config.scheduler.dailyHourIst > 23) issues.push('scheduler.dailyHourIst out of range');
+  if (config.scheduler.dailyMinuteIst < 0 || config.scheduler.dailyMinuteIst > 59) issues.push('scheduler.dailyMinuteIst out of range');
+  const names = new Set<string>();
+  for (const a of config.operatorAccounts) { if (names.has(a.name)) issues.push(`duplicate operator account: ${a.name}`); names.add(a.name); }
+  return issues;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   isProduction: boolean;
@@ -87,6 +136,16 @@ export interface AppConfig {
    * closed for everyone until it is set.
    */
   apiToken: string;
+  /**
+   * Extra named operator accounts (#135/#136 RBAC), from
+   * VYNTHERYX_OPERATOR_ACCOUNTS="name|role|token;name2|viewer|token2".
+   * Roles: viewer (read-only), operator (writes), admin (all).
+   * The primary apiToken is always account "operator" with admin.
+   * Tokens are never logged or returned by any route.
+   */
+  operatorAccounts: OperatorAccount[];
+  /** Opt-in OTLP/HTTP traces endpoint (#82); empty = no export. */
+  otlpEndpoint: string;
   /** Allowed CORS origins. Defaults to local dev origins. */
   corsOrigins: string[];
   scheduler: SchedulerConfig;
@@ -193,7 +252,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       parseIntEnv(process.env.VYNTHERYX_JOB_GAP_SECONDS, 60, 0, 3600) * 1000,
   };
 
-  return {
+  const config: AppConfig = {
     nodeEnv,
     isProduction,
     port,
@@ -221,6 +280,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       (process.env.VYNTHERYX_GITHUB_PAT || '').trim() ||
       '',
     apiToken: process.env.VYNTHERYX_API_TOKEN || '',
+    operatorAccounts: parseOperatorAccounts(process.env.VYNTHERYX_OPERATOR_ACCOUNTS),
+    otlpEndpoint: (process.env.VYNTHERYX_OTLP_ENDPOINT || '').trim(),
     corsOrigins: corsOrigins.length
       ? corsOrigins
       : [
@@ -287,4 +348,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     },
     ...overrides,
   };
+  const issues = validateConfig(config);
+  if (issues.length) throw new Error(`Invalid configuration:\n- ${issues.join('\n- ')}`);
+  return config;
 }

@@ -12,6 +12,7 @@ import { DuplicateAppError } from './app-dedupe.js';
 import { alwaysOnTick } from './always-on.js';
 import { FailureAlerter } from './failure-alert.js';
 import { logEvent } from '../observability.js';
+import { fenceOperatorInput, OPERATOR_INPUT_RULE } from '../security/prompt-fencing.js';
 
 interface DailyIdeaProposal {
   appName: string;
@@ -388,11 +389,11 @@ export class DailyAutonomousScheduler {
         const ideaRes = await this.gateway.generateJson<DailyIdeaProposal>({
           temperature: 0.6,
           systemInstruction:
-            'You are VYNTHERYX Idea Intelligence Agent running the daily 06:00 AM IST autonomous mission. Propose one practical, unique, useful software application not duplicating existing applications.',
+            OPERATOR_INPUT_RULE + ' You are VYNTHERYX Idea Intelligence Agent running the daily 06:00 AM IST autonomous mission. Propose one practical, unique, useful software application not duplicating existing applications.',
           messages: [
             {
               role: 'user',
-              content: `Existing applications in portfolio: [${existingNames || 'none'}].\nGenerate one new high-utility web application idea.`,
+              content: fenceOperatorInput('scheduler-existing-apps', `Existing applications in portfolio: [${existingNames || 'none'}]`) + '\nGenerate one new high-utility web application idea.',
             },
           ],
           jsonSchema: {

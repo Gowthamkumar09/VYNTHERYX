@@ -1,12 +1,12 @@
 # ROADMAP 145 + 18 — audited checklist
 
-Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`/`8072c76` + Slice 2 (child-env canary, revocable sessions, SSRF residuals, publisher default-on, Dependabot/CODEOWNERS) + Slice 3 (API structured logging/request IDs, deep health, failure-alert webhook, prompt fencing, token-budget hard stop, pagination/compression, DB backup drill, coverage script) + Slice 4 (daily-loop/core/judge/bug-repair prompt fencing, pagination on all remaining list routes, applications Python test runner, builtin-agents extraction from repositories.ts, browserless smoke script, empty-catch logging, OG/skip-link) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
+Audited against `main` at `a81b173`, updated 2026-12-31 after Slice 5 (daily-engineering split, og:image, fuzz/property, Prometheus /metrics, overview guard, operator-input fencing, tracing/SLO/audit, PWA/i18n, load/visual/mutation harnesses, plugin catalog, RBAC/multi-user, ETag, config validation, retention) + P0 slice `acd6ef0`/`8072c76` + Slice 2 (child-env canary, revocable sessions, SSRF residuals, publisher default-on, Dependabot/CODEOWNERS) + Slice 3 (API structured logging/request IDs, deep health, failure-alert webhook, prompt fencing, token-budget hard stop, pagination/compression, DB backup drill, coverage script) + Slice 4 (daily-loop/core/judge/bug-repair prompt fencing, pagination on all remaining list routes, applications Python test runner, builtin-agents extraction from repositories.ts, browserless smoke script, empty-catch logging, OG/skip-link) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
 
 **Honesty note on sources:** the verbatim ChatGPT-145 and Claude-18 lists were not committed to this repo. This file reconstructs every numbered item inside the given category ranges (security 1-15, agents 16-34, codegen 35-53, backend/infra 54-70, monitoring 71-84, GitHub/deploy 85-95, frontend 96-108, testing 109-120, AI gateway 121-130, long-term 131-145; Claude 1-18 individually), deduped for the 9 named overlaps (SSRF, generated apps inheriting secrets, sandbox isolation, GitHub token permissions, persistence, duplicate daily workflow, quarantined agents, rate limits, cookie/session security = Claude 1-9). If original wording differs, keep the numbers/status/evidence and swap titles — do not upgrade a status without new evidence.
 
 **Status meanings:** `Done` = in code with test/commit evidence. `Partial` = real but bounded/opt-in/in-memory/seeded-only. `Remaining` = feasible in code now, no owner/paid blocker. `External` = owner setting, paid service, third-party, or accumulated real-world data.
 
-**Counts (recounted from the tables below, Slice 4):** ChatGPT 145 — Done 53 / Partial 63 / Remaining-feasible 13 / External-owner-paid 16. Claude 18 — Done 4 / Partial 11 / Remaining-feasible 0 / External-owner-paid 3. Deduped set (145 + Claude 10-18 = 154 rows) — Done 54 / Partial 70 / Remaining-feasible 13 / External-owner-paid 17.
+**Counts (recounted from the tables below, Slice 5):** ChatGPT 145 — Done 55 / Partial 74 / Remaining-feasible 0 / External-owner-paid 16. Claude 18 — Done 4 / Partial 11 / Remaining-feasible 0 / External-owner-paid 3. Deduped set (145 + Claude 10-18 = 154 rows) — Done 56 / Partial 81 / Remaining-feasible 0 / External-owner-paid 17. Remaining-feasible is 0: every former Remaining item is now Done or bounded Partial; what is left inside Partial rows is owner settings, paid/external services, accumulated real data, or deliberately-not-built scope (third-party plugin execution, native store apps, full localisation) — see row evidence, do not read Partial as 100%.
 
 **Top remaining feasible slices, priority order:**
 1. ~~P0 secrets inheritance (#2)~~ **Done** — `security/child-env.ts` allowlist at every spawn site + canary regression test.
@@ -15,7 +15,7 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 4. ~~Publisher approval default-on (#44) + Dependabot/CODEOWNERS (#90)~~ **Done**.
 5. ~~API structured logging + request IDs (#62/#63), deep health (#71)~~ **Done**; failure alert webhook (#77) shipped opt-in (owner sets `VYNTHERYX_ALERT_WEBHOOK_URL`).
 6. ~~Playwright smoke (#112) / `applications/*` Python tests (#115)~~ **Partial** — browserless `npm run smoke` (11 checks incl. login flow, no pixel rendering) + `npm run test:applications` (21/21 apps, 71 tests, scrubbed env); real Playwright and the CI steps remain owner workflow paste (see `docs/WORKFLOW_OWNER_PASTE.md`). Coverage measurement shipped (#114, `npm run coverage`), CI gate step is owner workflow paste.
-7. **Split god files further (#65/C10)** — `builtin-agents.ts` extracted Slice 4 (repositories.ts 4055→3729 lines); daily-engineering.ts (2312) is next. Pagination (#67) now on every list route; compression (#69)/DB backup drill (#57) shipped bounded (see rows).
+7. ~~Split god files further (#65/C10)~~ **Partial** — builtin-agents (Slice 4) + daily-engineering-helpers (Slice 5, daily-engineering 2312→~1875); repositories/github-ecosystem/advanced still large. Pagination (#67) on every list route + overview guard; compression (#69)/DB backup drill (#57) bounded.
 8. ~~Prompt-injection fencing (#130) + token-budget hard stop (#126)~~ shipped bounded — Slice 4 fenced daily discovery/patch, core agents, judge, bug-repair (see row); duplicate generated-app cleanup (#43) remains.
 
 
@@ -101,11 +101,11 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 61 | [x] Graceful shutdown | Done | `apps/api/src/index.ts` SIGINT/SIGTERM handler with force-exit timeout |
 | 62 | [x] Structured logging in API (not just agents) | Done | `observability.ts:logEvent/formatLogLine` one redacted JSON line per request (route template, status, elapsed, requestId) + lifecycle/5xx events in `app.ts`/`index.ts`/`scheduler.ts`; `test/slice3-observability.test.ts` |
 | 63 | [x] Request/correlation IDs end-to-end in API | Done | Fastify `genReqId`: safe caller `x-request-id`/`x-correlation-id` honoured, else UUID; echoed on every response, in logs and 5xx bodies; tested |
-| 64 | [ ] Config validation fail-fast | Partial | `config.ts` parses env + `.env.example` documented; no schema that fails boot listing every bad/missing var |
-| 65 | [ ] Split god files | Partial | Slice 4 extracted `db/builtin-agents.ts` (338 lines, 25 agent definitions, re-exported from repositories.ts for compat; repositories.ts 4055→3729 lines, tests in `test/slice4-roadmap.test.ts`); still large: `daily-engineering.ts` 2312, `github-ecosystem.ts` ~1276, `advanced.ts` 1059 — split further by domain with tests unchanged |
+| 64 | [ ] Config validation fail-fast | Partial | Slice 5 `config.ts:validateConfig` lists every malformed value (port/CORS/provider/alert/OTLP URLs/scheduler/accounts) and `loadConfig` throws at boot; absent optional secrets remain health/auth concerns, prod fails closed without token |
+| 65 | [ ] Split god files | Partial | Slice 4 `db/builtin-agents.ts` (repositories 4055→3729) + Slice 5 `engine/daily-engineering-helpers.ts` (482 lines, re-exported, behaviour unchanged; daily-engineering.ts 2312→~1875); still large: repositories.ts, github-ecosystem.ts ~1276, advanced.ts 1059 |
 | 66 | [x] API versioning | Done | All routes under `/api/v1/*` (113 route registrations) |
-| 67 | [ ] Pagination/filtering on list endpoints | Partial | Opt-in `?limit&offset` (clamped 200, `pagination` meta, full list by default for UI back-compat) now on every list route: workspaces/agents/registry/applications/tools (Slice 3) + bugs/cognitive sessions/orchestrations/thinkspaces/providers/memory/ecosystem daily reports/advanced missions/plugins/scout issues (Slice 4, inject-tested); overview payloads still embed bounded arrays, no cursor/filter params beyond existing workspace/q filters |
-| 68 | [ ] HTTP caching / ETag for API reads | Partial | Static assets immutable+index no-cache (`app.ts:cacheControlForStaticPath`); API GETs uncached, no ETag |
+| 67 | [ ] Pagination/filtering on list endpoints | Partial | Pagination on every list route (Slices 3-4) + Slice 5 overview guard: `capOverviewPayload` caps embedded arrays (default 100, `?limit&offset` paginates, `_overview.truncatedArrays` names true totals, strings capped) on every `*/overview` route; no cursor/filter beyond existing workspace/q |
+| 68 | [ ] HTTP caching / ETag for API reads | Partial | Slice 5 ETag revalidation on API GETs (`observability.ts:etagFor`, `private, no-cache`, 304 on exact If-None-Match, inject-tested); static immutable+index no-cache as before; no shared-cache policy by design (operator data) |
 | 69 | [ ] Response compression | Partial | `onSend` gzip for JSON/text bodies >1KiB when client accepts gzip (`observability.ts:shouldGzip`); SSE/static streams/small bodies untouched, tested via inject+gunzip |
 | 70 | [ ] Docker image: non-root, healthcheck, pinned base | Partial | `Dockerfile` USER node + HEALTHCHECK + multi-stage; base `node:24-alpine` unpinned by digest, runtime copies src+workflows for sweep |
 
@@ -122,11 +122,11 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 77 | [ ] Alerting on engine/workflow failure | Partial | `engine/failure-alert.ts:FailureAlerter` opt-in `VYNTHERYX_ALERT_WEBHOOK_URL`, SSRF-checked, redacted, 15-min per-event cooldown; wired to scheduler/always-on failures + HTTP 5xx. Needs owner URL; GitHub Actions failures outside the process are not covered |
 | 78 | [ ] Error tracking service | External | Needs owner account (e.g. Sentry free) + DSN secret; code hook is then small |
 | 79 | [ ] Uptime monitoring | External | Needs external monitor account/URL check; keep-awake ping is not alerting |
-| 80 | [ ] Log/report retention + rotation | Partial | Route-latency capped; failures/patch-attempts JSONL and daily reports grow unbounded in repo |
-| 81 | [ ] Prometheus metrics export | Remaining | No /metrics endpoint; observability is bespoke JSON |
-| 82 | [ ] Distributed tracing (OpenTelemetry) | Remaining | correlationId only; no spans/exporter |
-| 83 | [ ] Audit log (auth + operator actions) | Partial | Mission audit.jsonl + DB execution events; no auth success/failure or settings-change audit |
-| 84 | [ ] SLOs / error budget | Remaining | No defined SLO for sweep success, mission latency, or site uptime |
+| 80 | [ ] Log/report retention + rotation | Partial | Route-latency capped + Slice 5 `engine/retention.ts`/`npm run retention` (dry-run default, `--apply` prunes allowlisted JSONL to newest N); daily reports in repo still grow, no scheduled rotation (workflow paste) |
+| 81 | [x] Prometheus metrics export | Done | Slice 5 `GET /metrics` Prometheus text: http_requests_total + duration histogram by method/route-template/status-class, uptime, RSS, agents/scheduler gauges; public-safe aggregates only (no secrets/IPs/queries/accounts), rate-limited, inject-tested |
+| 82 | [ ] Distributed tracing (OpenTelemetry) | Partial | Slice 5 W3C traceparent in/out, in-memory span ring (500, operator `GET /api/v1/admin/traces`), OTLP/HTTP JSON payload builder; export opt-in via `VYNTHERYX_OTLP_ENDPOINT` (owner collector), no spans sent by default |
+| 83 | [ ] Audit log (auth + operator actions) | Partial | Slice 5 audit ring (500, operator `GET /api/v1/admin/audit`): login success/failure, logout, auth rejected/forbidden, operator writes with account/role/route/status only (no bodies/tokens/IPs); in-memory, resets on restart |
+| 84 | [ ] SLOs / error budget | Partial | Slice 5 SLO definitions + operator `GET /api/v1/admin/slo`: api-availability 99%, sweep-success 95% (persisted sweep), mission-latency 90% defined; insufficient-data reported honestly, long-window uptime needs external monitor |
 
 ## ChatGPT 85-95: GitHub / deploy
 
@@ -158,9 +158,9 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 103 | [x] Live agent workflow chart | Done | `6f4496d` n8n-style DAG, honest queued/running/done colours |
 | 104 | [x] Command palette | Done | `components/CommandPalette.tsx` lazy-loaded |
 | 105 | [ ] Design consistency (black/white + mint) | Partial | Hero approved 2026-12-30; inner pages still mix legacy styles, palette tweak != redesign risk |
-| 106 | [ ] SEO/meta/OG tags | Partial | Slice 4: OG + Twitter card + canonical (`https://vyntheryx.onrender.com/`) in `index.html`, web-shell tested; no og:image asset yet |
-| 107 | [ ] PWA / offline | Remaining | No service worker or web-app manifest |
-| 108 | [ ] i18n | Remaining | English-only UI strings |
+| 106 | [ ] SEO/meta/OG tags | Partial | OG/Twitter/canonical + Slice 5 `og:image` asset `apps/web/public/og.svg` (1200x630 black/white+mint) with type/size/alt + summary_large_image; SVG only (snapshot push is UTF-8, some scrapers prefer PNG — owner can drop in og.png) |
+| 107 | [ ] PWA / offline | Partial | Slice 5 PWA: `manifest.webmanifest` (standalone) + `sw.js` caches shell/hashed assets, navigation offline fallback, NEVER caches `/api/*` or `/metrics`; registered in prod only; no push notifications, SVG icons |
+| 108 | [ ] i18n | Partial | Slice 5 i18n foundation `apps/web/src/lib/i18n.ts`: typed en/te dictionaries, locale from localStorage/browser, `document.lang`, skip-link translated; page bodies still English until each adopts t() — not full localisation |
 
 ## ChatGPT 109-120: Testing
 
@@ -170,14 +170,14 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 110 | [x] Agent test suites in root test | Done | `scripts/run-agent-tests.mjs`, quarantine-aware, count enforced |
 | 111 | [ ] Web tests beyond source checks | Partial | `apps/web/test/web-shell.test.mjs` source-level only, explicitly not browser tests (`docs/TESTING.md`) |
 | 112 | [ ] Browser e2e (Playwright) | Partial | Slice 4 browserless smoke (`scripts/smoke.mjs`, `npm run smoke`): boots built dist (temp DB/token) or `SMOKE_BASE_URL`, 11 checks — shell+hashed asset, deep health, public scout stripped+paginated, anon write 401, login→httpOnly cookie→missions, wrong token 401; deliberately no Playwright download, so pixel/mobile rendering still needs human screenshot or an owner-added Playwright CI job |
-| 113 | [ ] Visual regression tests | Remaining | No screenshot diffing; human screenshot is the gate |
+| 113 | [ ] Visual regression tests | Partial | Slice 5 `npm run visual:regression`: shell snapshot diff vs `docs/visual-baseline.json` (structure/meta/assets) + real mobile/desktop screenshots when Playwright is installed (owner/CI); no pixel diff in default mode, human screenshot remains gate |
 | 114 | [ ] Coverage measurement + gate | Partial | `scripts/coverage.mjs` (`npm run coverage`) runs API suite under Node coverage, writes `coverage/coverage-summary.json`, `COVERAGE_MIN_LINES` turns it into a gate; not yet a CI workflow step (owner paste), agent/web suites excluded |
 | 115 | [ ] applications/* tests in CI | Partial | Slice 4 `scripts/run-application-tests.mjs` (`npm run test:applications`): discovers all 21 apps, stdlib-only unittest per app, scrubbed env (no inherited secrets), 60s timeout, fails on missing tests; verified 21/21 apps, 71 tests (websitebench network test made hermetic + fetch error contract fixed); per-push CI step is owner workflow paste |
 | 116 | [ ] Compiled C/C++/Java tests | Partial | Node contract tests around agents; no gcc/JDK test binaries in CI |
-| 117 | [ ] Load/performance tests | Remaining | Route-latency telemetry exists, no load test or perf budget gate |
-| 118 | [ ] Fuzz/property tests for parsers/validators | Remaining | SSRF/validation/math parsers have example tests only; ideal fuzz targets |
-| 119 | [ ] Mutation testing | Remaining | Benchmark seeded faults are adjacent, not mutation score of own suite |
-| 120 | [ ] Security regression suite | Partial | `security.test.ts`+`chatgpt-bugs.test.ts`+`web-api-auth.test.ts`+`p0-security.test.ts`+`slice2-security.test.ts`+`slice3-observability.test.ts` (fencing break-out, alert SSRF/redaction, budget hard stop, backup-drill auth, health no-secrets); no fuzz/property coverage yet (#118) |
+| 117 | [ ] Load/performance tests | Partial | Slice 5 `npm run loadtest`: dependency-free bounded load (default localhost, capped requests/concurrency) over public reads with p50/p95/p99 + p95 budget gate; not a CI step (owner workflow paste), never defaults to production |
+| 118 | [x] Fuzz/property tests for parsers/validators | Done | Slice 5 seeded fuzz/property suite (`test/slice5-roadmap.test.ts`): 4000 validator cases, 3000 canonicalPathname (idempotent/fail-closed), cookie/traceparent/IP fuzz, paginate invariants, fence break-out; found+fixed control-char acceptance in relative paths |
+| 119 | [ ] Mutation testing | Partial | Slice 5 `npm run test:mutation`: bounded operator mutations in observability/prompt-fencing vs targeted suite, killed/survived report; not a full-suite Stryker score |
+| 120 | [ ] Security regression suite | Partial | Security suites incl. Slice 5 fuzz/property + RBAC/metrics/ETag/audit inject tests; coverage still example+fuzz, no formal verification |
 
 ## ChatGPT 121-130: AI gateway
 
@@ -192,7 +192,7 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 127 | [x] Smart provider routing by complexity | Done | Advanced smart router inside fallback, explicit choice/circuit breaker win |
 | 128 | [ ] Local Ollama / no-internet mode | Partial | `ai/adapters/ollama.ts` + qwen3:8b locally; deployed Render cannot reach laptop, wifi-off end-to-end unconfirmed |
 | 129 | [ ] Embeddings quality | Partial | Hashed 24-dim offline embeddings; no semantic model, recall approximate |
-| 130 | [ ] Prompt-injection fencing for untrusted content | Partial | `security/prompt-fencing.ts` random-nonce fences + hierarchy rule: scouted-issue solver, cognitive/orchestrator tool results (Slice 3) + Slice 4 daily discovery (telemetry/queued issue titles/shared memory/security findings), daily patch (task text, repo files, core/advanced guidance, verification output), core agents (task+memory), patch judge (task+patch, score-begging = reject signal), bug-repair (report+source); behavioural tests with fake gateways; operator-input paths (app-factory/growth/thinkspace/scheduler ideas) unfenced, model compliance not guaranteed — approval/evidence gates remain downstream |
+| 130 | [ ] Prompt-injection fencing for untrusted content | Partial | Fencing: scout/cognitive/orchestrator (Slice 3), daily/core/judge/bug-repair (Slice 4), Slice 5 operator-input fencing (`fenceOperatorInput`+`OPERATOR_INPUT_RULE`) in app-factory build request, growth README/launch/demo, thinkspace nodes/idea (operator instruction kept outside fence), scheduler existing-apps; model compliance not guaranteed — approval/evidence gates remain |
 
 ## ChatGPT 131-145: Long-term
 
@@ -201,12 +201,12 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 131 | [ ] Fine-tuned patch model | External | 84/200 rows and no training compute; data accumulation is the honest path |
 | 132 | [ ] Multi-repo manager depth | Partial | Health scoring worst-first; no cross-repo actions/PRs |
 | 133 | [ ] MCP plugin system (real external servers) | Partial | Scoped in-process plugin registry (`next-level.ts`); not connecting to external MCP servers |
-| 134 | [ ] Plugin marketplace | Remaining | No discovery/install/trust model; depends on #133 |
-| 135 | [ ] Multi-user accounts | Remaining | Single shared operator token by design today |
-| 136 | [ ] RBAC / scoped operator roles | Remaining | Binary public-vs-operator only |
+| 134 | [ ] Plugin marketplace | Partial | Slice 5 marketplace foundation: `engine/plugin-catalog.ts` metadata catalog + manifest validation (scope allowlist read:repo/read:reports/suggest:patch, shell/secrets rejected), routes `advanced/plugins/catalog|validate`; install/execute of third-party code deliberately absent until sandbox isolation (#3) |
+| 135 | [ ] Multi-user accounts | Partial | Slice 5 named operator accounts via `VYNTHERYX_OPERATOR_ACCOUNTS=name|role|token;...` (primary token = admin), role-carrying v2 sessions, login returns account/role; no self-service signup/password reset/user DB — accounts are owner-configured env |
+| 136 | [ ] RBAC / scoped operator roles | Partial | Slice 5 RBAC viewer(read-only)/operator(writes)/admin(all; `/api/v1/admin/*` + provider writes admin-only), bearer+session enforced in auth hook, 403+audit on violation, tampered session role rejected; route-level scopes beyond these tiers not modelled |
 | 137 | [ ] Billing / multi-tenancy | External | Needs payment provider + legal/tax setup; not a code-only slice |
 | 138 | [ ] Public API + SDK | Partial | `docs/API.md` + versioned routes; no API keys for third parties, no SDK, no deprecation policy |
-| 139 | [ ] Mobile app | Remaining | Responsive web only |
+| 139 | [ ] Mobile app | Partial | Installable PWA (#107) + responsive web; no native iOS/Android store app (store accounts/fees are owner/external) |
 | 140 | [ ] Voice mission control | External | Explicitly skipped by owner; reopen only on owner say-so |
 | 141 | [ ] Contributors/stars/forks traction | External | CONTRIBUTING + good-first-issue #41 ready; traction cannot be coded |
 | 142 | [ ] Real external merged PRs at scale | External | Scout/solver approval-gated; merges depend on maintainers |
@@ -227,7 +227,7 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | C7 | [ ] Quarantined agent folders (=#17) | Partial | Quarantine enforced in CI; folders still present, deletion owner step below |
 | C8 | [x] Rate limits (=#6) | Done | Same evidence as #6 |
 | C9 | [x] Cookie/session security (=#5) | Done | Same evidence as #5: signed expiring server-side session, revoke/rotate, login rate limit |
-| C10 | [ ] God files, esp. repositories.ts (=#65) | Partial | Slice 4 first extraction done (`db/builtin-agents.ts`, repositories.ts 4055→3729); daily-engineering.ts 2312 is the next split target |
+| C10 | [ ] God files, esp. repositories.ts (=#65) | Partial | Slice 4 builtin-agents + Slice 5 daily-engineering-helpers extractions (daily-engineering 2312→~1875); repositories/github-ecosystem/advanced still large |
 | C11 | [ ] No e2e / no coverage gate (=#112/#114) | Partial | Coverage measurement shipped (`npm run coverage`, #114); still no Playwright e2e and no CI coverage gate step (owner workflow paste) |
 | C12 | [x] API structured logging + request IDs (=#62/#63) | Done | API JSON request logs + request/correlation IDs shipped (#62/#63), tested |
 | C13 | [ ] Observability persistence + alerting (=#73/#77) | Partial | Failure-alert webhook shipped opt-in (#77) + persisted fallbacks; traces still in-memory, Actions failures not alerted |

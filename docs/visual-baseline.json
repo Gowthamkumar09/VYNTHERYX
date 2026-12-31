@@ -1,0 +1,12 @@
+{
+  "shellSha256": "5688037dd2316a56ae791ed497d892971b63d70bb45c3c1ff8e808feab21cd55",
+  "hasOgImage": true,
+  "hasManifest": true,
+  "assetRefs": 5,
+  "publicFiles": [
+    "og.svg",
+    "manifest.webmanifest",
+    "sw.js",
+    "favicon.svg"
+  ]
+}

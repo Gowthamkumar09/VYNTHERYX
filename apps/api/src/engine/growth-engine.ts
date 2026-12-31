@@ -11,6 +11,7 @@ import type { ModelGateway } from '../ai/gateway.js';
 import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import { assertGithubFullName } from '../security/validation.js';
+import { fenceOperatorInput, OPERATOR_INPUT_RULE } from '../security/prompt-fencing.js';
 
 interface SeoAndCommunityOutput {
   seoDescription: string;
@@ -124,11 +125,11 @@ export class GrowthEngine {
     const res = await this.gateway.generateJson<SeoAndCommunityOutput>({
       temperature: 0.35,
       systemInstruction:
-        'You are the VYNTHERYX Developer Growth Strategist. Analyze this actual software project and output an SEO-optimized GitHub description, relevant GitHub topics, README improvement tips, and genuine developer communities (respecting community rules; never suggest spam or fake engagement).',
+        OPERATOR_INPUT_RULE + ' You are the VYNTHERYX Developer Growth Strategist. Analyze this actual software project and output an SEO-optimized GitHub description, relevant GitHub topics, README improvement tips, and genuine developer communities (respecting community rules; never suggest spam or fake engagement).',
       messages: [
         {
           role: 'user',
-          content: `App: ${app.name}\nCategory: ${app.category}\nStack: ${app.techStack.join(', ')}\nDescription: ${app.description}\nREADME:\n${app.readmeMarkdown.slice(0, 3000)}`,
+          content: fenceOperatorInput('growth-readme', `App: ${app.name}\nCategory: ${app.category}\nStack: ${app.techStack.join(', ')}\nDescription: ${app.description}\nREADME:\n${app.readmeMarkdown.slice(0, 3000)}`),
         },
       ],
       jsonSchema: {
@@ -194,12 +195,12 @@ export class GrowthEngine {
 
     const res = await this.gateway.generateJson<LaunchCampaignOutput>({
       temperature: 0.45,
-      systemInstruction: `You are the VYNTHERYX Technical Developer Marketing Lead. Generate honest, technically grounded launch campaign drafts for all 7 channels ("linkedin", "twitter_x", "reddit", "devto", "hashnode", "product_hunt", "github_discussions").
+      systemInstruction: OPERATOR_INPUT_RULE + ` You are the VYNTHERYX Technical Developer Marketing Lead. Generate honest, technically grounded launch campaign drafts for all 7 channels ("linkedin", "twitter_x", "reddit", "devto", "hashnode", "product_hunt", "github_discussions").
 Every draft must explain: what the project does, what problem it solves, why it is distinct, its real technology stack, how developers can try it, and how to contribute. NEVER fabricate metrics, users, or testimonials.`,
       messages: [
         {
           role: 'user',
-          content: `Project: ${app.name}\nCategory: ${app.category}\nStack: ${app.techStack.join(', ')}\nDescription: ${app.description}\nRepo: ${app.githubRepo}/tree/main/applications/${app.slug}\nBuild Status: ${app.buildStatus} | Tests: ${app.testStatus}`,
+          content: fenceOperatorInput('growth-launch', `Project: ${app.name}\nCategory: ${app.category}\nStack: ${app.techStack.join(', ')}\nDescription: ${app.description}\nRepo: ${app.githubRepo}/tree/main/applications/${app.slug}\nBuild Status: ${app.buildStatus} | Tests: ${app.testStatus}`),
         },
       ],
       jsonSchema: {
@@ -319,11 +320,11 @@ Every draft must explain: what the project does, what problem it solves, why it 
         const res = await this.gateway.generate({
           temperature: 0.4,
           systemInstruction:
-            'Write a crisp 60-second developer demo walkthrough script and weekly showcase blurb strictly based on the actual project details.',
+            OPERATOR_INPUT_RULE + ' Write a crisp 60-second developer demo walkthrough script and weekly showcase blurb strictly based on the actual project details.',
           messages: [
             {
               role: 'user',
-              content: `Project: ${app.name}\nDescription: ${app.description}\nStack: ${app.techStack.join(', ')}`,
+              content: fenceOperatorInput('growth-demo', `Project: ${app.name}\nDescription: ${app.description}\nStack: ${app.techStack.join(', ')}`),
             },
           ],
         });

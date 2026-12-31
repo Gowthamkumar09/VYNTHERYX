@@ -30,6 +30,7 @@ import {
 import type { PatchFile } from '../engine/patch-guardrails.js';
 import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fineTuneDataset, listPlugins, nextLevelStatus, observabilityReport, recordTrace, runMultiRoundDebate, sandboxPlan, triageIssue, visualQaPlan } from '../engine/next-level.js';
 import { loadAttempts } from '../engine/patch-ml.js';
+import { PLUGIN_CATALOG, validatePluginManifest } from '../engine/plugin-catalog.js';
 import {
   createScoutSolveRun,
   executeScoutSolveRun,
@@ -586,6 +587,17 @@ export function registerAdvancedRoutes(
       req.query as Record<string, unknown>,
     );
     return { plugins: items, pagination };
+  });
+  // Marketplace foundation (#134): metadata catalog + manifest
+  // validation. Nothing here installs or executes third-party code.
+  app.get('/api/v1/advanced/plugins/catalog', async () => ({
+    catalog: PLUGIN_CATALOG,
+    trustModel: 'metadata-only; install/execute requires sandbox isolation (#3) and operator approval',
+  }));
+  app.post('/api/v1/advanced/plugins/validate', async (req, reply) => {
+    const result = validatePluginManifest(req.body);
+    if (!result.ok) return reply.code(400).send({ ok: false, errors: result.errors });
+    return result;
   });
   app.post('/api/v1/advanced/plugins/call', async (req) => {
     const b = (req.body || {}) as any;

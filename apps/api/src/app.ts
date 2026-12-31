@@ -56,6 +56,8 @@ import {
   OPERATOR_SESSION_TTL_MS as SESSION_TTL_MS,
   OperatorSessionStore,
   RateLimiter,
+  roleAtLeast,
+  type SessionIdentity,
 } from './security/auth-hardening.js';
 import { redactSecrets, ValidationError } from './security/validation.js';
 import {
@@ -67,11 +69,22 @@ import {
 import { OperatorStateVault } from './engine/operator-state-vault.js';
 import { FailureAlerter } from './engine/failure-alert.js';
 import {
+  auditLog,
+  capOverviewPayload,
+  etagFor,
+  evaluateSlos,
   logEvent,
+  metricsRegistry,
   newRequestId,
+  newSpanId,
+  newTraceId,
+  parseTraceparent,
   sanitizeRequestId,
   shouldGzip,
+  SLO_DEFINITIONS,
+  spanBuffer,
 } from './observability.js';
+import { readSweepHistory } from './engine/sweep-history.js';
 
 export {
   canonicalPathname,
@@ -85,6 +98,8 @@ export {
 } from './security/operator-session.js';
 import { SecretVault } from './security/vault.js';
 import { ToolRegistry } from './tools/registry.js';
+
+function apiPathForAudit(url: string): string { return (canonicalPathname(url) ?? '/').slice(0, 160); }
 
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
@@ -290,14 +305,49 @@ export async function buildApp(
       sanitizeRequestId(req.headers['x-correlation-id']) ??
       newRequestId(),
   });
+  const traceByRequest = new WeakMap<object, { traceId: string; spanId: string; parentSpanId?: string; startMs: number }>();
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-request-id', req.id);
     reply.header('x-correlation-id', req.id);
+    // W3C trace context (#82): honour a valid inbound traceparent,
+    // always emit ours so callers/collectors can join the trace.
+    const inbound = parseTraceparent(req.headers.traceparent);
+    const trace = {
+      traceId: inbound?.traceId ?? newTraceId(),
+      spanId: newSpanId(),
+      parentSpanId: inbound?.parentSpanId,
+      startMs: Date.now(),
+    };
+    traceByRequest.set(req, trace);
+    reply.header('traceparent', `00-${trace.traceId}-${trace.spanId}-01`);
   });
   // Response compression (#69): gzip large JSON bodies only; SSE,
   // static streams and small payloads pass through untouched.
+  // Overview size guard (#67): cap embedded arrays on every overview
+  // route uniformly (?limit&offset paginate them; meta names totals).
+  app.addHook('preSerialization', async (req, _reply, payload) => {
+    const pathname = canonicalPathname(req.url) ?? '';
+    if (req.method === 'GET' && pathname.endsWith('/overview')) {
+      return capOverviewPayload(payload, req.query as Record<string, unknown>);
+    }
+    return payload;
+  });
   app.addHook('onSend', async (req, reply, payload) => {
     if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload;
+    // ETag revalidation for API GETs (#68): private/no-cache so shared
+    // caches never store operator data; 304 only on exact match.
+    const apiPath = canonicalPathname(req.url) ?? '';
+    if (req.method === 'GET' && apiPath.startsWith('/api/v1/') && reply.statusCode === 200) {
+      const etag = etagFor(payload);
+      reply.header('ETag', etag);
+      reply.header('Cache-Control', 'private, no-cache');
+      if (req.headers['if-none-match'] === etag) {
+        reply.code(304);
+        reply.removeHeader('Content-Length');
+        reply.removeHeader('Content-Type');
+        return '';
+      }
+    }
     const bytes = Buffer.isBuffer(payload) ? payload.length : Buffer.byteLength(payload);
     if (
       !shouldGzip({
@@ -333,6 +383,24 @@ export async function buildApp(
       status: reply.statusCode,
       elapsedMs: Math.round(reply.elapsedTime),
     });
+    metricsRegistry.recordHttp({
+      method: req.method,
+      route: req.routeOptions?.url ?? 'unmatched',
+      status: reply.statusCode,
+      elapsedMs: reply.elapsedTime,
+    });
+    const trace = traceByRequest.get(req);
+    if (trace) {
+      spanBuffer.record({
+        traceId: trace.traceId, spanId: trace.spanId, parentSpanId: trace.parentSpanId,
+        name: `${req.method} ${req.routeOptions?.url ?? 'unmatched'}`,
+        startMs: trace.startMs, durationMs: reply.elapsedTime, status: reply.statusCode,
+      });
+    }
+    const identity = (req as { operatorIdentity?: SessionIdentity }).operatorIdentity;
+    if (identity && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      auditLog.record({ event: 'operator_write', account: identity.account, role: identity.role, method: req.method, route: req.routeOptions?.url ?? apiPathForAudit(req.url), status: reply.statusCode });
+    }
     recordRouteLatency({
       route: req.routeOptions?.url ?? req.url.split('?')[0],
       method: req.method,
@@ -390,7 +458,7 @@ export async function buildApp(
   const apiReadLimiter = new RateLimiter(1200, 60 * 1000);
   app.addHook('onRequest', async (req, reply) => {
     const ratePath = canonicalPathname(req.url) ?? '/api/v1/__malformed__';
-    if (ratePath.startsWith('/api/v1/')) {
+    if (ratePath.startsWith('/api/v1/') || ratePath === '/metrics') {
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
       const limiter = ['GET', 'HEAD', 'OPTIONS'].includes(req.method)
         ? apiReadLimiter
@@ -437,8 +505,8 @@ export async function buildApp(
     if (isPublicReadOnly(req.method, pathname)) return;
     if (req.method === 'OPTIONS') return;
 
-    const { apiToken } = runtime.config;
-    if (apiToken) {
+    const { apiToken, operatorAccounts } = runtime.config;
+    if (apiToken || operatorAccounts.length > 0) {
       const header = req.headers.authorization || '';
       const bearer = header.startsWith('Bearer ')
         ? header.slice('Bearer '.length)
@@ -450,14 +518,38 @@ export async function buildApp(
         cookie !== '' &&
         (req.method === 'GET' ||
           req.headers['x-vyntheryx-operator'] === '1');
-      const ok =
-        tokenMatches(bearer, apiToken) ||
-        (cookieOk && operatorSessions.verify(cookie, apiToken));
-      if (!ok) {
+      // RBAC (#135/#136): primary token = admin; named accounts carry
+      // viewer/operator/admin. Bearer or signed session resolves one
+      // identity; role checks below are the only widening/narrowing.
+      let identity: SessionIdentity | null = null;
+      if (bearer && apiToken && tokenMatches(bearer, apiToken)) {
+        identity = { account: 'operator', role: 'admin' };
+      } else if (bearer) {
+        const acct = operatorAccounts.find((a) => tokenMatches(bearer, a.token));
+        if (acct) identity = { account: acct.name, role: acct.role };
+      }
+      if (!identity && cookieOk) {
+        identity = operatorSessions.verifyIdentity(cookie, apiToken, operatorAccounts);
+      }
+      if (!identity) {
+        auditLog.record({ event: 'auth_rejected', account: 'unknown', role: 'none', method: req.method, route: pathname, status: 401 });
         return reply.code(401).send({
           code: 'UNAUTHORIZED',
           error: 'Missing or invalid API token',
         });
+      }
+      (req as { operatorIdentity?: SessionIdentity }).operatorIdentity = identity;
+      const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+      const adminOnly =
+        pathname.startsWith('/api/v1/admin/') ||
+        (isWrite && (pathname === '/api/v1/providers' || pathname.startsWith('/api/v1/providers/')));
+      if (adminOnly && !roleAtLeast(identity.role, 'admin')) {
+        auditLog.record({ event: 'auth_forbidden', account: identity.account, role: identity.role, method: req.method, route: pathname, status: 403 });
+        return reply.code(403).send({ code: 'FORBIDDEN', error: 'Admin role required for this route' });
+      }
+      if (isWrite && !roleAtLeast(identity.role, 'operator')) {
+        auditLog.record({ event: 'auth_forbidden', account: identity.account, role: identity.role, method: req.method, route: pathname, status: 403 });
+        return reply.code(403).send({ code: 'FORBIDDEN', error: 'Viewer role is read-only' });
       }
       return;
     }
@@ -566,14 +658,18 @@ export async function buildApp(
     const presented = String(
       (req.body as { token?: unknown } | null)?.token ?? '',
     ).trim();
-    if (apiToken && !tokenMatches(presented, apiToken)) {
+    const accounts = runtime.config.operatorAccounts;
+    const matchedAccount = accounts.find((a) => tokenMatches(presented, a.token));
+    const isPrimary = Boolean(apiToken) && tokenMatches(presented, apiToken);
+    if ((apiToken || accounts.length > 0) && !isPrimary && !matchedAccount) {
       authFailureLimiter.hit(clientKey);
+      auditLog.record({ event: 'login_failed', account: 'unknown', role: 'none', method: 'POST', route: '/api/v1/auth/session', status: 401 });
       return reply.code(401).send({
         code: 'UNAUTHORIZED',
         error: 'Missing or invalid API token',
       });
     }
-    if (!apiToken && (isProduction || runtime.config.trustProxy)) {
+    if (!apiToken && accounts.length === 0 && (isProduction || runtime.config.trustProxy)) {
       return reply.code(401).send({
         code: 'UNAUTHORIZED',
         error:
@@ -581,24 +677,63 @@ export async function buildApp(
       });
     }
     authFailureLimiter.reset(clientKey);
-    const cookieValue = operatorSessions.create(apiToken || 'dev-loopback');
+    const identity: SessionIdentity = matchedAccount && !isPrimary
+      ? { account: matchedAccount.name, role: matchedAccount.role }
+      : { account: 'operator', role: 'admin' };
+    auditLog.record({ event: 'login', account: identity.account, role: identity.role, method: 'POST', route: '/api/v1/auth/session', status: 200 });
+    const cookieValue = matchedAccount && !isPrimary
+      ? operatorSessions.createFor(matchedAccount.name, matchedAccount.role, matchedAccount.token)
+      : operatorSessions.create(apiToken || 'dev-loopback');
     const secure = isProduction || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
     reply.header(
       'Set-Cookie',
       `${OPERATOR_COOKIE}=${encodeURIComponent(cookieValue)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}; Expires=${new Date(Date.now() + SESSION_TTL_MS).toUTCString()}${secure ? '; Secure' : ''}`,
     );
-    return { operator: true };
+    return { operator: true, account: identity.account, role: identity.role };
   });
   app.delete('/api/v1/auth/session', async (req, reply) => {
     // Revoke server-side, not just clear the cookie: a copied cookie
     // stops working the moment the operator logs out.
     operatorSessions.revoke(parseCookie(req.headers.cookie, OPERATOR_COOKIE));
+    auditLog.record({ event: 'logout', account: 'operator', role: 'unknown', method: 'DELETE', route: '/api/v1/auth/session', status: 200 });
     const secure = runtime.config.isProduction || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
     reply.header(
       'Set-Cookie',
       `${OPERATOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secure ? '; Secure' : ''}`,
     );
     return { operator: false };
+  });
+
+  // Prometheus scrape (#81): public-safe aggregates only — route
+  // templates, method, status class, uptime, memory, agent count.
+  // No secrets, IPs, queries, account names or per-user labels.
+  app.get('/metrics', async (_req, reply) => {
+    reply.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    let agents = 0;
+    try { agents = runtime.store.listAgents(runtime.store.listWorkspaces()[0]?.id ?? '').length; } catch { agents = 0; }
+    return metricsRegistry.renderPrometheus({ agents_registered: agents, scheduler_enabled: runtime.config.scheduler.enabled ? 1 : 0 });
+  });
+  // Operator-only observability detail (#82/#83/#84).
+  app.get('/api/v1/admin/slo', async () => {
+    const snap = metricsRegistry.snapshot();
+    const sweeps = readSweepHistory(runtime.config.reportsDir);
+    const latest = sweeps[sweeps.length - 1];
+    return {
+      definitions: SLO_DEFINITIONS,
+      evaluation: evaluateSlos({
+        httpTotal: snap.total, httpErrors: snap.errors,
+        sweepOk: latest ? latest.agents.filter((a) => a.ok).length : null,
+        sweepTotal: latest ? latest.agents.length : null,
+      }),
+    };
+  });
+  app.get('/api/v1/admin/traces', async (req) => {
+    const limit = Number((req.query as { limit?: string }).limit) || 100;
+    return { spans: spanBuffer.list(limit), otlpConfigured: Boolean(runtime.config.otlpEndpoint), note: 'In-memory ring (500 spans); set VYNTHERYX_OTLP_ENDPOINT for a collector — export is opt-in, spans are never sent by default.' };
+  });
+  app.get('/api/v1/admin/audit', async (req) => {
+    const limit = Number((req.query as { limit?: string }).limit) || 100;
+    return { entries: auditLog.list(limit), note: 'Bounded in-memory ring (500); route/role/status only, no bodies/tokens/IPs.' };
   });
 
   registerHealthRoutes(app, runtime);

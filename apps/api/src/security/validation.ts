@@ -30,6 +30,11 @@ function assertCleanString(value: unknown, label: string): string {
   if (value.includes('\0')) {
     reject(`${label} must not contain null bytes`);
   }
+  // Fuzz-found (Slice 5): tabs/newlines/control chars were accepted in
+  // relative paths. No legitimate identifier/path needs them.
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    reject(`${label} must not contain control characters`);
+  }
   return value as string;
 }
 

@@ -43,6 +43,42 @@ export class OperatorSessionStore {
     return `v1.${sid}.${expMs}.${sign(apiToken, sid, expMs)}`;
   }
 
+  /** v2 session carrying account+role, signed with that account's token. */
+  createFor(account: string, role: SessionIdentity['role'], accountToken: string, nowMs: number = Date.now()): string {
+    const sid = crypto.randomBytes(32).toString('base64url');
+    const expMs = nowMs + this.ttlMs;
+    const payload = `v2.${sid}.${expMs}.${role}.${account}`;
+    const sig = crypto.createHmac('sha256', signingKey(accountToken)).update(payload).digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  /**
+   * Resolve a cookie to an identity. v1 = primary token (admin).
+   * v2 must verify against the named account's own token, so a viewer
+   * cannot edit the role field into admin.
+   */
+  verifyIdentity(
+    cookieValue: string,
+    primaryToken: string,
+    accounts: Array<{ name: string; role: SessionIdentity['role']; token: string }>,
+    nowMs: number = Date.now(),
+  ): SessionIdentity | null {
+    if (primaryToken && this.verify(cookieValue, primaryToken, nowMs)) {
+      return { account: 'operator', role: 'admin' };
+    }
+    const parts = String(cookieValue || '').split('.');
+    if (parts.length !== 6 || parts[0] !== 'v2') return null;
+    const [, sid, expRaw, role, account, presented] = parts;
+    const expMs = Number(expRaw);
+    if (!sid || !Number.isFinite(expMs) || expMs <= nowMs || this.revoked.has(sid)) return null;
+    const acct = accounts.find((a) => a.name === account && a.role === role);
+    if (!acct) return null;
+    const expected = Buffer.from(crypto.createHmac('sha256', signingKey(acct.token)).update(`v2.${sid}.${expMs}.${role}.${account}`).digest('base64url'));
+    const actual = Buffer.from(presented);
+    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+    return { account, role: role as SessionIdentity['role'] };
+  }
+
   /** True only for a well-signed, unexpired, non-revoked session. */
   verify(cookieValue: string, apiToken: string, nowMs: number = Date.now()): boolean {
     const parts = String(cookieValue || '').split('.');
@@ -119,4 +155,11 @@ export class RateLimiter {
       if (v.resetMs <= nowMs) this.buckets.delete(k);
     }
   }
+}
+
+/** RBAC session identity (#135/#136). v1 cookies = primary admin. */
+export interface SessionIdentity { account: string; role: 'viewer' | 'operator' | 'admin' }
+const ROLE_RANK = { viewer: 1, operator: 2, admin: 3 } as const;
+export function roleAtLeast(role: SessionIdentity['role'], required: SessionIdentity['role']): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[required];
 }
