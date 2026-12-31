@@ -63,7 +63,18 @@ describe('VYNTHERYX REST API Integration', () => {
       url: `/api/v1/memory?workspaceId=${wsId}&q=encrypted%20credentials`,
     });
     assert.equal(memSearch.statusCode, 200);
-    assert.equal(memSearch.json().items.length, 1);
+    // Live operator memory merges with read-only repo-persisted nodes
+    // (failure lessons/reports/docs) so the vault survives host restarts.
+    const memItems = memSearch.json().items as Array<{
+      title: string;
+      persisted?: boolean;
+      source: string;
+    }>;
+    assert.ok(memItems.some((i) => i.title === 'API Gateway Auth' && !i.persisted));
+    assert.ok(memSearch.json().persistedCount > 0);
+    assert.ok(
+      memItems.some((i) => i.persisted && i.source.startsWith('repo:')),
+    );
 
     // Create ThinkSpace node & edge
     const tsList = await app.inject({
