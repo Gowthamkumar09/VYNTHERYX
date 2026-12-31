@@ -1,6 +1,7 @@
 import { CreateAgentSchema, UpdateAgentSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import { persistedStats } from '../engine/persisted-stats.js';
+import { paginate } from '../observability.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerAgentRoutes(
@@ -15,8 +16,13 @@ export function registerAgentRoutes(
     // parsed from committed reports alongside (labelled by source);
     // the UI shows them when DB counters are zero, never merged.
     const persisted = persistedStats(rt.config.rootDir);
+    const { items, pagination } = paginate(
+      wsId ? rt.store.listAgents(wsId) : [],
+      req.query as Record<string, unknown>,
+    );
     return {
-      agents: wsId ? rt.store.listAgents(wsId) : [],
+      agents: items,
+      pagination,
       agentSweep: persisted.agentSweep,
       sweepRuns: persisted.sweepRuns,
       sweepSource: persisted.sweepSource,
@@ -44,10 +50,12 @@ export function registerAgentRoutes(
     return { deleted: true };
   });
 
-  app.get('/api/v1/agents/registry', async () => {
-    return {
-      agents: rt.agentRegistry.discoverModularAgents(),
-    };
+  app.get('/api/v1/agents/registry', async (req) => {
+    const { items, pagination } = paginate(
+      rt.agentRegistry.discoverModularAgents(),
+      req.query as Record<string, unknown>,
+    );
+    return { agents: items, pagination };
   });
 
   app.post('/api/v1/agents/registry/verify', async () => {

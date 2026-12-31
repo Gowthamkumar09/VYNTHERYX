@@ -15,6 +15,10 @@ import type { ModelGateway } from '../ai/gateway.js';
 import type { ChatMessage } from '../ai/types.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import type { ToolRegistry } from '../tools/registry.js';
+import {
+  fenceUntrustedContent,
+  UNTRUSTED_CONTENT_RULE,
+} from '../security/prompt-fencing.js';
 
 export type CognitiveStreamEvent =
   | { type: 'session'; session: CognitiveSessionDTO }
@@ -417,6 +421,7 @@ export class CognitiveEngine {
         MODE_SYSTEM_DIRECTIVES[activeMode],
         `Preferred engineering stack context: ${settings.preferredStack}.`,
         'Distinguish verified facts from assumptions. Use tools whenever deterministic calculation, JSON analytics, web retrieval, or memory lookup increases accuracy. Never fabricate tool results, external API responses, or file checks.',
+        UNTRUSTED_CONTENT_RULE,
       ].join(' ');
 
       const userPromptParts = [
@@ -511,7 +516,8 @@ export class CognitiveEngine {
               role: 'tool',
               callId: tc.id,
               name: tc.name,
-              content: serialized,
+              // Tool output (incl. web_fetch pages) is untrusted data.
+              content: fenceUntrustedContent(`tool:${tc.name}`, serialized),
             });
           }
           continue;

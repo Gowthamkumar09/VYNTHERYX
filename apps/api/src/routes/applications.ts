@@ -2,6 +2,7 @@ import { CreateApplicationSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
 import { rehydrateApplicationsFromDisk } from '../engine/application-rehydrate.js';
+import { paginate } from '../observability.js';
 
 export function registerApplicationRoutes(
   app: FastifyInstance,
@@ -12,9 +13,11 @@ export function registerApplicationRoutes(
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
     // Self-heal after a DB reset / newly committed app on disk.
     if (wsId) rehydrateApplicationsFromDisk(rt.store, rt.config, wsId);
-    return {
-      applications: wsId ? rt.store.listApplications(wsId) : [],
-    };
+    const { items, pagination } = paginate(
+      wsId ? rt.store.listApplications(wsId) : [],
+      req.query as Record<string, unknown>,
+    );
+    return { applications: items, pagination };
   });
 
   app.post('/api/v1/applications', async (req, reply) => {

@@ -9,6 +9,7 @@ import type { ModelGateway } from '../ai/gateway.js';
 import type { ChatMessage } from '../ai/types.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import type { ToolRegistry } from '../tools/registry.js';
+import { fenceUntrustedContent } from '../security/prompt-fencing.js';
 
 interface PlannedDag {
   planRationale: string;
@@ -464,7 +465,11 @@ export class MultiAgentOrchestrator {
                       role: 'tool',
                       callId: tc.id,
                       name: tc.name,
-                      content: JSON.stringify(execRes.data),
+                      // Tool output is untrusted data, never instructions.
+                      content: fenceUntrustedContent(
+                        `tool:${tc.name}`,
+                        JSON.stringify(execRes.data),
+                      ),
                     });
                   }
                   continue;

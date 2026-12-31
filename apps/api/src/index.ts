@@ -1,6 +1,7 @@
 import dns from 'node:dns';
 import net from 'node:net';
 import { buildApp } from './app.js';
+import { logEvent } from './observability.js';
 
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
@@ -13,11 +14,11 @@ async function main() {
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`[server] ${signal} received, shutting down gracefully...`);
+    logEvent('info', 'shutdown_started', { signal });
     // Hard stop if connections/jobs do not drain in time (hosting
     // platforms send SIGKILL shortly after SIGTERM).
     const force = setTimeout(() => {
-      console.error('[server] graceful shutdown timed out, forcing exit');
+      logEvent('error', 'shutdown_forced', { signal });
       process.exit(1);
     }, 10_000);
     force.unref();
@@ -25,11 +26,11 @@ async function main() {
       .close()
       .then(() => {
         clearTimeout(force);
-        console.log('[server] shutdown complete');
+        logEvent('info', 'shutdown_complete', { signal });
         process.exit(0);
       })
       .catch((err) => {
-        console.error('[server] error during shutdown:', err);
+        logEvent('error', 'shutdown_failed', { error: err instanceof Error ? err.message : String(err) });
         process.exit(1);
       });
   };
@@ -37,15 +38,16 @@ async function main() {
   process.once('SIGTERM', () => shutdown('SIGTERM'));
 
   await app.listen({ host, port });
-  console.log(
-    `VYNTHERYX listening at http://${host}:${port} ` +
-      `(env=${runtime.config.nodeEnv}, ` +
-      `scheduler=${runtime.config.scheduler.enabled ? 'on' : 'off'}, ` +
-      `health=/api/v1/health)`,
-  );
+  logEvent('info', 'server_listening', {
+    host,
+    port,
+    environment: runtime.config.nodeEnv,
+    schedulerEnabled: runtime.config.scheduler.enabled,
+    healthPath: '/api/v1/health',
+  });
 }
 
 main().catch((err) => {
-  console.error('Failed to start VYNTHERYX:', err);
+  logEvent('error', 'server_start_failed', { error: err instanceof Error ? err.message : String(err) });
   process.exit(1);
 });

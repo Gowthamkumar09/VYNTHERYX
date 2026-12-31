@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -64,6 +65,13 @@ import {
   tokenMatches,
 } from './security/operator-session.js';
 import { OperatorStateVault } from './engine/operator-state-vault.js';
+import { FailureAlerter } from './engine/failure-alert.js';
+import {
+  logEvent,
+  newRequestId,
+  sanitizeRequestId,
+  shouldGzip,
+} from './observability.js';
 
 export {
   canonicalPathname,
@@ -104,6 +112,7 @@ export interface VyntheryxRuntime {
   scheduler: DailyAutonomousScheduler;
   growth: GrowthEngine;
   stateVault: OperatorStateVault;
+  failureAlerter: FailureAlerter;
   close: () => void;
 }
 
@@ -160,7 +169,9 @@ export function createRuntime(options: BuildAppOptions = {}): VyntheryxRuntime {
   try {
     rehydrateApplicationsFromDisk(store, config);
   } catch (err) {
-    console.error('[applications] disk rehydration failed:', err);
+    logEvent('error', 'applications_rehydration_failed', {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 
   const gateway = new ModelGateway(store, config, options.customAdapters);
@@ -224,6 +235,7 @@ export function createRuntime(options: BuildAppOptions = {}): VyntheryxRuntime {
     ),
   });
 
+  const failureAlerter = new FailureAlerter(config.alertWebhookUrl);
   return {
     config,
     store,
@@ -247,6 +259,7 @@ export function createRuntime(options: BuildAppOptions = {}): VyntheryxRuntime {
     scheduler,
     growth,
     stateVault,
+    failureAlerter,
     close: () => {
       scheduler.stop();
       runner.stopAll();
@@ -267,22 +280,59 @@ export async function buildApp(
     new Promise((resolve) => setTimeout(resolve, 8000)),
   ]);
   const app = Fastify({
+    // Structured JSON logging is ours (observability.ts): one line per
+    // request with route template + request id, never query/IP/auth.
     logger: false,
     trustProxy: runtime.config.trustProxy,
     bodyLimit: 1024 * 1024, // 1 MiB JSON cap; larger payloads -> 413
+    genReqId: (req) =>
+      sanitizeRequestId(req.headers['x-request-id']) ??
+      sanitizeRequestId(req.headers['x-correlation-id']) ??
+      newRequestId(),
+  });
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('x-request-id', req.id);
+    reply.header('x-correlation-id', req.id);
+  });
+  // Response compression (#69): gzip large JSON bodies only; SSE,
+  // static streams and small payloads pass through untouched.
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload;
+    const bytes = Buffer.isBuffer(payload) ? payload.length : Buffer.byteLength(payload);
+    if (
+      !shouldGzip({
+        acceptEncoding: req.headers['accept-encoding'],
+        contentType: String(reply.getHeader('content-type') ?? ''),
+        payloadBytes: bytes,
+        alreadyEncoded: Boolean(reply.getHeader('content-encoding')),
+        method: req.method,
+      })
+    ) {
+      return payload;
+    }
+    reply.header('Content-Encoding', 'gzip');
+    reply.header('Vary', 'Accept-Encoding');
+    reply.removeHeader('Content-Length');
+    return gzipSync(payload);
   });
   if (runtime.config.isProduction && !runtime.config.apiToken) {
-    console.error(
-      '[security] NODE_ENV=production but VYNTHERYX_API_TOKEN is not set: ' +
-        'the API fails closed (401 for every non-public /api/v1/* route) ' +
-        'until you set VYNTHERYX_API_TOKEN in the ' +
-        'host environment. Invent a long random value; never commit it.',
-    );
+    logEvent('error', 'api_token_missing_in_production', {
+      detail:
+        'API fails closed (401 for every non-public /api/v1/* route) until ' +
+        'VYNTHERYX_API_TOKEN is set in the host environment.',
+    });
   }
 
   // Real route-latency telemetry for the performance agent (route
   // template only — no raw URLs/query strings are ever stored).
   app.addHook('onResponse', async (req, reply) => {
+    logEvent(reply.statusCode >= 500 ? 'error' : 'info', 'http_request', {
+      requestId: req.id,
+      method: req.method,
+      route: req.routeOptions?.url ?? req.url.split('?')[0],
+      status: reply.statusCode,
+      elapsedMs: Math.round(reply.elapsedTime),
+    });
     recordRouteLatency({
       route: req.routeOptions?.url ?? req.url.split('?')[0],
       method: req.method,
@@ -439,7 +489,7 @@ export async function buildApp(
     }
   });
 
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err, req, reply) => {
     if (err instanceof ValidationError) {
       return reply.code(400).send({
         code: err.code,
@@ -469,8 +519,26 @@ export async function buildApp(
       typeof (err as { statusCode?: number }).statusCode === 'number'
         ? (err as { statusCode: number }).statusCode
         : 500;
+    if (statusCode >= 500) {
+      logEvent('error', 'http_5xx', {
+        requestId: req.id,
+        method: req.method,
+        route: req.routeOptions?.url ?? req.url.split('?')[0],
+        status: statusCode,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      void runtime.failureAlerter.notify(
+        'http_5xx',
+        `${req.method} ${req.routeOptions?.url ?? 'unknown route'} -> ${statusCode}`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return reply.code(statusCode).send({
-      code: 'INTERNAL_ERROR',
+      code:
+        (err as { code?: string }).code === 'TOKEN_BUDGET_EXCEEDED'
+          ? 'TOKEN_BUDGET_EXCEEDED'
+          : 'INTERNAL_ERROR',
+      requestId: req.id,
       error: redactSecrets(
         err instanceof Error ? err.message : String(err),
         [runtime.config.githubToken, runtime.config.apiToken],

@@ -10,6 +10,8 @@ import type { DailyEngineeringEngine } from './daily-engineering.js';
 import type { GlobalIntelligenceEngine } from './global-intelligence.js';
 import { DuplicateAppError } from './app-dedupe.js';
 import { alwaysOnTick } from './always-on.js';
+import { FailureAlerter } from './failure-alert.js';
+import { logEvent } from '../observability.js';
 
 interface DailyIdeaProposal {
   appName: string;
@@ -82,6 +84,7 @@ export class DailyAutonomousScheduler {
   private globalIntel: GlobalIntelligenceEngine | null = null;
   private ticking = false;
   private lastJobFinishedAtMs = 0;
+  private readonly failureAlerter: FailureAlerter;
 
   constructor(
     private readonly store: VyntheryxStore,
@@ -89,7 +92,16 @@ export class DailyAutonomousScheduler {
     private readonly factory: AutonomousAppFactory,
     private readonly bugEngine: BugIntelligenceEngine,
     private readonly config: AppConfig,
-  ) {}
+  ) {
+    this.failureAlerter = new FailureAlerter(config.alertWebhookUrl);
+  }
+
+  /** Structured log + opt-in alert webhook; never throws into the loop. */
+  private reportFailure(event: string, err: unknown): void {
+    const message = err instanceof Error ? err.message : String(err);
+    logEvent('error', event, { error: message });
+    void this.failureAlerter.notify(event, message);
+  }
 
   attachDailyEngineering(engine: DailyEngineeringEngine): void {
     this.dailyEngine = engine;
@@ -124,15 +136,15 @@ export class DailyAutonomousScheduler {
     // Always-on loop: scout + all-25 sweep + heartbeat every tick,
     // quota-bounded inside alwaysOnTick. Never stops while host is awake.
     void alwaysOnTick(this.config.rootDir, this.config.reportsDir, this.config.githubToken || undefined)
-      .catch((err) => console.error('[always-on] tick failed:', err));
+      .catch((err) => this.reportFailure('always_on_tick_failed', err));
     this.timer = setInterval(() => {
       void alwaysOnTick(this.config.rootDir, this.config.reportsDir, this.config.githubToken || undefined)
-        .catch((err) => console.error('[always-on] tick failed:', err));
+        .catch((err) => this.reportFailure('always_on_tick_failed', err));
       void this.tick().catch((err) =>
-        console.error('[scheduler] tick failed (will retry next tick):', err),
+        this.reportFailure('scheduler_tick_failed', err),
       );
       void this.processNextQueuedJob().catch((err) =>
-        console.error('[scheduler] job processing failed:', err),
+        this.reportFailure('scheduler_job_failed', err),
       );
     }, tickMs);
     this.timer.unref();
@@ -183,7 +195,7 @@ export class DailyAutonomousScheduler {
             payload: { dateIst: ist.dateIst, triggerType: 'cron_ist' },
           });
           void this.processNextQueuedJob().catch((err) =>
-            console.error('[scheduler] job processing failed:', err),
+            this.reportFailure('scheduler_job_failed', err),
           );
         }
       }
@@ -215,7 +227,7 @@ export class DailyAutonomousScheduler {
               payload: { forceScan: false, executeTop: false },
             });
             void this.processNextQueuedJob().catch((err) =>
-            console.error('[scheduler] job processing failed:', err),
+            this.reportFailure('scheduler_job_failed', err),
           );
           }
         }

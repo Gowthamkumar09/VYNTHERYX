@@ -9,14 +9,19 @@ import {
   persistedReportEvents,
   persistedReports,
 } from '../engine/repo-history.js';
+import { paginate } from '../observability.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerWorkspaceRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
-  app.get('/api/v1/workspaces', async () => {
-    return { workspaces: rt.store.listWorkspaces() };
+  app.get('/api/v1/workspaces', async (req) => {
+    const { items, pagination } = paginate(
+      rt.store.listWorkspaces(),
+      req.query as Record<string, unknown>,
+    );
+    return { workspaces: items, pagination };
   });
 
   app.post('/api/v1/workspaces', async (req, reply) => {

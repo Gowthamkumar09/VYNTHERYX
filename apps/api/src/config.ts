@@ -93,6 +93,13 @@ export interface AppConfig {
   appRepos: AppRepoConfig;
   /** Encrypted GitHub-issue operator-state vault; opt out with VYNTHERYX_STATE_VAULT=0. */
   stateVaultEnabled: boolean;
+  /** Opt-in failure alert webhook (VYNTHERYX_ALERT_WEBHOOK_URL); empty = disabled. Never log it. */
+  alertWebhookUrl: string;
+  /**
+   * Hard token-budget ceiling for this process (VYNTHERYX_TOKEN_BUDGET_LIMIT).
+   * 0 = use the workspace tokenBudgetLimit setting instead.
+   */
+  tokenBudgetLimit: number;
   envProviders: {
     /** Groq (OpenAI-compatible) — preferred free provider when set. */
     groqApiKey: string;
@@ -224,6 +231,8 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         ],
     scheduler,
     stateVaultEnabled: !['0', 'false', 'no', 'off'].includes((process.env.VYNTHERYX_STATE_VAULT || '').trim().toLowerCase()),
+    alertWebhookUrl: (process.env.VYNTHERYX_ALERT_WEBHOOK_URL || '').trim(),
+    tokenBudgetLimit: parseIntEnv(process.env.VYNTHERYX_TOKEN_BUDGET_LIMIT, 0, 0, 1_000_000_000),
     appRepos: {
       enabled: parseBooleanEnv(process.env.VYNTHERYX_CREATE_APP_REPOS),
       pat: (process.env.VYNTHERYX_GITHUB_PAT || '').trim(),

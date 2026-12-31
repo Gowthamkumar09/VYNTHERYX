@@ -183,6 +183,33 @@ export function validateJsonAgainstSchema(
 
 const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** Thrown before any provider call when the token budget is exhausted. */
+export class TokenBudgetExceededError extends Error {
+  readonly code = 'TOKEN_BUDGET_EXCEEDED';
+  readonly statusCode = 429;
+  constructor(
+    readonly limit: number,
+    readonly usedTokens: number,
+    readonly estimatedTokens: number,
+  ) {
+    super(
+      `Token budget hard stop: ${usedTokens} tokens already used in this process, ` +
+        `next call estimated at ${estimatedTokens}, limit is ${limit}. ` +
+        'Raise the workspace tokenBudgetLimit (or VYNTHERYX_TOKEN_BUDGET_LIMIT) or restart the process.',
+    );
+    this.name = 'TokenBudgetExceededError';
+  }
+}
+
+export interface TokenBudgetStatus {
+  limit: number;
+  usedTokens: number;
+  remainingTokens: number;
+  source: 'env' | 'workspace-setting' | 'default';
+  /** Accounting is per-process telemetry; it resets on restart. */
+  accounting: 'per-process';
+}
+
 export interface ProviderUsageMetrics {
   requests: number;
   failures: number;
@@ -439,6 +466,60 @@ export class ModelGateway {
     });
   }
 
+  /**
+   * Token-budget hard stop (#126): every generate/generateJson call in
+   * the process funnels through here, so checking before the provider
+   * chain covers all call paths. Limit = VYNTHERYX_TOKEN_BUDGET_LIMIT
+   * when set, else the workspace tokenBudgetLimit setting. Used tokens
+   * are this process's telemetry (in+out), so the counter resets on
+   * restart — labelled per-process, never presented as billing truth.
+   */
+  getTokenBudgetStatus(): TokenBudgetStatus {
+    let limit = 2_500_000;
+    let source: TokenBudgetStatus['source'] = 'default';
+    if (this.config.tokenBudgetLimit > 0) {
+      limit = this.config.tokenBudgetLimit;
+      source = 'env';
+    } else {
+      try {
+        const wsId = this.store.listWorkspaces()[0]?.id;
+        if (wsId) {
+          limit = this.store.getWorkspaceSettings(wsId).tokenBudgetLimit;
+          source = 'workspace-setting';
+        }
+      } catch {
+        // Settings unreadable: keep the default ceiling, still enforced.
+      }
+    }
+    const usedTokens = this.telemetry.tokensIn + this.telemetry.tokensOut;
+    return {
+      limit,
+      usedTokens,
+      remainingTokens: Math.max(0, limit - usedTokens),
+      source,
+      accounting: 'per-process',
+    };
+  }
+
+  private assertTokenBudget(options: {
+    messages: GenerateOptions['messages'];
+    systemInstruction?: string;
+    maxTokens?: number;
+  }): void {
+    const { limit, usedTokens } = this.getTokenBudgetStatus();
+    if (limit <= 0) return; // explicit 0 in settings = operator disabled the cap
+    const promptChars =
+      (options.systemInstruction?.length ?? 0) +
+      options.messages.reduce(
+        (n, m) => n + ('content' in m && typeof m.content === 'string' ? m.content.length : 0),
+        0,
+      );
+    const estimatedTokens = Math.ceil(promptChars / 4) + (options.maxTokens ?? 1024);
+    if (usedTokens + estimatedTokens > limit) {
+      throw new TokenBudgetExceededError(limit, usedTokens, estimatedTokens);
+    }
+  }
+
   async generate(
     options: Omit<GenerateOptions, 'model'> & {
       providerId?: string | null;
@@ -447,6 +528,7 @@ export class ModelGateway {
       excludeProviderIds?: string[];
     },
   ): Promise<GenerateResult & { provider: ResolvedProvider }> {
+    this.assertTokenBudget(options);
     const fullChain = this.resolveProviderChain(options.providerId, options.excludeProviderIds ?? []);
     if (fullChain.length === 0) throw new ProviderNotConfiguredError();
     // Circuit breaker: a provider that already said no-credit/auth (or is in

@@ -1,22 +1,22 @@
 # ROADMAP 145 + 18 — audited checklist
 
-Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`/`8072c76` + Slice 2 (child-env canary, revocable sessions, SSRF residuals, publisher default-on, Dependabot/CODEOWNERS) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
+Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`/`8072c76` + Slice 2 (child-env canary, revocable sessions, SSRF residuals, publisher default-on, Dependabot/CODEOWNERS) + Slice 3 (API structured logging/request IDs, deep health, failure-alert webhook, prompt fencing, token-budget hard stop, pagination/compression, DB backup drill, coverage script) in `Gowthamkumar09/VYNTHERYX`. Concurrent sidebar/P0 fixes may land after this audit; re-check any row touching `apps/web/src/components/Sidebar.tsx`, `apps/api/src/tools/registry.ts`, or `apps/api/src/engine/app-runner.ts` before acting on it.
 
 **Honesty note on sources:** the verbatim ChatGPT-145 and Claude-18 lists were not committed to this repo. This file reconstructs every numbered item inside the given category ranges (security 1-15, agents 16-34, codegen 35-53, backend/infra 54-70, monitoring 71-84, GitHub/deploy 85-95, frontend 96-108, testing 109-120, AI gateway 121-130, long-term 131-145; Claude 1-18 individually), deduped for the 9 named overlaps (SSRF, generated apps inheriting secrets, sandbox isolation, GitHub token permissions, persistence, duplicate daily workflow, quarantined agents, rate limits, cookie/session security = Claude 1-9). If original wording differs, keep the numbers/status/evidence and swap titles — do not upgrade a status without new evidence.
 
 **Status meanings:** `Done` = in code with test/commit evidence. `Partial` = real but bounded/opt-in/in-memory/seeded-only. `Remaining` = feasible in code now, no owner/paid blocker. `External` = owner setting, paid service, third-party, or accumulated real-world data.
 
-**Counts:** ChatGPT 145 — Done 50 / Partial 55 / Remaining-feasible 24 / External-owner-paid 16. Claude 18 — Done 3 / Partial 10 / Remaining-feasible 2 / External-owner-paid 3. Deduped unique set (145 + Claude 10-18 = 154) — Done 50 / Partial 61 / Remaining-feasible 26 / External-owner-paid 17.
+**Counts (recounted from the tables below, Slice 3):** ChatGPT 145 — Done 53 / Partial 60 / Remaining-feasible 16 / External-owner-paid 16. Claude 18 — Done 4 / Partial 10 / Remaining-feasible 1 / External-owner-paid 3. Deduped set (145 + Claude 10-18 = 154 rows) — Done 54 / Partial 66 / Remaining-feasible 17 / External-owner-paid 17.
 
 **Top remaining feasible slices, priority order:**
 1. ~~P0 secrets inheritance (#2)~~ **Done** — `security/child-env.ts` allowlist at every spawn site + canary regression test.
 2. ~~Auth rate limit + session hardening (#5/#6/#8)~~ **Done** — signed expiring server-side session, revoke/rotate, per-IP limiters, HSTS + Permissions-Policy.
 3. ~~SSRF residuals (#1)~~ **Done except TOCTOU** — streaming body cap, deploy-webhook SSRF check, research-agent aligned (`agents/_shared/ssrf.mjs`).
 4. ~~Publisher approval default-on (#44) + Dependabot/CODEOWNERS (#90)~~ **Done**.
-5. **API structured logging + request IDs (#62/#63)**, deep health check (#71), failure alert webhook (#77).
-6. **Coverage gate + Playwright smoke (#112/#114)** and `applications/*` Python tests in CI (#115).
-7. **Split `repositories.ts` (#65)**, pagination (#67), compression (#69), DB backup/restore drill (#57).
-8. **Prompt-injection fencing (#130)**, token-budget hard stop (#126), duplicate generated-app cleanup (#43).
+5. ~~API structured logging + request IDs (#62/#63), deep health (#71)~~ **Done**; failure alert webhook (#77) shipped opt-in (owner sets `VYNTHERYX_ALERT_WEBHOOK_URL`).
+6. **Playwright smoke (#112)** and `applications/*` Python tests in CI (#115); coverage measurement shipped (#114, `npm run coverage`), CI gate step is owner workflow paste.
+7. **Split `repositories.ts` (#65)**; pagination (#67)/compression (#69)/DB backup drill (#57) shipped bounded (see rows).
+8. ~~Prompt-injection fencing (#130) + token-budget hard stop (#126)~~ shipped bounded (see rows); duplicate generated-app cleanup (#43) remains.
 
 
 ## ChatGPT 1-15: Security
@@ -94,32 +94,32 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 54 | [ ] Persistence across host restart (rehydration) | Partial | `a4754b2` History/Observability/Memory, `ebeb028` 21 apps, `394fb7f` counters, all from committed reports/disk, live-vs-persisted labelled; underlying SQLite still resets on Render free |
 | 55 | [ ] Persistent disk / Postgres in production | External | `render.yaml` free plan has no disk; paid disk or external Postgres + owner account steps below |
 | 56 | [x] DB migrations, transactional | Done | `db/migrations.ts` BEGIN/COMMIT/ROLLBACK, WAL+foreign_keys+busy_timeout (`db/connection.ts`) |
-| 57 | [ ] DB backup / restore drill | Remaining | No backup job/export/restore test in repo; committed reports are partial truth, not a DB backup |
+| 57 | [ ] DB backup / restore drill | Partial | `db/backup.ts:runBackupDrill` VACUUM INTO snapshot + reopen + integrity_check + per-table counts, operator-only `POST /api/v1/admin/backup-drill`, `scripts/db-backup-drill.mjs` (`npm run db:backup-drill`); no scheduled off-host backup destination yet (owner choice) |
 | 58 | [ ] Duplicate-run lock | Partial | Code run-lock (`engine/run-lock.ts`) refuses overlap; workflow-level concurrency still missing (owner paste #86) |
 | 59 | [ ] True 24/7 engine | Partial | GitHub Actions daily+6h + opt-in scheduler (`VYNTHERYX_SCHEDULER`); Render free sleeps, keep-awake ping is external, no fake 24/7 claim in docs |
 | 60 | [x] Queue fairness / anti-starvation | Done | `017852b` seeded-before-filler, discovery budget cap, circuit breaker; fair interleaving in daily queue |
 | 61 | [x] Graceful shutdown | Done | `apps/api/src/index.ts` SIGINT/SIGTERM handler with force-exit timeout |
-| 62 | [ ] Structured logging in API (not just agents) | Partial | Agents done (#22); API Fastify `logger:false`, console.* in `app.ts`/runtime, no JSON request logs |
-| 63 | [ ] Request/correlation IDs end-to-end in API | Remaining | No x-request-id hook in `app.ts`; correlationId exists only in agent CLI path |
+| 62 | [x] Structured logging in API (not just agents) | Done | `observability.ts:logEvent/formatLogLine` one redacted JSON line per request (route template, status, elapsed, requestId) + lifecycle/5xx events in `app.ts`/`index.ts`/`scheduler.ts`; `test/slice3-observability.test.ts` |
+| 63 | [x] Request/correlation IDs end-to-end in API | Done | Fastify `genReqId`: safe caller `x-request-id`/`x-correlation-id` honoured, else UUID; echoed on every response, in logs and 5xx bodies; tested |
 | 64 | [ ] Config validation fail-fast | Partial | `config.ts` parses env + `.env.example` documented; no schema that fails boot listing every bad/missing var |
 | 65 | [ ] Split god files | Remaining | `db/repositories.ts` 3825 lines, `daily-engineering.ts` 2263, `github-ecosystem.ts` 1268, `advanced.ts` 1059; split by domain with tests unchanged |
 | 66 | [x] API versioning | Done | All routes under `/api/v1/*` (113 route registrations) |
-| 67 | [ ] Pagination/filtering on list endpoints | Remaining | No limit/offset handling in `routes/*.ts`; lists return whole collections (fine now, breaks as data grows) |
+| 67 | [ ] Pagination/filtering on list endpoints | Partial | Opt-in `?limit&offset` (clamped 200, `pagination` meta, full list by default for UI back-compat) on workspaces/agents/registry/applications/tools; other list routes still return whole collections |
 | 68 | [ ] HTTP caching / ETag for API reads | Partial | Static assets immutable+index no-cache (`app.ts:cacheControlForStaticPath`); API GETs uncached, no ETag |
-| 69 | [ ] Response compression | Remaining | No @fastify/compress; large JSON overviews uncompressed |
+| 69 | [ ] Response compression | Partial | `onSend` gzip for JSON/text bodies >1KiB when client accepts gzip (`observability.ts:shouldGzip`); SSE/static streams/small bodies untouched, tested via inject+gunzip |
 | 70 | [ ] Docker image: non-root, healthcheck, pinned base | Partial | `Dockerfile` USER node + HEALTHCHECK + multi-stage; base `node:24-alpine` unpinned by digest, runtime copies src+workflows for sweep |
 
 ## ChatGPT 71-84: Monitoring
 
 | # | Item | Status | Evidence / next step |
 |---|------|--------|----------------------|
-| 71 | [ ] Deep health endpoint (DB/disk/provider) | Partial | `/api/v1/health` shallow: status/uptime/provider count, no DB/disk/scheduler-heartbeat check |
+| 71 | [x] Deep health endpoint (DB/disk/provider) | Done | `/api/v1/health` deep checks: DB SELECT+table count (503 degraded if DB down), scheduler enabled/running, provider configured+names (no keys), disk free/total, alert-webhook configured flag, token-budget status; no secrets/paths, tested |
 | 72 | [x] Route latency telemetry | Done | `engine/route-latency.ts` onResponse hook, route template only, capped file |
 | 73 | [ ] Observability persistence | Partial | `next-level.ts` traces in-memory (reset on redeploy) + persisted-report fallback (`a4754b2`); no durable trace store |
 | 74 | [ ] Provider quota/cost visibility | Partial | Model-aware cost estimates `a81b173` labelled estimated; telemetry in-memory, resets, not provider billing truth |
 | 75 | [x] Sweep/agent history persisted | Done | `engine/sweep-history.ts` + committed daily reports, counters survive restart (`394fb7f`) |
 | 76 | [x] Daily engineering reports | Done | `reports/daily/` + `reports/daily-engineering-*.md` committed by engine |
-| 77 | [ ] Alerting on engine/workflow failure | Remaining | No failure webhook/email; a red daily workflow is silent until someone looks |
+| 77 | [ ] Alerting on engine/workflow failure | Partial | `engine/failure-alert.ts:FailureAlerter` opt-in `VYNTHERYX_ALERT_WEBHOOK_URL`, SSRF-checked, redacted, 15-min per-event cooldown; wired to scheduler/always-on failures + HTTP 5xx. Needs owner URL; GitHub Actions failures outside the process are not covered |
 | 78 | [ ] Error tracking service | External | Needs owner account (e.g. Sentry free) + DSN secret; code hook is then small |
 | 79 | [ ] Uptime monitoring | External | Needs external monitor account/URL check; keep-awake ping is not alerting |
 | 80 | [ ] Log/report retention + rotation | Partial | Route-latency capped; failures/patch-attempts JSONL and daily reports grow unbounded in repo |
@@ -171,13 +171,13 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 111 | [ ] Web tests beyond source checks | Partial | `apps/web/test/web-shell.test.mjs` source-level only, explicitly not browser tests (`docs/TESTING.md`) |
 | 112 | [ ] Browser e2e (Playwright) | Remaining | No Playwright/Cypress anywhere; login->mission->queue flow untested in a real browser |
 | 113 | [ ] Visual regression tests | Remaining | No screenshot diffing; human screenshot is the gate |
-| 114 | [ ] Coverage measurement + gate | Remaining | No coverage script/threshold in any package.json; coverage/ only gitignored |
+| 114 | [ ] Coverage measurement + gate | Partial | `scripts/coverage.mjs` (`npm run coverage`) runs API suite under Node coverage, writes `coverage/coverage-summary.json`, `COVERAGE_MIN_LINES` turns it into a gate; not yet a CI workflow step (owner paste), agent/web suites excluded |
 | 115 | [ ] applications/* tests in CI | Remaining | Python apps verified at publish only, not per push (`docs/TESTING.md` known gap); add Python matrix job |
 | 116 | [ ] Compiled C/C++/Java tests | Partial | Node contract tests around agents; no gcc/JDK test binaries in CI |
 | 117 | [ ] Load/performance tests | Remaining | Route-latency telemetry exists, no load test or perf budget gate |
 | 118 | [ ] Fuzz/property tests for parsers/validators | Remaining | SSRF/validation/math parsers have example tests only; ideal fuzz targets |
 | 119 | [ ] Mutation testing | Remaining | Benchmark seeded faults are adjacent, not mutation score of own suite |
-| 120 | [ ] Security regression suite | Partial | `security.test.ts`+`chatgpt-bugs.test.ts`+`web-api-auth.test.ts`+`p0-security.test.ts`+`slice2-security.test.ts` (canary env, session revoke/rotate, rate-limit 429, streaming cap, webhook SSRF, publisher default); no fuzz/property coverage yet (#118) |
+| 120 | [ ] Security regression suite | Partial | `security.test.ts`+`chatgpt-bugs.test.ts`+`web-api-auth.test.ts`+`p0-security.test.ts`+`slice2-security.test.ts`+`slice3-observability.test.ts` (fencing break-out, alert SSRF/redaction, budget hard stop, backup-drill auth, health no-secrets); no fuzz/property coverage yet (#118) |
 
 ## ChatGPT 121-130: AI gateway
 
@@ -188,11 +188,11 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | 123 | [x] Provider timeout + abort propagation | Done | `gateway.ts:generateWithTimeout` AbortController, caller signal honoured |
 | 124 | [x] Strict JSON schema validation | Done | #45, `a81b173` |
 | 125 | [ ] Model-aware cost estimation | Partial | `estimateCallCostUsd` per-model table, free=0, unknown=labelled blend; estimates, not invoices, table will stale |
-| 126 | [ ] Token budget enforcement | Partial | Workspace tokenBudgetLimit setting + telemetry; hard stop across all call paths not evidenced |
+| 126 | [ ] Token budget enforcement | Partial | Hard stop in `ai/gateway.ts:assertTokenBudget` before every generate/generateJson provider call (estimate = prompt/4 + maxTokens); limit from `VYNTHERYX_TOKEN_BUDGET_LIMIT` or workspace `tokenBudgetLimit`, 429 `TOKEN_BUDGET_EXCEEDED`, tested no-call-after-stop. Accounting is per-process telemetry, resets on restart |
 | 127 | [x] Smart provider routing by complexity | Done | Advanced smart router inside fallback, explicit choice/circuit breaker win |
 | 128 | [ ] Local Ollama / no-internet mode | Partial | `ai/adapters/ollama.ts` + qwen3:8b locally; deployed Render cannot reach laptop, wifi-off end-to-end unconfirmed |
 | 129 | [ ] Embeddings quality | Partial | Hashed 24-dim offline embeddings; no semantic model, recall approximate |
-| 130 | [ ] Prompt-injection fencing for untrusted content | Remaining | web_fetch/scouted-issue/repo text flows into prompts; no explicit untrusted-content fencing/instruction hierarchy test. (Streaming itself: Partial-done via SSE cognitive/orchestration routes + provider streaming) |
+| 130 | [ ] Prompt-injection fencing for untrusted content | Partial | `security/prompt-fencing.ts` random-nonce `<untrusted-content>` fences + hierarchy rule wired into scouted-issue solver, cognitive + orchestrator tool results (incl. web_fetch, now labelled `trust:untrusted`); other prompt paths (daily loop repo text) not yet fenced, model compliance not guaranteed |
 
 ## ChatGPT 131-145: Long-term
 
@@ -228,9 +228,9 @@ Audited against `main` at `a81b173`, updated 2026-12-31 after P0 slice `acd6ef0`
 | C8 | [x] Rate limits (=#6) | Done | Same evidence as #6 |
 | C9 | [x] Cookie/session security (=#5) | Done | Same evidence as #5: signed expiring server-side session, revoke/rotate, login rate limit |
 | C10 | [ ] God files, esp. repositories.ts (=#65) | Remaining | 3825-line repositories.ts is the top split target |
-| C11 | [ ] No e2e / no coverage gate (=#112/#114) | Remaining | Source-level web tests only; no Playwright, no coverage threshold |
-| C12 | [ ] API structured logging + request IDs (=#62/#63) | Partial | Agent logging done `224771d`; API logger:false, no request-id |
-| C13 | [ ] Observability persistence + alerting (=#73/#77) | Partial | Persisted fallbacks exist; traces in-memory, failures silent |
+| C11 | [ ] No e2e / no coverage gate (=#112/#114) | Partial | Coverage measurement shipped (`npm run coverage`, #114); still no Playwright e2e and no CI coverage gate step (owner workflow paste) |
+| C12 | [x] API structured logging + request IDs (=#62/#63) | Done | API JSON request logs + request/correlation IDs shipped (#62/#63), tested |
+| C13 | [ ] Observability persistence + alerting (=#73/#77) | Partial | Failure-alert webhook shipped opt-in (#77) + persisted fallbacks; traces still in-memory, Actions failures not alerted |
 | C14 | [ ] Dependabot/CodeQL/branch protection (=#89-#91) | External | CODEOWNERS/dependabot.yml shipped (#90); alerts/CodeQL/branch protection remain owner settings + owner-paste workflow |
 | C15 | [ ] Duplicate generated apps (=#43) | Partial | Dedupe prevents new; committed near-duplicates remain |
 | C16 | [ ] README claims vs reality | Partial | README/docs mostly honest (limits labelled, provenance); legacy VYNTRIX names + 24/7 wording need continued care, About still stale |
