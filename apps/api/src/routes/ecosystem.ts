@@ -10,17 +10,26 @@ export function registerEcosystemRoutes(
   app.get('/api/v1/ecosystem/overview', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
-    if (!wsId)
-      return { overview: null, reports: [], persisted: persistedStats(rt.config.rootDir) };
+    if (!wsId) {
+      const persisted = persistedStats(rt.config.rootDir);
+      return {
+        overview: null,
+        reports: [],
+        persisted,
+        persistedReports: persisted.dailyReports,
+      };
+    }
     const overview = await rt.ecosystem.syncAndGetOverview(wsId);
     const reports = rt.store.listDailyEngineeringReports(wsId);
     const schedule = rt.scheduler.getScheduleOverview(wsId);
+    const persisted = persistedStats(rt.config.rootDir);
     return {
       overview,
       reports,
       schedule,
       hasAiProvider: rt.gateway.hasConfiguredProvider(),
-      persisted: persistedStats(rt.config.rootDir),
+      persisted,
+      persistedReports: persisted.dailyReports,
       persistedReportsNote:
         reports.length === 0
           ? 'No live DB reports (free-host disk resets). Persisted daily reports are committed under reports/daily/ in the repo.'
@@ -68,8 +77,13 @@ export function registerEcosystemRoutes(
   app.get('/api/v1/ecosystem/daily/reports', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    const persisted = persistedStats(rt.config.rootDir);
     return {
       reports: wsId ? rt.store.listDailyEngineeringReports(wsId) : [],
+      // DB report rows reset on restart; committed reports/daily/*.md
+      // are the durable fallback (labelled, never passed off as live).
+      persistedReports: persisted.dailyReports,
+      persisted,
     };
   });
 

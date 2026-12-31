@@ -29,7 +29,7 @@ import {
   WorkflowChart,
   type WorkflowNode,
 } from '../components/WorkflowChart';
-import { api, isAuthError } from '../lib/api';
+import { api, isAuthError, type PersistedAgentSweep } from '../lib/api';
 
 interface WorkforceMissionsPageProps {
   workspaceId: string;
@@ -72,6 +72,23 @@ export function WorkforceMissionsPage({
     Record<string, { ok: boolean; output: string }>
   >({});
   const [runs, setRuns] = useState<OrchestrationRunDTO[]>([]);
+  // Per-agent sweep counters parsed server-side from committed
+  // reports/daily sweep lines (DB task counters reset on restart).
+  const [agentSweep, setAgentSweep] = useState<PersistedAgentSweep[]>([]);
+  const [sweepSource, setSweepSource] = useState<string | null>(null);
+  // Mission Control queue history, rehydrated server-side from the
+  // bridged GitHub [Mission] issues after a host restart. This is the
+  // durable mission history; orchestration runs above are live DB rows.
+  const [missionHistory, setMissionHistory] = useState<
+    Array<{
+      id: string;
+      goal: string;
+      status: string;
+      issue?: { number: number; url: string } | null;
+      updatedAt?: string;
+    }>
+  >([]);
+  const [missionHistoryLocked, setMissionHistoryLocked] = useState(false);
   const [thinkspaces, setThinkspaces] = useState<ThinkSpaceDTO[]>([]);
   const [activeRun, setActiveRun] = useState<OrchestrationRunDTO | null>(null);
   const [liveDeltas, setLiveDeltas] = useState<Record<string, string>>({});
@@ -112,16 +129,31 @@ export function WorkforceMissionsPage({
   }, [prefillGoal, prefillThinkSpaceId]);
 
   const loadAll = async () => {
-    const [agtRes, regRes, runRes, tsRes] = await Promise.all([
-      api.listAgents(workspaceId),
+    // Each source settles independently: agents/registry are public,
+    // orchestrations/thinkspaces/missions are operator-only. One 401
+    // must not blank the whole workforce page for visitors.
+    const [agtRes, regRes, runRes, tsRes, missionRes] = await Promise.all([
+      api.listAgents(workspaceId).catch(() => ({
+        agents: [] as AgentDefinitionDTO[],
+        agentSweep: [] as PersistedAgentSweep[],
+        sweepSource: undefined as string | undefined,
+      })),
       api.getModularAgentsRegistry().catch(() => ({ agents: [] })),
-      api.listOrchestrations(workspaceId),
-      api.listThinkSpaces(workspaceId),
+      api.listOrchestrations(workspaceId).catch(() => ({ runs: [] })),
+      api.listThinkSpaces(workspaceId).catch(() => ({ thinkspaces: [] })),
+      api
+        .missions()
+        .then((res) => ({ missions: res.missions as typeof missionHistory, locked: false }))
+        .catch((err) => ({ missions: [] as typeof missionHistory, locked: isAuthError(err) })),
     ]);
     setAgents(agtRes.agents);
+    setAgentSweep(agtRes.agentSweep ?? []);
+    setSweepSource(agtRes.sweepSource ?? null);
     setModularAgents(regRes.agents);
     setRuns(runRes.runs);
     setThinkspaces(tsRes.thinkspaces);
+    setMissionHistory(missionRes.missions);
+    setMissionHistoryLocked(missionRes.locked);
     if (selectedAgentIds.length === 0) {
       setSelectedAgentIds(agtRes.agents.map((a) => a.id));
     }
@@ -290,6 +322,12 @@ export function WorkforceMissionsPage({
             </h1>
             <p className="text-sm text-slate-400 mt-1">
               Every specialist carries defined input/output schemas, authorized tools, temperature routing, and real SQLite performance telemetry.
+              {agentSweep.length > 0 && (
+                <>
+                  {' '}DB counters reset on host restart, so cards also show
+                  real sweep counters from {sweepSource ?? 'committed reports'}.
+                </>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -455,26 +493,50 @@ export function WorkforceMissionsPage({
                 </div>
               </div>
 
-              <div className="pt-2.5 border-t border-slate-800/70 grid grid-cols-3 gap-2 text-[10px] font-mono text-slate-400">
-                <div>
-                  <div className="text-slate-500">Tasks</div>
-                  <div className="text-slate-200 font-semibold">
-                    {a.tasksCompleted} ok / {a.tasksFailed} fail
+              {(() => {
+                const sweep = agentSweep.find(
+                  (s) => s.name.toLowerCase() === a.name.toLowerCase(),
+                );
+                const dbEmpty = a.tasksCompleted === 0 && a.tasksFailed === 0;
+                return (
+                  <div className="pt-2.5 border-t border-slate-800/70 space-y-1.5">
+                    <div className="grid grid-cols-3 gap-2 text-[10px] font-mono text-slate-400">
+                      <div>
+                        <div className="text-slate-500">
+                          {dbEmpty && sweep ? 'Sweep tasks' : 'Tasks'}
+                        </div>
+                        <div className="text-slate-200 font-semibold">
+                          {dbEmpty && sweep
+                            ? `${sweep.ok} ok / ${sweep.fail} fail`
+                            : `${a.tasksCompleted} ok / ${a.tasksFailed} fail`}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Avg Lat</div>
+                        <div className="text-slate-200 font-semibold">
+                          {dbEmpty && sweep ? sweep.avgLatencyMs : a.avgLatencyMs}ms
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Tokens</div>
+                        <div className="text-slate-200 font-semibold">
+                          {a.totalTokens.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+                    {sweep && (
+                      <div className="text-[10px] font-mono text-slate-500">
+                        Sweep history ({sweep.source}): {sweep.ok} ok /{' '}
+                        {sweep.fail} fail over {sweep.runs} run(s)
+                        {sweep.lastDate ? `, latest ${sweep.lastDate}` : ''}
+                        {dbEmpty
+                          ? ' · live DB counters reset on restart'
+                          : ''}
+                      </div>
+                    )}
                   </div>
-                </div>
-                <div>
-                  <div className="text-slate-500">Avg Lat</div>
-                  <div className="text-slate-200 font-semibold">
-                    {a.avgLatencyMs}ms
-                  </div>
-                </div>
-                <div>
-                  <div className="text-slate-500">Tokens</div>
-                  <div className="text-slate-200 font-semibold">
-                    {a.totalTokens.toLocaleString()}
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
             </div>
             );
           })}
@@ -573,16 +635,21 @@ export function WorkforceMissionsPage({
       <div className="w-full xl:w-72 border-b xl:border-b-0 xl:border-r border-slate-800/80 bg-[#090D16] flex flex-col max-h-60 xl:max-h-none shrink-0">
         <div className="p-3 border-b border-slate-800/80 flex items-center justify-between">
           <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-            Mission History ({runs.length})
+            Mission History ({runs.length + missionHistory.length})
           </span>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {runs.length === 0 ? (
+          {runs.length === 0 && missionHistory.length === 0 ? (
             <div className="p-4 text-center text-xs text-slate-500 space-y-2">
-              <p>No live missions run yet.</p>
               <p>
-                Queued Mission Control missions run in the daily engine —
-                their live workflow chart is on that page.
+                {missionHistoryLocked
+                  ? 'Mission history is operator-only — unlock operator access to see rehydrated missions.'
+                  : 'No live missions run yet.'}
+              </p>
+              <p>
+                Queued Mission Control missions run in the daily engine and
+                rehydrate from their bridged GitHub [Mission] issues after a
+                host restart — their live workflow chart is on that page.
               </p>
               <button
                 type="button"
@@ -624,6 +691,41 @@ export function WorkforceMissionsPage({
                 </div>
               </button>
             ))
+          )}
+          {missionHistory.length > 0 && (
+            <div className="pt-2 space-y-1">
+              <div className="px-2 font-mono text-[10px] uppercase tracking-wider text-slate-500">
+                Mission Control queue · rehydrated from GitHub [Mission]
+                issues
+              </div>
+              {missionHistory.map((mh) => (
+                <div
+                  key={mh.id}
+                  className="px-3 py-2 rounded-xl border border-slate-800/80 text-slate-300"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <StatusBadge status={mh.status} size="xs" />
+                    {mh.issue ? (
+                      <a
+                        href={mh.issue.url}
+                        target="_blank"
+                        rel="noreferrer noopener noreferrer"
+                        className="font-mono text-[10px] text-cyan-300 hover:underline"
+                      >
+                        issue #{mh.issue.number}
+                      </a>
+                    ) : (
+                      <span className="font-mono text-[10px] text-slate-500">
+                        no GitHub issue yet
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs font-medium truncate mt-1.5">
+                    {mh.goal}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       </div>
@@ -698,7 +800,7 @@ export function WorkforceMissionsPage({
             rows={3}
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
-            placeholder="Describe a mission for the 12-agent engineering organization..."
+            placeholder="Describe a mission for the 25-agent engineering organization..."
             className="w-full rounded-xl bg-[#07090F] border border-slate-800 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500"
           />
 

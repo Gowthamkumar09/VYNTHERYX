@@ -115,3 +115,27 @@ test('live agent workflow chart is wired to real run + queue state', () => {
   assert.match(mc, /index < mission\.nextTaskIndex/);
   assert.match(mc, /mission\.status === 'queued'/);
 });
+
+test('slice D counters: 25-agent placeholder, sweep + mission history, persisted reports', () => {
+  const wf = read('src/pages/WorkforceMissionsPage.tsx');
+  assert.match(wf, /25-agent engineering organization/);
+  assert.ok(!/12-agent/.test(wf), 'stale 12-agent placeholder must not return');
+  // Per-agent counters fall back to labelled sweep history, not 0/0.
+  assert.match(wf, /Sweep history \(\{sweep\.source\}\)/);
+  assert.match(wf, /live DB counters reset on restart/);
+  // Mission history includes the GitHub-rehydrated Mission Control queue.
+  assert.match(wf, /rehydrated from GitHub \[Mission\]/);
+  assert.match(wf, /Mission history is operator-only/);
+  // One operator-only 401 must not blank the public workforce page.
+  assert.match(wf, /listOrchestrations\(workspaceId\)\.catch/);
+
+  const eco = read('src/pages/GithubEcosystemPage.tsx');
+  assert.ok(!/12 standalone|Publish 12/.test(eco), 'stale 12-bot copy must not return');
+  assert.match(eco, /persistedReports/);
+  assert.match(eco, /reports\/daily\//);
+  assert.match(eco, /25 modular agents in the monorepo/);
+
+  const cc = read('src/pages/CommandCenterPage.tsx');
+  assert.match(cc, /totalIssuesDiscovered/);
+  assert.match(cc, /dailyReports\.slice\(0, 10\)/);
+});

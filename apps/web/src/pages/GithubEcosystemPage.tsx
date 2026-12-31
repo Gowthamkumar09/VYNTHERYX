@@ -118,6 +118,11 @@ export function GithubEcosystemPage({
   const ov = data?.overview;
   const reports = data?.reports ?? [];
   const latestReport: DailyEngineeringReportDTO | null = reports[0] ?? null;
+  // DB report rows reset on host restart; committed reports/daily/*.md
+  // are the durable fallback, labelled by source wherever shown.
+  const persisted = data?.persisted;
+  const persistedReports = data?.persistedReports ?? persisted?.dailyReports ?? [];
+  const latestPersisted = persistedReports[0] ?? null;
   const sched = data?.schedule;
 
   const filteredIssues: GithubIssueRecordDTO[] = (ov?.issues ?? []).filter(
@@ -139,7 +144,7 @@ export function GithubEcosystemPage({
             Main Repository, Specialised Bot Fleet & Daily Engineering
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Live verified GitHub status, 12 standalone bot repositories, deduplicated Issues, and 06:00 AM IST ten-meaningful-commit tracker.
+            Live verified GitHub status, 25 modular agents in the monorepo (agents/), deduplicated Issues, and 06:00 AM IST ten-meaningful-commit tracker.
           </p>
         </div>
 
@@ -345,24 +350,44 @@ export function GithubEcosystemPage({
               </div>
               <div className="flex items-baseline gap-2">
                 <span className="font-display text-3xl font-bold text-white">
-                  {latestReport?.commitsVerified ?? 0}
+                  {latestReport?.commitsVerified ??
+                    latestPersisted?.latestCommitsVerified ??
+                    0}
                 </span>
                 <span className="font-mono text-xs text-slate-400">
-                  / {latestReport?.targetCommits ?? 10} verified daily target
+                  / {latestReport?.targetCommits ?? latestPersisted?.targetCommits ?? 10}{' '}
+                  verified daily target
+                  {!latestReport && latestPersisted
+                    ? ` · latest committed report ${latestPersisted.date} (${latestPersisted.path})`
+                    : ''}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
                 <div className="bg-[#07090F] p-2 rounded-lg border border-slate-800">
-                  Useful Commits: {latestReport?.commitsCreated ?? 0}
+                  Useful Commits:{' '}
+                  {latestReport?.commitsCreated ??
+                    latestPersisted?.latestCommitsCreated ??
+                    0}
                 </div>
                 <div className="bg-[#07090F] p-2 rounded-lg border border-slate-800">
-                  Pushed: {latestReport?.commitsPushed ?? 0}
+                  Pushed:{' '}
+                  {latestReport?.commitsPushed ??
+                    latestPersisted?.latestCommitsPushed ??
+                    0}
                 </div>
                 <div className="bg-[#07090F] p-2 rounded-lg border border-slate-800">
-                  Pending: {latestReport?.pendingWork.length ?? 0}
+                  {latestReport
+                    ? `Pending: ${latestReport.pendingWork.length}`
+                    : `Report days in repo: ${persisted?.dailyReportDays ?? 0}`}
                 </div>
                 <div className="bg-[#07090F] p-2 rounded-lg border border-slate-800">
-                  Failed: {latestReport?.failedOperations.length ?? 0}
+                  {latestReport
+                    ? `Failed: ${latestReport.failedOperations.length}`
+                    : `All-25 sweep: ${
+                        latestPersisted?.sweepTotal
+                          ? `${latestPersisted.sweepClean}/${latestPersisted.sweepTotal} clean`
+                          : 'not in latest report'
+                      }`}
                 </div>
               </div>
             </div>
@@ -433,10 +458,21 @@ export function GithubEcosystemPage({
             </div>
 
             {(ov?.botRepositories.length ?? 0) === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
-                No standalone bot repositories published yet. Click{' '}
-                <strong>Publish 12 Bot Repos</strong> above to test, create, and push all 12 functional VYNTHERYX agent repositories under{' '}
-                <code>Gowthamkumar09</code>.
+              <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400 space-y-1">
+                <p>
+                  No standalone bot repositories in the live DB (rows reset
+                  when the free host restarts). The 25 agents live in this
+                  monorepo under <code>agents/</code> — that is the
+                  consolidated fleet, not 12 separate repos.
+                </p>
+                {persisted && (
+                  <p className="font-mono text-[11px] text-slate-500">
+                    Persisted (repo): {persisted.generatedReposPublished}{' '}
+                    generated repos published (README table) ·{' '}
+                    {persisted.applicationsOnDisk} applications on disk ·{' '}
+                    {persisted.dailyReportDays} daily report days
+                  </p>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -596,7 +632,46 @@ export function GithubEcosystemPage({
               )}
             </div>
 
-            {!latestReport ? (
+            {!latestReport && persistedReports.length > 0 ? (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-400">
+                  No live DB report rows (they reset when the free host
+                  restarts). Showing {persistedReports.length} persisted
+                  report day(s) committed under <code>reports/daily/</code> —
+                  totals sum that day&apos;s appended run sections.
+                </p>
+                <div className="divide-y divide-slate-800/60 max-h-80 overflow-y-auto">
+                  {persistedReports.map((rep) => (
+                    <div key={rep.date} className="py-2.5 text-xs space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <a
+                          href={`https://github.com/Gowthamkumar09/VYNTHERYX/blob/main/${rep.path}`}
+                          target="_blank"
+                          rel="noreferrer noopener noreferrer"
+                          className="font-semibold text-slate-100 hover:text-cyan-300"
+                        >
+                          {rep.date} · {rep.path}
+                        </a>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          {rep.runs} run(s)
+                          {rep.sweepTotal
+                            ? ` · sweep ${rep.sweepClean}/${rep.sweepTotal} clean`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] text-slate-500">
+                        {rep.issuesDiscovered} issues discovered ·{' '}
+                        {rep.testsPassed} tests passed / {rep.testsFailed}{' '}
+                        failed · {rep.commitsVerified} commits verified
+                        {rep.targetCommits
+                          ? ` (latest run ${rep.latestCommitsVerified ?? 0}/${rep.targetCommits})`
+                          : ''}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : !latestReport ? (
               <div className="p-6 text-center text-xs text-slate-500">
                 No Daily Engineering Report recorded yet. Click{' '}
                 <strong>Run Daily Engineering</strong> above or wait for the{' '}

@@ -142,21 +142,26 @@ export function CommandCenterPage({
           {
             label: 'Active Missions',
             value: m?.activeMissions ?? 0,
-            sub: `${m?.runningAgents ?? 0} running agents · ${m?.completedRuns ?? 0} done`,
+            sub:
+              (m?.activeMissions ?? 0) > 0 || (m?.completedRuns ?? 0) > 0
+                ? `${m?.runningAgents ?? 0} running agents · ${m?.completedRuns ?? 0} done`
+                : `${persisted?.dailyReportDays ?? 0} daily report days in repo · missions rehydrate from GitHub [Mission] issues`,
             icon: Cpu,
             accent: 'text-violet-400',
           },
           {
             label: 'Bug Intelligence',
-            value: m?.detectedBugs ?? 0,
+            value: (m?.detectedBugs ?? 0) || (persisted?.mlAttemptsLogged ?? 0),
             sub: (m?.detectedBugs ?? 0) > 0 ? `${m?.resolvedBugs ?? 0} resolved & verified` : `${persisted?.mlAttemptsLogged ?? 0} ML patch attempts logged (repo)`,
             icon: Bug,
             accent: 'text-amber-400',
           },
           {
             label: 'Discovered Problems',
-            value: m?.discoveredProblems ?? 0,
-            sub: (m?.discoveredProblems ?? 0) > 0 ? `${m?.verifiedOpportunities ?? 0} verified opportunities` : `${persisted?.dailyReportDays ?? 0} daily report days committed`,
+            value:
+              (m?.discoveredProblems ?? 0) ||
+              (persisted?.totalIssuesDiscovered ?? 0),
+            sub: (m?.discoveredProblems ?? 0) > 0 ? `${m?.verifiedOpportunities ?? 0} verified opportunities` : `issues discovered in reports/daily (${persisted?.dailyReportDays ?? 0} days committed)`,
             icon: Globe,
             accent: 'text-emerald-400',
           },
@@ -296,11 +301,34 @@ export function CommandCenterPage({
             </button>
           </div>
           <div className="divide-y divide-slate-800/60 max-h-72 overflow-y-auto">
-            {(metricsData?.reports ?? []).length === 0 ? (
+            {(metricsData?.reports ?? []).length === 0 &&
+            (persisted?.dailyReports ?? []).length > 0 ? (
+              persisted!.dailyReports.slice(0, 10).map((rep) => (
+                <div key={rep.date} className="p-3.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <a
+                      href={`https://github.com/Gowthamkumar09/VYNTHERYX/blob/main/${rep.path}`}
+                      target="_blank"
+                      rel="noreferrer noopener noreferrer"
+                      className="font-semibold text-slate-100 truncate hover:text-cyan-300"
+                    >
+                      Daily engineering report {rep.date}
+                    </a>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500">
+                    {rep.path} · {rep.runs} run(s) · {rep.issuesDiscovered}{' '}
+                    issues discovered · {rep.commitsVerified} commits verified
+                    {rep.sweepTotal
+                      ? ` · sweep ${rep.sweepClean}/${rep.sweepTotal} clean`
+                      : ''}{' '}
+                    · persisted (live DB rows reset on restart)
+                  </div>
+                </div>
+              ))
+            ) : (metricsData?.reports ?? []).length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
-                {persisted && persisted.dailyReportDays > 0
-                  ? `${persisted.dailyReportDays} daily report day(s) committed in the repo (latest ${persisted.latestDailyReportDate ?? '—'}). Live report rows reset when the free host restarts; see reports/daily/ on GitHub.`
-                  : 'No daily or audit reports generated yet.'}
+                No daily or audit reports generated yet.
               </div>
             ) : (
               metricsData!.reports.map((rep) => (
@@ -336,7 +364,7 @@ export function CommandCenterPage({
             {(metricsData?.events ?? []).length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
                 {persisted
-                  ? `Live activity resets on host restart. Persisted history: ${persisted.applicationsOnDisk} applications, ${persisted.generatedReposPublished} generated repos published, ${persisted.mlAttemptsLogged} ML patch attempts logged.`
+                  ? `Live activity resets on host restart. Persisted history: ${persisted.applicationsOnDisk} applications, ${persisted.generatedReposPublished} generated repos published, ${persisted.mlAttemptsLogged} ML patch attempts logged, ${persisted.totalTestsPassed} tests passed / ${persisted.totalTestsFailed} failed in reports/daily, ${persisted.sweepRuns} all-25 sweep run(s) recorded (${persisted.sweepSource}).`
                   : 'No activity events recorded yet.'}
               </div>
             ) : (

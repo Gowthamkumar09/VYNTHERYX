@@ -1,5 +1,6 @@
 import { CreateAgentSchema, UpdateAgentSchema } from '@vyntheryx/shared';
 import type { FastifyInstance } from 'fastify';
+import { persistedStats } from '../engine/persisted-stats.js';
 import type { VyntheryxRuntime } from '../app.js';
 
 export function registerAgentRoutes(
@@ -9,8 +10,16 @@ export function registerAgentRoutes(
   app.get('/api/v1/agents', async (req) => {
     const { workspaceId } = req.query as { workspaceId?: string };
     const wsId = workspaceId || rt.store.listWorkspaces()[0]?.id;
+    // DB task counters reset with the ephemeral disk, so cards showed
+    // 0 ok / 0 fail forever. Ship the real per-agent sweep counters
+    // parsed from committed reports alongside (labelled by source);
+    // the UI shows them when DB counters are zero, never merged.
+    const persisted = persistedStats(rt.config.rootDir);
     return {
       agents: wsId ? rt.store.listAgents(wsId) : [],
+      agentSweep: persisted.agentSweep,
+      sweepRuns: persisted.sweepRuns,
+      sweepSource: persisted.sweepSource,
     };
   });
 
