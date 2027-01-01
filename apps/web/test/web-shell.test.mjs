@@ -202,7 +202,7 @@ test('SEO identity: exact GitHub username Gowthamkumar09, expanded public pages'
   }
   for (const page of ['about.html','creator.html','faq.html','features.html']) {
     assert.match(read(`public/${page}`), /Gowthamkumar09/);
-    assert.match(read(`public/${page}`), /not[^<]*govthamkumar09/);
+    assert.match(read(`public/${page}`), /not(?:<\/strong>)?[^<]*govthamkumar09/);
   }
   assert.match(read('public/llms.txt'), /Exact GitHub username: Gowthamkumar09/);
   assert.match(read('index.html'), /\/features\.html/);
