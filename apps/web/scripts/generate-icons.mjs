@@ -1,7 +1,9 @@
 // Generate real PNG/ICO favicons at build time (no binary blobs in git,
 // no extra deps). Design: black rounded square, white+mint twin-blade V,
-// matching favicon.svg. Google requires a square favicon that is a
-// multiple of 48px; Apple touch icons must be PNG, not SVG.
+// matching favicon.svg. Google Search wants a square raster favicon
+// larger than 48x48 (96x96 = 2x48 also satisfies the old multiple-of-48
+// rule; SVG is not in Google's supported format list, so the homepage
+// declares ICO/PNG only). Apple touch icons must be PNG, not SVG.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -131,6 +133,7 @@ const files = {
   'favicon-16x16.png': png(16),
   'favicon-32x32.png': png(32),
   'favicon-48x48.png': png(48),
+  'favicon-96x96.png': png(96),
   'apple-touch-icon.png': png(180),
   'icon-192.png': png(192),
   'icon-512.png': png(512),
