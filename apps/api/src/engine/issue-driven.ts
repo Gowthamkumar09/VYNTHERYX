@@ -52,6 +52,22 @@ export function isMissionIssue(issue: Pick<IssueSeedInput,'title'|'labels'>): bo
     (issue.labels ?? []).some((l) => l.toLowerCase() === 'mission');
 }
 
+/**
+ * Infrastructure issues that hold state, not work. The encrypted
+ * operator-state vault lives on a dedicated open issue (title must stay
+ * in sync with STATE_VAULT_ISSUE_TITLE in operator-state-vault.ts;
+ * importing that module here would pull the DB layer into seeding).
+ * The 2027-01-01 daily run queued vault issue #68 as a task and only
+ * the time budget stopped the bot attempting a patch for it — seeding
+ * must never offer it, and it must not eat a queue slot.
+ */
+export function isNonWorkIssue(issue: Pick<IssueSeedInput,'title'|'labels'>): boolean {
+  return /^\[vyntheryx state vault\]/i.test(issue.title.trim()) ||
+    (issue.labels ?? []).some((l) =>
+      ['state-vault', 'do-not-edit', 'do not edit'].includes(l.toLowerCase()),
+    );
+}
+
 export function issuePriorityTier(issue: IssueSeedInput): number {
   // Operator-approved Mission Control missions outrank every other tier:
   // run #17 ML-ordered mission issue #50 last and the budget died first.
@@ -113,6 +129,7 @@ export function seedTasksFromIssues(
   const open = issues.filter(
     (i) =>
       i.state === 'open' &&
+      !isNonWorkIssue(i) &&
       (!options.allowedRepos || options.allowedRepos.has(i.repoFullName)),
   );
   const sorted = [...open].sort(

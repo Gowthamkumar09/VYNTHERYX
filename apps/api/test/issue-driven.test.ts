@@ -7,6 +7,7 @@ import {
   mergeSeededAndDiscovery,
   seedTasksFromIssues,
   isMissionIssue,
+  isNonWorkIssue,
   type IssueSeedInput,
 } from '../src/engine/issue-driven.js';
 import type { SharedMemory } from '../src/engine/shared-memory.js';
@@ -162,6 +163,21 @@ test('github load maps issues and excludes pull requests', async () => {
   assert.equal(load.issues.length, 1);
   assert.equal(load.issues[0].issueNumber, 6);
   assert.deepEqual(load.issues[0].labels, ['security']);
+});
+
+test('state vault issue never seeds and does not eat a queue slot', () => {
+  // Exact shape of the 2027-01-01 run: vault #68 was queued as work.
+  const vault = issue({
+    issueNumber: 68,
+    title: '[VYNTHERYX STATE VAULT] encrypted operator state — do not edit',
+  });
+  const labelled = issue({ issueNumber: 69, title: 'Stored state', labels: ['do-not-edit'] });
+  const real = issue({ issueNumber: 57, title: 'Add Groq JSON failure retry' });
+  assert.equal(isNonWorkIssue(vault), true);
+  assert.equal(isNonWorkIssue(labelled), true);
+  assert.equal(isNonWorkIssue(real), false);
+  const tasks = seedTasksFromIssues([vault, labelled, real], { maxTasks: 1 });
+  assert.deepEqual(tasks.map((t) => t.sourceIssueNumber), [57]);
 });
 
 test('tier: security label beats generic enhancement', () => {
