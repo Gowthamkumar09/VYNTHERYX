@@ -39,12 +39,13 @@ test('orbit hero keeps proof card + reduced motion', () => {
   const css = read('src/index.css');
   assert.match(css, /@keyframes vy-spin/);
   assert.match(css, /prefers-reduced-motion[\s\S]*vy-ring-spin \{ animation: none/);
-  const cc = read('src/pages/CommandCenterPage.tsx');
-  assert.match(cc, /VYNTHERYX\./);
-  assert.match(cc, /OrbitSphere/);
-  assert.match(cc, /See proof/);
-  assert.match(cc, /See it work/);
-  assert.match(cc, /No fake-done/);
+  const hero = read('src/components/UserHero.tsx');
+  assert.match(hero, /VYNTHERYX\./);
+  assert.match(hero, /assets\/orb/);
+  assert.match(hero, /See proof/);
+  assert.match(hero, /No fake-done/);
+  assert.match(hero, /\/api\/v1\/public\/login/);
+  assert.match(hero, /\/api\/v1\/public\/register/);
 });
 
 test('run-all agent tests cannot silently time out or swallow errors', () => {

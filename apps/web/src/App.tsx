@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { type NavSection, VyntheryxLogo } from './components/BrandLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
+import { UserHero } from './components/UserHero';
 import {
   api,
   clearApiToken,
@@ -283,7 +284,7 @@ export function App() {
       >
         {t('skipToMain')}
       </a>
-      <header className="vy-topnav">
+      {section !== 'overview' && (<header className="vy-topnav">
         <button type="button" className="lg:hidden p-2 -ml-2" onClick={() => setMobileNavOpen(true)} aria-label="Open menu"><Menu className="w-5 h-5" /></button>
         <button type="button" onClick={() => setSection('overview')} aria-label="VYNTHERYX home" className="vy-home-logo bg-transparent border-0 cursor-pointer p-0"><VyntheryxLogo size={28} /></button>
         <nav aria-label="Primary" className="vy-pillnav">
@@ -295,9 +296,9 @@ export function App() {
         </nav>
         <button type="button" className="vy-signin" onClick={() => { setAuthMode('login'); setShowPublicGuide(true); }}>Login</button>
         <button type="button" className="vy-getstarted" onClick={() => { setAuthMode('register'); setShowPublicGuide(true); }}>Get Started <span aria-hidden="true">→</span></button>
-      </header>
+      </header>)}
       <div className="flex flex-1 min-h-0 w-full">
-      <Sidebar
+      {section !== 'overview' && (<Sidebar
         activeSection={section}
         onSelectSection={setSection}
         workspaces={workspaces}
@@ -309,11 +310,11 @@ export function App() {
         onOpenCommandPalette={() => setPaletteOpen(true)}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
-      />
+      />)}
 
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
 
-        {publicView && bootstrapStatus === 'ready' && (
+        {section !== 'overview' && publicView && bootstrapStatus === 'ready' && (
           <div className="px-4 py-2 border-b border-slate-200 bg-white text-xs text-slate-500 flex items-center justify-between gap-3 shrink-0">
             <span>Public read-only view — login or guest demo with guided missions. Operator controls stay locked.</span>
             <span className="flex gap-2 shrink-0"><button type="button" onClick={() => setShowPublicGuide(true)} className="px-3 py-1 rounded-full bg-[#00e5a0] text-black font-bold cursor-pointer">Login / Guide</button><button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-slate-300 cursor-pointer">Operator unlock</button></span>
@@ -322,7 +323,9 @@ export function App() {
         <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto">
           <ErrorBoundary>
           <Suspense fallback={<div className="h-full flex items-center justify-center text-xs font-mono text-slate-400 p-6">Loading section…</div>}>
-          {bootstrapStatus === 'loading' ? (
+          {section === 'overview' ? (
+            <UserHero onPlatform={() => setSection('missions')} />
+          ) : bootstrapStatus === 'loading' ? (
             <div className="h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-slate-400 p-6 text-center">
               <span>Initializing VYNTHERYX Core...</span>
               <span className="text-[11px] text-slate-500">
@@ -422,12 +425,6 @@ export function App() {
                 </button>
               </div>
             </div>
-          ) : section === 'overview' ? (
-            <CommandCenterPage
-              workspaceId={activeWorkspaceId}
-              providers={providers}
-              onNavigate={setSection}
-            />
           ) : section === 'global_intel' ? (
             <GlobalIntelligencePage
               workspaceId={activeWorkspaceId}
