@@ -54,11 +54,30 @@ export function operatorSessionValid(value: string, apiToken: string, now = Date
  * Canonical pathname for auth decisions. Fastify routes the decoded path,
  * so checking the raw URL let /%61pi/v1/... skip the token hook while
  * still matching /api/v1/... handlers (verified live 2026-12-31).
+ * Absolute-form request targets (RFC 7230 §5.3.2, e.g.
+ * `GET http://host/api/v1/...`) are routed by Fastify to the path only,
+ * so scheme+host must be stripped here too or the auth gate early-returns
+ * and every operator route is reachable unauthenticated (2027-01-02).
  * Decode repeatedly (bounded), normalise separators, and fail closed
  * (null) on malformed percent-encoding.
  */
 export function canonicalPathname(rawUrl: string): string | null {
-  let pathname = String(rawUrl || '').split('?')[0].split('#')[0];
+  const raw = String(rawUrl || '');
+  let pathname: string;
+  if (/^[/\\]{3,}/.test(raw)) {
+    // ///api/v1/... — extra leading separators, judge as origin-form path.
+    pathname = raw.split('?')[0].split('#')[0];
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+    // Absolute-form or protocol-relative: parse like the router does.
+    // Backslashes first so http:\\host\api cannot smuggle a separator.
+    try {
+      pathname = new URL(raw.replace(/\\/g, '/'), 'http://placeholder.invalid').pathname;
+    } catch {
+      return null;
+    }
+  } else {
+    pathname = raw.split('?')[0].split('#')[0];
+  }
   for (let i = 0; i < 3; i++) {
     try {
       const decoded = decodeURIComponent(pathname);
@@ -70,5 +89,16 @@ export function canonicalPathname(rawUrl: string): string | null {
   }
   pathname = pathname.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
   if (!pathname.startsWith('/')) pathname = `/${pathname}`;
+  // Fail closed on authority-smuggling variants (///api/..., /\host\api/...,
+  // http:%2f%2fhost/api/...): if an absolute/protocol-relative target still
+  // carries an /api/v1/ suffix past a bogus authority segment, auth must
+  // judge that suffix, never early-return past it.
+  if (
+    !pathname.startsWith('/api/v1/') &&
+    (/^[a-z][a-z0-9+.-]*:/i.test(raw) || /^[/\\]{2,}/.test(raw))
+  ) {
+    const idx = pathname.indexOf('/api/v1/');
+    if (idx > 0) pathname = pathname.slice(idx);
+  }
   return pathname;
 }
