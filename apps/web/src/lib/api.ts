@@ -1044,11 +1044,14 @@ export const api = {
       '/api/v1/advanced/scout/run',
       { method: 'POST', timeoutMs: 120_000 },
     ),
+  // Async: server accepts (202) and solves in the background; the
+  // page polls issueScout() for live stages. Long timeout only covers
+  // a waking free host, not the multi-minute solve itself.
   proposeSolution: (url: string) =>
-    request<{ proposal: any }>('/api/v1/advanced/scout/propose', {
-      method: 'POST',
-      body: JSON.stringify({ url }),
-    }),
+    request<{ accepted: boolean; scout: any; solveRun: any; alreadyRunning?: boolean }>(
+      '/api/v1/advanced/scout/propose',
+      { method: 'POST', body: JSON.stringify({ url }), timeoutMs: 120_000 },
+    ),
   approveScoutComment: (url: string) =>
     request<{ proposal: any; scout: any }>('/api/v1/advanced/scout/approve-comment', {
       method: 'POST',

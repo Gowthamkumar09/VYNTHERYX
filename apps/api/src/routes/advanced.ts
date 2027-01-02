@@ -35,12 +35,9 @@ import {
   approveAndCommentProposal,
   createScoutSolveRun,
   executeScoutSolveRun,
-  fetchRepoGrounding,
   loadScoutState,
-  maybeAutoCommentProposal,
   postCorrectionComment,
   EGG_OS_CORRECTION,
-  proposeSolution,
   rejectProposal,
   runIssueScout,
 } from '../engine/issue-scout.js';
@@ -218,6 +215,12 @@ export function registerAdvancedRoutes(
     return reply.code(202).send({ scout: state, solveRun: run, alreadyRunning });
   });
 
+  // Per-issue Solve: same async live-run machinery as Run scout.
+  // Grounding + solver attempts + provider fallback routinely take
+  // minutes (a real run took ~9 min), so doing this synchronously
+  // guaranteed the web client's 30s timeout and left the operator
+  // blind. Accept with 202 immediately; the dashboard polls
+  // GET /advanced/scout for stages/logs and the final proposal.
   app.post('/api/v1/advanced/scout/propose', async (req, reply) => {
     const body = (req.body || {}) as { url?: string };
     const state = loadScoutState(rt.config.reportsDir);
@@ -225,30 +228,31 @@ export function registerAdvancedRoutes(
     if (!issue) {
       return reply.code(404).send({ error: 'Issue not in scout results; run scout first.' });
     }
-    const apiUrl = `https://api.github.com/repos/${issue.repo}/issues/${issue.number}`;
-    const res = await fetch(apiUrl, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'VYNTHERYX-Issue-Scout',
-        ...(rt.config.githubToken
-          ? { Authorization: `Bearer ${rt.config.githubToken}` }
-          : {}),
-      },
-    });
-    if (!res.ok) return reply.code(502).send({ error: `GitHub issue fetch HTTP ${res.status}` });
-    const data = (await res.json()) as { body?: string };
-    try {
-      const grounding = await fetchRepoGrounding(issue, data.body ?? '', fetch, rt.config.githubToken);
-      const draft = await proposeSolution(
-        rt.config.reportsDir, issue, data.body ?? '', rt.gateway, undefined, grounding,
-      );
-      const auto = await maybeAutoCommentProposal(
-        rt.config.reportsDir, issue.url, fetch, rt.config.githubToken,
-      );
-      return { proposal: auto.proposal, autoCommented: auto.autoCommented, reason: auto.reason };
-    } catch (err) {
-      return reply.code(502).send({ error: err instanceof Error ? err.message : 'Solver failed.' });
+    const created = createScoutSolveRun(rt.config.reportsDir, Math.random, issue.url);
+    if (!created.run) {
+      return reply.code(404).send({ error: 'Issue not in scout results; run scout first.' });
     }
+    if (created.alreadyRunning) {
+      return reply.code(409).send({
+        error: `Solver already running on ${created.run.repo}#${created.run.number}; wait for it to finish, then retry.`,
+        scout: created.state,
+        solveRun: created.run,
+        alreadyRunning: true,
+      });
+    }
+    void executeScoutSolveRun(
+      rt.config.reportsDir, created.run.id, rt.gateway, fetch, rt.config.githubToken,
+    ).catch((err) => {
+      logEvent('error', 'scout_solve_run_failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+    return reply.code(202).send({
+      accepted: true,
+      scout: created.state,
+      solveRun: created.run,
+      alreadyRunning: false,
+    });
   });
 
   // Manual fallback Approve & comment (auto-comment normally does this):

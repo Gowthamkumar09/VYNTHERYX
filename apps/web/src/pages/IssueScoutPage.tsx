@@ -214,13 +214,20 @@ export function IssueScoutPage() {
   };
   const propose = async (url: string) => {
     setBusy(url);
+    setStarting(true);
     setActionError('');
-    try { await api.proposeSolution(url); load(); }
-    catch (e) {
+    try {
+      // 202 accepted: solve runs server-side, polling shows live stages.
+      const r = await api.proposeSolution(url);
+      setState(r.scout);
+    } catch (e) {
       if (isAuthError(e)) { setLocked(true); setActionError('Operator locked — unlock in Settings first.'); }
       else setActionError(e instanceof Error ? e.message : 'Solver proposal failed.');
+      load();
+    } finally {
+      setBusy('');
+      setStarting(false);
     }
-    setBusy('');
   };
 
   return (
@@ -330,10 +337,10 @@ export function IssueScoutPage() {
             <p className="mt-1 text-xs text-slate-400">{(issue.reasons ?? []).join(' · ')}</p>
             <button type="button"
               onClick={() => propose(issue.url)}
-              disabled={busy === issue.url}
+              disabled={busy === issue.url || solving}
               className="mt-3 rounded-full border border-slate-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             >
-              {busy === issue.url ? 'Solving + commenting…' : 'Solve exact + comment directly'}
+              {busy === issue.url ? 'Starting solver…' : solving ? 'Solver running…' : 'Solve exact + comment directly'}
             </button>
           </article>
         ))}

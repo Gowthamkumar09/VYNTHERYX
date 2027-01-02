@@ -102,6 +102,8 @@ export interface ScoutSolveRun {
   updatedAt: string;
   finishedAt: string | null;
   error: string | null;
+  /** True when operator clicked one specific issue (propose), not random Run. */
+  targeted?: boolean;
 }
 
 export interface ScoutState {
@@ -1116,13 +1118,16 @@ function persistRun(reportsDir: string, run: ScoutSolveRun): ScoutState {
 export function createScoutSolveRun(
   reportsDir: string,
   random: () => number = Math.random,
+  targetedUrl?: string,
 ): { state: ScoutState; run: ScoutSolveRun | null; alreadyRunning: boolean } {
   const state = loadScoutState(reportsDir);
   const active = state.solveRun;
   if (active?.status === 'running' && Date.now() - Date.parse(active.updatedAt) < 5 * 60_000) {
     return { state, run: active, alreadyRunning: true };
   }
-  const issue = pickRandomScoutIssue(state, random);
+  const issue = targetedUrl
+    ? state.issues.find((i) => i.url === targetedUrl) ?? null
+    : pickRandomScoutIssue(state, random);
   if (!issue) return { state, run: null, alreadyRunning: false };
   const now = new Date().toISOString();
   const run: ScoutSolveRun = {
@@ -1134,9 +1139,12 @@ export function createScoutSolveRun(
     assignedAgent: issue.assignedAgent,
     status: 'running',
     stages: SOLVE_STAGES.map(([key, label]) => ({
-      key, label,
+      key,
+      label: key === 'picked' && targetedUrl ? 'Selected issue' : label,
       status: key === 'picked' ? 'done' : 'pending',
-      detail: key === 'picked' ? `Randomly picked ${issue.repo}#${issue.number} (${issue.score}/100)` : 'Waiting',
+      detail: key === 'picked'
+        ? `${targetedUrl ? 'Operator selected' : 'Randomly picked'} ${issue.repo}#${issue.number} (${issue.score}/100)`
+        : 'Waiting',
       startedAt: key === 'picked' ? now : null,
       finishedAt: key === 'picked' ? now : null,
     })),
@@ -1144,7 +1152,8 @@ export function createScoutSolveRun(
     updatedAt: now,
     finishedAt: null,
     error: null,
-    logs: [{ at: now, stage: 'picked', message: `Randomly picked ${issue.repo}#${issue.number} (${issue.score}/100): ${issue.title}` }],
+    targeted: Boolean(targetedUrl),
+    logs: [{ at: now, stage: 'picked', message: `${targetedUrl ? 'Operator selected' : 'Randomly picked'} ${issue.repo}#${issue.number} (${issue.score}/100): ${issue.title}` }],
   };
   return { state: persistRun(reportsDir, run), run, alreadyRunning: false };
 }
@@ -1171,7 +1180,9 @@ export async function executeScoutSolveRun(
   const state0 = loadScoutState(reportsDir);
   const run = state0.solveRun;
   if (!run || run.id !== runId) return run ?? null;
-  const MAX_CANDIDATES = 4;
+  // A targeted (clicked) issue must never silently switch to solving
+  // and commenting on a different issue; only random Run may skip on.
+  const MAX_CANDIDATES = run.targeted ? 1 : 4;
   const attempted = new Set<string>();
   let issue = state0.issues.find((i) => i.url === run.issueUrl) ?? null;
 
@@ -1303,7 +1314,9 @@ export async function executeScoutSolveRun(
           logRun(reportsDir, run, 'picked', `Picked another eligible issue: ${next.repo}#${next.number} (${next.score}/100): ${next.title}`);
           continue;
         }
-        const finalMessage = `No eligible issue could be solved in this run (tried ${attempted.size} candidate(s); last skip: ${reason}). Nothing was commented — press Run scout again.`;
+        const finalMessage = run.targeted
+          ? `Selected issue could not be solved (${reason}). Nothing was commented.`
+          : `No eligible issue could be solved in this run (tried ${attempted.size} candidate(s); last skip: ${reason}). Nothing was commented — press Run scout again.`;
         const running = run.stages.filter((st) => st.status === 'running');
         for (const stage of running) setStage(run, stage.key, 'failed', finalMessage);
         if (running.length === 0) {

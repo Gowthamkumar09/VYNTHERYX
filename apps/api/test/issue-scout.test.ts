@@ -534,3 +534,28 @@ test('correction comment posts once with marker dedupe', async () => {
   assert.equal(posts, 1);
   assert.equal(p2.correctionCommentUrl, p1.correctionCommentUrl);
 });
+
+test('targeted propose run solves only the clicked issue, never switches candidate', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-targeted-'));
+  const issues = scoreScoutItems([
+    item(),
+    item({ number: 8, html_url: 'https://github.com/acme/lib/issues/8', title: 'Second issue' }),
+  ] as never);
+  fs.writeFileSync(path.join(dir, 'issue-scout.json'), JSON.stringify({
+    lastRunAt: new Date().toISOString(), query: 'q', issues, proposals: [], error: null,
+  }));
+  assert.equal(createScoutSolveRun(dir, () => 0, 'https://github.com/acme/lib/issues/999').run, null);
+  const { run, alreadyRunning } = createScoutSolveRun(dir, () => 0, issues[1].url);
+  assert.equal(alreadyRunning, false);
+  assert.equal(run?.targeted, true);
+  assert.equal(run?.number, 8);
+  assert.equal(run?.stages[0].label, 'Selected issue');
+  // A skip-class failure (404) on a random run would pick issue 7;
+  // a targeted run must fail on the clicked issue instead.
+  const fakeFetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+  const failed = await executeScoutSolveRun(dir, run!.id, {} as never, fakeFetch as never);
+  assert.equal(failed?.status, 'failed');
+  assert.equal(failed?.number, 8);
+  assert.match(failed?.error ?? '', /Selected issue could not be solved/);
+  assert.equal(loadScoutState(dir).proposals.length, 0);
+});
