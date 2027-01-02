@@ -6,6 +6,8 @@ import {
   checkPatchGuardrails,
   collectAllowedBareImports,
   guardrailRepairFeedback,
+  PATCH_SHAPE_PROMPT_CONTRACT,
+  attemptErrorRepairFeedback,
 } from '../src/engine/patch-guardrails.js';
 import { repairRetryDecision } from '../src/engine/daily-engineering.js';
 
@@ -156,5 +158,24 @@ describe('repair retry decision honesty', () => {
       taskIsMission: false,
     });
     assert.deepEqual([ok.retry, ok.reason, ok.message], [true, 'ok', '']);
+  });
+});
+
+describe('upfront patch shape contract (2027-01-02 shapes)', () => {
+  it('names secret-logging, tests-only and JSON shapes before attempt 1', () => {
+    assert.match(PATCH_SHAPE_PROMPT_CONTRACT, /real implementation file/);
+    assert.match(PATCH_SHAPE_PROMPT_CONTRACT, /Never log.*secret/);
+    assert.match(PATCH_SHAPE_PROMPT_CONTRACT, /ONLY the JSON object/);
+  });
+  it('invalid JSON repair asks for a smaller patch, other errors pass through', () => {
+    assert.match(attemptErrorRepairFeedback('Model did not return valid JSON: '), /SMALLER patch/);
+    assert.equal(attemptErrorRepairFeedback('typecheck failed'), 'typecheck failed');
+  });
+  it('guardrails still reject the shapes the contract names', () => {
+    const res = checkPatchGuardrails(
+      [{ relativePath: 'apps/api/test/only.test.ts', content: "import assert from 'node:assert';\nassert.equal(1,1);\n" }],
+      { title: 'Audit auth', category: 'security', allowedBareImports: allowed },
+    );
+    assert.equal(res.ok, false);
   });
 });

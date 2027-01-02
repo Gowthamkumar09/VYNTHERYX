@@ -171,6 +171,40 @@ export const SMALL_SLICE_PROMPT_CONTRACT =
   'small web file, and say in the rationale that the rest stays for a later slice. ' +
   'A partial slice that ships beats a destructive rewrite that is rejected.';
 
+/**
+ * Upfront shape contract for the FIRST attempt. Repair feedback only
+ * helps attempt 2; on 2027-01-02 attempt 1 itself produced the exact
+ * rejected shapes (secret-logging #52, destructive-diff #55,
+ * tests-only #60), wasting half the 20min budget on known-bad shapes.
+ * Naming them before generation is not weakening guardrails — the
+ * same checks still reject violations.
+ */
+export const PATCH_SHAPE_PROMPT_CONTRACT =
+  'PATCH SHAPE CONTRACT (guardrails reject violations before tests run): ' +
+  'change at least one real implementation file — a tests/docs/reports-only patch ' +
+  'for a non-testing task is rejected. Never log, print, or return a secret, token, ' +
+  'env value, or any part/mask derived from one; log only the key name and a boolean ' +
+  'present/absent with a constant mask. Never delete or shorten an existing file to ' +
+  'fit your output; preserve its lines or drop it and ship a smaller slice elsewhere. ' +
+  'Return ONLY the JSON object matching the schema (commitTitle, rationale, files[] ' +
+  'with relativePath + complete content); no markdown fences, no prose outside JSON.';
+
+/** Repair feedback for a failed attempt; invalid model JSON gets a
+ *  smaller-patch instruction instead of repeating the same request
+ *  that produced unparseable/empty output (#53, 2027-01-02). */
+export function attemptErrorRepairFeedback(message: string): string {
+  if (/valid JSON|JSON.*parse|unexpected token|empty.*response/i.test(message)) {
+    return (
+      'Previous attempt did not return valid JSON. Retry with a SMALLER patch: ' +
+      'at most 2 files, complete contents, one small implementation change plus ' +
+      'one executed test. Return ONLY the JSON object ' +
+      '(commitTitle, rationale, files[{relativePath, content}]); no fences or prose. ' +
+      PATCH_SHAPE_PROMPT_CONTRACT
+    );
+  }
+  return message.slice(-3000);
+}
+
 /** Marker a human adds to a website issue after checking screenshots. */
 export const SCREENSHOT_APPROVAL_RE =
   /screenshot[- ]approved\s*[:=]\s*(yes|true|@\S+)|\[x\][^\n]*screenshot/i;
