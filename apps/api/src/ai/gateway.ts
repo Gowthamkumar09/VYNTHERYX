@@ -461,7 +461,7 @@ export class ModelGateway {
   /** Tokens this process successfully persisted (avoids double-counting). */
   private persistedProcessTokens = 0;
   private durableWriteFailures = 0;
-  /** providerId -> epoch ms until which it is skipped (Infinity = this process). */
+  /** providerId -> epoch ms until which it is skipped (always finite). */
   private readonly providerCooldownUntil = new Map<string, number>();
 
   constructor(
@@ -634,10 +634,43 @@ export class ModelGateway {
     }
   }
 
-  /** Primary provider first, then env fallbacks Groq->Gemini->OpenRouter(free)->Cerebras->Mistral->Together->SambaNova->HuggingFace->OpenAI->Anthropic. Explicit providerId = no fallback. */
+  /**
+   * Every provider saved in Providers & Models (database), default first.
+   * Previously only the default DB provider joined the fallback chain, so
+   * extra APIs a user added in the UI were silently never tried.
+   */
+  getDatabaseProviders(): ResolvedProvider[] {
+    try {
+      if (typeof this.store.listProviders !== 'function') return [];
+      const out: ResolvedProvider[] = [];
+      for (const dto of this.store.listProviders()) {
+        const secret = this.store.getProviderSecret(dto.id);
+        if (!secret) continue;
+        // Keyless rows (except local Ollama) can only fail auth; skip them
+        // instead of burning a fallback slot and a cooldown on each call.
+        if (!secret.apiKey && secret.type !== 'ollama') continue;
+        out.push({
+          id: secret.id,
+          name: secret.name,
+          type: secret.type,
+          baseUrl: secret.baseUrl,
+          apiKey: secret.apiKey,
+          defaultModel: secret.defaultModel,
+          source: 'database',
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  /** Primary provider first, then other Providers & Models entries, then env fallbacks Groq->Gemini->OpenRouter(free)->Cerebras->Mistral->Together->SambaNova->HuggingFace->OpenAI->Anthropic. Explicit providerId = no fallback. */
   resolveProviderChain(providerId?: string | null, excludeIds: string[] = []): ResolvedProvider[] {
     const primary = this.resolveProvider(providerId);
-    const chain = providerId ? [primary] : [primary, ...this.getEnvironmentProviders()];
+    const chain = providerId
+      ? [primary]
+      : [primary, ...this.getDatabaseProviders(), ...this.getEnvironmentProviders()];
     const seen = new Set<string>();
     return chain.filter((p) => {
       if (seen.has(p.id) || excludeIds.includes(p.id)) return false;
@@ -798,17 +831,37 @@ export class ModelGateway {
         availableProviderIds: chain.map((p) => p.id),
       });
       const rank = new Map(decision.preferredOrder.map((id, i) => [id, i]));
-      chain = [...chain].sort(
-        (a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99),
-      );
+      // Pin the resolved primary first: the router only knows env ids, so
+      // an unpinned sort silently demoted a Providers & Models default
+      // (and every other DB provider) behind env fallbacks.
+      const primaryId = chain[0]?.id;
+      chain = [...chain].sort((a, b) => {
+        if (a.id === primaryId) return -1;
+        if (b.id === primaryId) return 1;
+        return (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99);
+      });
       if (decision.complexity === 'low' && options.maxTokens === undefined) {
         options = { ...options, maxTokens: decision.maxTokens };
       }
     }
     if (chain.length === 0) {
+      const retryAts = fullChain
+        .map((p) => this.providerCooldownUntil.get(p.id) ?? 0)
+        .filter((t) => Number.isFinite(t) && t > now);
+      const retryHint = retryAts.length
+        ? ` Soonest retry in ~${Math.max(1, Math.ceil((Math.min(...retryAts) - now) / 1000))}s.`
+        : '';
+      // The live-host trap behind "I added so many APIs": keys saved only
+      // as GitHub Actions secrets are invisible to this server process.
+      const singleHint = fullChain.length === 1
+        ? ` Only 1 provider is configured on this host (${fullChain[0].name}); ` +
+          'fallback keys must be in this server\'s environment (e.g. Render env vars: ' +
+          'GEMINI_API_KEY, OPENROUTER_API_KEY, CEREBRAS_API_KEY, MISTRAL_API_KEY) ' +
+          'or saved in Providers & Models — GitHub Actions secrets alone do not reach this server.'
+        : '';
       throw new Error(
         `All AI providers are in cooldown / out of credit (${fullChain.map((p) => p.name).join(' -> ')}); ` +
-        'add credit or wait for rate limits to reset.',
+        `add credit or wait for rate limits to reset.${retryHint}${singleHint}`,
       );
     }
     const failures: string[] = [];
@@ -847,7 +900,10 @@ export class ModelGateway {
           if (recovered) return recovered;
         }
         if (kind === 'no_credit' || kind === 'auth') {
-          this.providerCooldownUntil.set(provider.id, Number.POSITIVE_INFINITY);
+          // Long but finite: Infinity meant one misclassified 401/402/403
+          // (or a key later fixed in Providers & Models) disabled the
+          // provider until the whole process restarted.
+          this.providerCooldownUntil.set(provider.id, Date.now() + 30 * 60_000);
         } else if (kind === 'rate_limit') {
           this.providerCooldownUntil.set(provider.id, Date.now() + 60_000);
         } else if (kind === 'transient') {
@@ -921,6 +977,8 @@ export class ModelGateway {
     result: GenerateResult,
     attribution: UsageAttribution = {},
   ): GenerateResult & { provider: ResolvedProvider } {
+    // A success proves the provider is back; never keep skipping it.
+    this.providerCooldownUntil.delete(provider.id);
     this.telemetry.tokensIn += result.tokensIn;
     this.telemetry.tokensOut += result.tokensOut;
     this.totalLatencyMs += result.latencyMs;

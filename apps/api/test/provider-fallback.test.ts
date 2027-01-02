@@ -181,6 +181,53 @@ describe('circuit breaker, timeout, free OpenRouter default', () => {
     assert.deepEqual(calls, ['env_groq', 'env_gemini']);
   });
 
+  it('includes non-default Providers & Models entries in the fallback chain', async () => {
+    const calls: string[] = [];
+    const config = loadConfig({
+      dbPath: ':memory:',
+      envProviders: { ...allKeys, geminiApiKey: '', openaiApiKey: '', cerebrasApiKey: '', mistralApiKey: '', openrouterApiKey: '', togetherApiKey: '', sambanovaApiKey: '', huggingfaceApiKey: '' },
+    });
+    const dbProviders = [
+      { id: 'prv_default', name: 'DB Default', type: 'openai', baseUrl: 'https://example.invalid/v1', apiKey: 'k-db1', defaultModel: 'm1', isDefault: true, source: 'database' },
+      { id: 'prv_extra', name: 'DB Extra', type: 'openai', baseUrl: 'https://example.invalid/v1', apiKey: 'k-db2', defaultModel: 'm2', isDefault: false, source: 'database' },
+      { id: 'prv_keyless', name: 'DB Keyless', type: 'openai', baseUrl: 'https://example.invalid/v1', apiKey: '', defaultModel: 'm3', isDefault: false, source: 'database' },
+    ];
+    const fakeStore = {
+      getProviderSecret: (id: string) => dbProviders.find((p) => p.id === id) ?? null,
+      getDefaultProviderSecret: () => dbProviders[0],
+      listProviders: () => dbProviders.map((p) => ({ id: p.id, name: p.name })),
+    };
+    const adapter = fakeAdapter({
+      prv_default: new Error('429 rate limit reached'),
+      env_groq: new Error('429 rate limit reached'),
+      prv_extra: '{"ok":"db-extra"}',
+    }, calls);
+    const gw = new ModelGateway(fakeStore as never, config, { openai: adapter, gemini: adapter }, async () => {});
+    // Keyless DB row is skipped; the extra UI-added API is actually tried.
+    assert.deepEqual(gw.resolveProviderChain().map((p) => p.id), ['prv_default', 'prv_extra', 'env_groq']);
+    const res = await gw.generate({ messages: msg });
+    assert.equal(res.provider.id, 'prv_extra');
+    // Primary stays first despite the smart router; DB extra is reached.
+    assert.equal(calls[0], 'prv_default');
+    assert.equal(calls[calls.length - 1], 'prv_extra');
+  });
+
+  it('single-provider cooldown error names the host-config trap and retry time', async () => {
+    const calls: string[] = [];
+    const gw = gatewayWith(
+      { env_groq: new Error('429 rate limit reached') },
+      calls,
+      { ...allKeys, geminiApiKey: '', openaiApiKey: '', cerebrasApiKey: '', mistralApiKey: '', openrouterApiKey: '', togetherApiKey: '', sambanovaApiKey: '', huggingfaceApiKey: '' },
+    );
+    await assert.rejects(gw.generate({ messages: msg }), /All AI providers failed/);
+    await assert.rejects(
+      gw.generate({ messages: msg }),
+      /Only 1 provider is configured on this host \(Groq \(\.env\)\).*GitHub Actions secrets alone do not reach this server/s,
+    );
+    await assert.rejects(gw.generate({ messages: msg }), /Soonest retry in ~\d+s/);
+    assert.deepEqual(calls, ['env_groq']);
+  });
+
   it('defaults OpenRouter to the free-models router slug', () => {
     const calls: string[] = [];
     const gw = gatewayWith({}, calls);
