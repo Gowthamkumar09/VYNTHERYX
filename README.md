@@ -198,8 +198,10 @@ operator approval, and guardrails + executed tests still decide what ships:
    dissent; security veto can never be outvoted.
 2. **Restricted process runner (not a true sandbox)** — allowlisted `node`/`npm` only, secrets stripped
    from env, timeout + output cap. Honest limit: process isolation only,
-   NOT a container/VM and **no network isolation** — sandboxed code can
-   still reach the network. Never run untrusted code in it.
+   NOT a container/VM and **no kernel network isolation** — a loopback-only
+   in-process network guard preload blocks non-loopback TCP/HTTP/fetch,
+   DNS resolve APIs and UDP as defence-in-depth, but monkey-patching is
+   not a hard boundary. Never run untrusted code in it.
 3. **Visual QA agent** — executed source audit in tests, patch guardrails,
    issue closure and daily website verification (shell/pages wired, real
    `/api/v1` endpoints only, no mock/hardcoded data, non-empty errors,

@@ -15,6 +15,7 @@ export {
   assertPublicHttpUrl,
   assertPublicWebUrl,
   fetchPublicText,
+  fetchPublicUrl,
   isPrivateAddress,
   isPrivateHost,
 };
@@ -116,7 +117,8 @@ export async function runAgent(input = {}, deps = {}) {
   const topic = String(input.topic || input.url || '');
   if (input.url) {
     // Same SSRF gate as the API web_fetch: DNS + IPv6 ranges, redirect
-    // revalidation, streaming body cap, timeout.
+    // revalidation, pinned-address transport (no DNS-rebinding second
+    // lookup), streaming body cap, timeout.
     const { res, url: parsed } = await fetchPublicUrl(input.url, {
       headers: { 'User-Agent': 'VYNTHERYX-Research-Agent/1.0' },
       signal: AbortSignal.timeout(10000),

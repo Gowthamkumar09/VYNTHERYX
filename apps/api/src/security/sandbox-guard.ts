@@ -8,10 +8,14 @@ import { fileURLToPath } from 'node:url';
  *
  * --permission denies child_process, worker_threads, native addons and
  * filesystem access outside the explicit allowlists. The preloaded
- * network guard blocks DNS/TCP/HTTP/fetch egress to non-loopback hosts.
- * Honest limit: this is still same-kernel process isolation. A native
- * exploit or a future Node permission bypass needs a container/VM,
- * which the free host does not provide.
+ * network guard blocks DNS (lookup loopback-only, resolve* outright),
+ * UDP (outright), TCP, HTTP(S) and fetch egress to non-loopback hosts.
+ * Honest limit: the guard is in-process monkey-patching —
+ * defence-in-depth, not a hard boundary. This is still same-kernel
+ * process isolation, not a container/VM or kernel network namespace;
+ * a native exploit, a future Node permission bypass or an unpatched
+ * internal API needs OS/container network isolation, which the free
+ * host does not provide.
  */
 export function networkGuardPath(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -42,4 +46,4 @@ export function nodeSandboxArgs(params: {
 }
 
 export const SANDBOX_ISOLATION_NOTE =
-  'Node permission model (no child/worker/addon, fs allowlist) + loopback-only network guard + stripped env + heap/time/output caps. Still same-kernel process isolation, not a container/VM; hard network/kernel isolation needs a paid/container host.';
+  'Node permission model (no child/worker/addon, fs allowlist) + loopback-only in-process network guard (defence-in-depth monkey-patching: DNS resolve*/UDP blocked, TCP/HTTP/fetch loopback-only) + stripped env + heap/time/output caps. Still same-kernel process isolation, not a container/VM or kernel network namespace; hard network/kernel isolation needs a paid/container host.';

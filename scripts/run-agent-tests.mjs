@@ -12,10 +12,49 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const agentsDir = path.join(root, 'agents');
+
+/** Per-suite timeout (VY-012): a hung agent test must fail, not hang CI. */
+export const DEFAULT_AGENT_TEST_TIMEOUT_MS = 180_000;
+export function agentTestTimeoutMs(env = process.env) {
+  const raw = Number(env.VYNTHERYX_AGENT_TEST_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 100
+    ? Math.min(raw, 30 * 60_000)
+    : DEFAULT_AGENT_TEST_TIMEOUT_MS;
+}
+
+/**
+ * Run one suite with a hard timeout. On timeout the whole process
+ * group is killed (node --test spawns children), and the result
+ * names the timeout instead of looking like an ordinary failure.
+ */
+export function runAgentSuite({ cwd, testFiles, timeoutMs = agentTestTimeoutMs() }) {
+  const res = spawnSync(
+    process.execPath,
+    ['--test', ...testFiles.map((f) => path.join('test', f))],
+    {
+      cwd,
+      stdio: 'inherit',
+      timeout: timeoutMs,
+      killSignal: 'SIGKILL',
+      detached: process.platform !== 'win32',
+      // A suite launched from inside another node --test run must not
+      // inherit the recursion guard, or it silently skips its files.
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+    },
+  );
+  const timedOut =
+    res.error?.code === 'ETIMEDOUT' || (res.signal === 'SIGKILL' && res.status === null);
+  if (timedOut && process.platform !== 'win32' && res.pid) {
+    try { process.kill(-res.pid, 'SIGKILL'); } catch { /* group already gone */ }
+  }
+  return { status: res.status, signal: res.signal, error: res.error, timedOut, timeoutMs };
+}
+
+function main() {
 
 const entries = fs
   .readdirSync(agentsDir, { withFileTypes: true })
@@ -77,15 +116,22 @@ for (const name of entries) {
   suites += 1;
   files += testFiles.length;
   console.log(`\n=== agents/${name} (${testFiles.join(', ')}) ===`);
-  const res = spawnSync(
-    process.execPath,
-    ['--test', ...testFiles.map((f) => path.join('test', f))],
-    { cwd: dir, stdio: 'inherit' },
-  );
-  if (res.status !== 0) failures += 1;
+  const res = runAgentSuite({ cwd: dir, testFiles });
+  if (res.timedOut) {
+    console.log(`FAIL agents/${name}: timed out after ${res.timeoutMs}ms (signal ${res.signal ?? 'SIGKILL'}); suite killed`);
+    failures += 1;
+  } else if (res.error) {
+    console.log(`FAIL agents/${name}: runner error ${res.error.message}`);
+    failures += 1;
+  } else if (res.status !== 0) failures += 1;
 }
 
 console.log(
   `\nagent tests: ${suites} suite(s), ${files} file(s), ${failures} failing suite(s)`,
 );
 process.exit(failures === 0 && suites > 0 ? 0 : 1);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}

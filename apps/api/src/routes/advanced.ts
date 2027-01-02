@@ -3,12 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
-import {
-  OPERATOR_COOKIE,
-  operatorSessionValid,
-  parseCookie,
-  tokenMatches,
-} from '../security/operator-session.js';
+import { roleAtLeast, type SessionIdentity } from '../security/auth-hardening.js';
 import {
   advancedStatus,
   diagnoseCiFailure,
@@ -28,8 +23,9 @@ import {
   type RepoHealthInput,
 } from '../engine/advanced.js';
 import type { PatchFile } from '../engine/patch-guardrails.js';
-import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fineTuneDataset, listPlugins, nextLevelStatus, observabilityReport, recordTrace, runMultiRoundDebate, sandboxPlan, triageIssue, visualQaPlan } from '../engine/next-level.js';
+import { analyzeVisualQa, callPlugin, dependencyUpgradePlan, draftDemoSocial, fineTuneDataset, listPlugins, nextLevelEnabled, nextLevelStatus, observabilityReport, recordTrace, runMultiRoundDebate, runSandboxed, sandboxPlan, triageIssue, visualQaPlan } from '../engine/next-level.js';
 import { loadAttempts } from '../engine/patch-ml.js';
+import { safeResolveWithin } from '../security/validation.js';
 import { PLUGIN_CATALOG, validatePluginManifest } from '../engine/plugin-catalog.js';
 import {
   approveAndCommentProposal,
@@ -126,7 +122,7 @@ export function registerAdvancedRoutes(
         sandbox: sandboxPolicy('node', ['--version']),
         dependencySbom: (() => {
           const manifests = ['package.json', 'apps/api/package.json', 'apps/web/package.json', 'packages/shared/package.json']
-            .map((rel) => ({ path: rel, packageJsonText: (() => { try { return fs.readFileSync(path.join(repoRoot, rel), 'utf8'); } catch { return ''; } })() }))
+            .map((rel) => ({ path: rel, packageJsonText: (() => { try { return fs.readFileSync(safeResolveWithin(repoRoot, rel), 'utf8'); } catch { return ''; } })() }))
             .filter((m) => m.packageJsonText);
           const scan = dependencySbomScan(manifests);
           return { components: scan.components, findings: scan.findings, verdict: scan.verdict, scope: scan.scope };
@@ -162,15 +158,16 @@ export function registerAdvancedRoutes(
   // Regression: this GET was missing from the public-read allowlist in
   // app.ts, so the dashboard 401'd and showed zero issues even while the
   // always-on scout had found 16.
-  const isOperator = (req: { headers: Record<string, string | string[] | undefined> }) => {
-    const { apiToken, isProduction } = rt.config;
-    if (!apiToken) return !isProduction;
-    const header = String(req.headers.authorization || '');
-    if (header.startsWith('Bearer ') && tokenMatches(header.slice(7), apiToken)) return true;
-    return operatorSessionValid(
-      parseCookie(String(req.headers.cookie || ''), OPERATOR_COOKIE),
-      apiToken,
-    );
+  // VY-014: trust the global hook's resolved identity (primary admin
+  // AND named operator/admin accounts) instead of re-checking only
+  // the primary token / v1 session, which hid operator data from
+  // named accounts. Viewer stays non-operator for sensitive fields.
+  // No-token local dev keeps its previous loopback-operator behaviour.
+  const isOperator = (req: object) => {
+    const identity = (req as { operatorIdentity?: SessionIdentity }).operatorIdentity;
+    if (identity) return roleAtLeast(identity.role, 'operator');
+    const { apiToken, operatorAccounts, isProduction } = rt.config;
+    return !apiToken && operatorAccounts.length === 0 && !isProduction;
   };
   app.get('/api/v1/advanced/scout', async (req) => {
     const scout = loadScoutState(rt.config.reportsDir);
@@ -337,12 +334,15 @@ export function registerAdvancedRoutes(
   app.post('/api/v1/advanced/tests/generate', async (req) => {
     const { modulePath } = (req.body || {}) as { modulePath?: string };
     const rel = String(modulePath ?? '').replace(/\\/g, '/');
-    const full = path.resolve(repoRoot, rel);
-    if (
-      !full.startsWith(repoRoot + path.sep) ||
-      !/\.(ts|mjs)$/.test(rel) ||
-      !fs.existsSync(full)
-    ) {
+    // VY-008: confine symlink-safely before reading; a symlinked module
+    // (incl. dangling/nested links) is rejected, not followed.
+    let full: string;
+    try {
+      full = safeResolveWithin(repoRoot, rel);
+      if (!/\.(ts|mjs)$/.test(rel) || !fs.lstatSync(full).isFile()) {
+        return { error: 'modulePath must be an existing .ts/.mjs file inside the repo' };
+      }
+    } catch {
       return { error: 'modulePath must be an existing .ts/.mjs file inside the repo' };
     }
     const generated = generateTestFile({
@@ -601,7 +601,31 @@ export function registerAdvancedRoutes(
   });
   app.post('/api/v1/advanced/sandbox/plan', async (req) => {
     const b = (req.body || {}) as any;
-    return { plan: sandboxPlan(String(b.command ?? ''), Array.isArray(b.args) ? b.args.map(String) : []) };
+    // Plan-only: nothing executes here (VY-017 labelling).
+    return {
+      executed: false,
+      mode: 'plan-only',
+      note: 'Plan only — no command was run. POST /api/v1/advanced/sandbox/run executes an allowlisted command (operator-only).',
+      plan: sandboxPlan(String(b.command ?? ''), Array.isArray(b.args) ? b.args.map(String) : []),
+    };
+  });
+  // VY-017: runSandboxed wired to a real operator-controlled endpoint
+  // (POST => global hook already requires operator+; viewer is 403).
+  // Allowlist/env/timeout/output caps and repo confinement live in
+  // runSandboxed/sandboxPlan; cwd is resolved inside the repo root
+  // and the route timeout is capped well below the engine maximum.
+  app.post('/api/v1/advanced/sandbox/run', async (req, reply) => {
+    if (!nextLevelEnabled('sandbox')) {
+      return reply.code(403).send({ error: 'Sandbox execution disabled (VYNTHERYX_SANDBOX=0)' });
+    }
+    const b = (req.body || {}) as any;
+    const command = String(b.command ?? '');
+    const args = Array.isArray(b.args) ? b.args.slice(0, 20).map(String) : [];
+    const cwd = path.resolve(repoRoot, String(b.cwd ?? '.').slice(0, 500));
+    const timeoutMs = Math.max(1_000, Math.min(Number(b.timeoutMs) || 30_000, 30_000));
+    const plan = sandboxPlan(command, args, { cwd, repoRoot });
+    const result = await runSandboxed({ command, args, cwd, repoRoot, timeoutMs });
+    return { executed: true, mode: 'sandbox-run', plan, result };
   });
   app.post('/api/v1/advanced/visual-qa', async (req) => {
     const b = (req.body || {}) as any;
@@ -609,7 +633,7 @@ export function registerAdvancedRoutes(
   });
   app.post('/api/v1/advanced/dependencies/plan', async (req) => {
     const b = (req.body || {}) as any;
-    const text = typeof b.packageJson === 'string' ? b.packageJson.slice(0, 100_000) : fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8');
+    const text = typeof b.packageJson === 'string' ? b.packageJson.slice(0, 100_000) : fs.readFileSync(safeResolveWithin(repoRoot, 'package.json'), 'utf8');
     return { plan: dependencyUpgradePlan(text, b.latest ?? {}) };
   });
   app.post('/api/v1/advanced/triage', async (req) => {

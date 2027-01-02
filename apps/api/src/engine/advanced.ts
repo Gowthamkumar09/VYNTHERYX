@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { textEmbedding } from './patch-ml.js';
+import { safeResolveWithin } from '../security/validation.js';
 import { checkPatchGuardrails, type PatchFile } from './patch-guardrails.js';
 
 /**
@@ -241,10 +242,19 @@ const INDEX_EXT = /\.(ts|tsx|mjs|js|md|json)$/;
 
 /** Bounded on-disk index of the main repo (never node_modules/.git/dist). */
 export function indexRepoFiles(rootDir: string, maxFiles = 400): CodeChunk[] {
-  const resolvedRoot = path.resolve(rootDir);
   const files: Array<{ path: string; content: string }> = [];
-  const walk = (dir: string) => {
+  // VY-008: symlinked files/dirs are never followed or indexed — a link
+  // inside the repo must not pull outside content into memory search.
+  // Every candidate is re-confined with safeResolveWithin before reading.
+  const walk = (relDir: string) => {
     if (files.length >= maxFiles) return;
+    let dir: string;
+    try {
+      dir = safeResolveWithin(rootDir, relDir);
+      if (!fs.lstatSync(dir).isDirectory()) return;
+    } catch {
+      return;
+    }
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -254,24 +264,21 @@ export function indexRepoFiles(rootDir: string, maxFiles = 400): CodeChunk[] {
     for (const entry of entries) {
       if (files.length >= maxFiles) return;
       if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name.startsWith('.')) continue;
-      const full = path.join(dir, entry.name);
-      // Allowed-directory check: indexing never escapes the repo root.
-      if (!path.resolve(full).startsWith(resolvedRoot + path.sep)) continue;
-      if (entry.isDirectory()) walk(full);
-      else if (INDEX_EXT.test(entry.name)) {
+      if (entry.isSymbolicLink()) continue;
+      const rel = `${relDir}/${entry.name}`;
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.isFile() && INDEX_EXT.test(entry.name)) {
         try {
-          if (fs.statSync(full).size > 60_000) continue;
-          files.push({
-            path: path.relative(rootDir, full).replace(/\\/g, '/'),
-            content: fs.readFileSync(full, 'utf8'),
-          });
+          const full = safeResolveWithin(rootDir, rel);
+          if (fs.lstatSync(full).size > 60_000) continue;
+          files.push({ path: rel, content: fs.readFileSync(full, 'utf8') });
         } catch {
-          // unreadable file: skip, indexing must never abort a run
+          // unreadable/unsafe file: skip, indexing must never abort a run
         }
       }
     }
   };
-  for (const dir of INDEX_DIRS) walk(path.join(rootDir, dir));
+  for (const dir of INDEX_DIRS) walk(dir);
   return buildCodebaseIndex(files);
 }
 

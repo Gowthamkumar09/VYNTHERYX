@@ -13,7 +13,7 @@
     "dev:api": "npm run dev --workspace=@vyntheryx/api",
     "dev:web": "npm run dev --workspace=@vyntheryx/web",
     "build": "npm run build --workspace=@vyntheryx/shared && npm run build --workspace=@vyntheryx/api && npm run build --workspace=@vyntheryx/web",
-    "test": "npm run test --workspace=@vyntheryx/api && node scripts/run-agent-tests.mjs && node --test apps/web/test/*.test.mjs",
+    "test": "node scripts/validate-json.mjs && npm run test --workspace=@vyntheryx/api && node scripts/run-agent-tests.mjs && node --test apps/web/test/*.test.mjs",
     "typecheck": "npm run typecheck --workspace=@vyntheryx/shared && npm run typecheck --workspace=@vyntheryx/api && npm run typecheck --workspace=@vyntheryx/web",
     "start": "node apps/api/dist/index.js",
     "coverage": "node scripts/coverage.mjs",
@@ -28,7 +28,8 @@
     "loadtest": "node scripts/load-test.mjs",
     "visual:regression": "node scripts/visual-regression.mjs",
     "test:mutation": "node scripts/mutation-test.mjs",
-    "retention": "node scripts/retention.mjs"
+    "retention": "node scripts/retention.mjs",
+    "validate:json": "node scripts/validate-json.mjs"
   },
   "engines": {
     "node": ">=20"

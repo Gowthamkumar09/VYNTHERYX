@@ -77,18 +77,81 @@ test('SSRF alignment: IPv6, DNS-private, redirect-to-loopback, body cap', async 
   assert.ok(res.excerpt.length <= 1200);
 });
 
-import { isPrivateAddress, assertPublicHttpUrl, fetchPublicText } from '../src/agent.mjs';
+import { isPrivateAddress, assertPublicHttpUrl, fetchPublicText, fetchPublicUrl } from '../src/agent.mjs';
 
-test('SSRF: IPv6/mapped/DNS-rebind/redirect-to-private blocked', async () => {
+test('SSRF: IPv6/mapped (dotted + hex)/private-first-answer/redirect-to-private blocked', async () => {
   assert.equal(isPrivateAddress('::ffff:127.0.0.1'), true);
+  // VY-001: hexadecimal IPv4-mapped spellings encode the same addresses.
+  assert.equal(isPrivateAddress('::ffff:7f00:1'), true);
+  assert.equal(isPrivateAddress('::ffff:a00:1'), true);
+  assert.equal(isPrivateAddress('0:0:0:0:0:FFFF:7F00:0001'), true);
+  assert.equal(isPrivateHost('::ffff:7f00:1'), true);
+  assert.equal(isPrivateAddress('::ffff:808:808'), false);
   assert.equal(isPrivateAddress('fe80::1'), true);
   assert.equal(isPrivateAddress('fd00::1'), true);
   assert.equal(isPrivateAddress('8.8.8.8'), false);
   await assert.rejects(
-    () => assertPublicHttpUrl('https://rebind.example/', { lookup: async () => [{ address: '10.0.0.5', family: 4 }] }),
+    () => runAgent({ url: 'http://[::ffff:7f00:1]/health' }),
+    /Blocked private/,
+  );
+  await assert.rejects(
+    () => assertPublicHttpUrl('https://private.example/', { lookup: async () => [{ address: '10.0.0.5', family: 4 }] }),
     /private or reserved/,
   );
   const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
   const fetchImpl = async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } });
   await assert.rejects(() => fetchPublicText('https://example.com/', { lookup, fetchImpl }), /Blocked private/);
+});
+
+test('VY-005: true DNS rebinding — public first, private second, only pinned public dialled', async () => {
+  // The resolver answers public on validation and private on any second
+  // resolution. The production path must never ask twice: it dials only
+  // the validated (pinned) address via the requestFn seam, which stands
+  // in for the pinned transport and receives exactly those addresses.
+  let resolveCalls = 0;
+  const dialled = [];
+  const resolve = async () => {
+    resolveCalls++;
+    return resolveCalls === 1
+      ? [{ address: '93.184.216.34' }]
+      : [{ address: '127.0.0.1' }];
+  };
+  const requestFn = async (url, init, addresses) => {
+    dialled.push(addresses);
+    return new Response('public evidence text for research', { status: 200 });
+  };
+  const res = await runAgent(
+    { url: 'https://rebind.example/article' },
+    { resolve, requestFn },
+  );
+  assert.equal(res.status, 'completed');
+  assert.equal(res.httpStatus, 200);
+  assert.equal(resolveCalls, 1, 'production fetch path performs no second lookup');
+  assert.deepEqual(dialled, [[{ address: '93.184.216.34', family: 4 }]]);
+
+  // Same proof directly on fetchPublicUrl with a redirect hop: each hop
+  // is resolved/validated/pinned afresh, still one lookup per hop.
+  resolveCalls = 0;
+  dialled.length = 0;
+  const { res: finalRes } = await fetchPublicUrl('https://rebind.example/a', {}, {
+    resolve: async (host) => {
+      resolveCalls++;
+      if (host === 'rebind.example') return [{ address: '93.184.216.34' }];
+      return resolveCalls === 2
+        ? [{ address: '93.184.216.35' }]
+        : [{ address: '10.0.0.5' }];
+    },
+    requestFn: async (url, init, addresses) => {
+      dialled.push(addresses);
+      return url.hostname === 'rebind.example'
+        ? new Response(null, { status: 302, headers: { location: 'https://other.example/b' } })
+        : new Response('ok', { status: 200 });
+    },
+  });
+  assert.equal(finalRes.status, 200);
+  assert.equal(resolveCalls, 2, 'exactly one lookup per hop');
+  assert.deepEqual(dialled, [
+    [{ address: '93.184.216.34', family: 4 }],
+    [{ address: '93.184.216.35', family: 4 }],
+  ]);
 });

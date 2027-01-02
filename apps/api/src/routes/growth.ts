@@ -1,26 +1,22 @@
 import type { FastifyInstance } from 'fastify';
 import type { VyntheryxRuntime } from '../app.js';
+import { roleAtLeast, type SessionIdentity } from '../security/auth-hardening.js';
 import { repoGrowthProfiles } from '../engine/sidebar-rehydrate.js';
-import {
-  OPERATOR_COOKIE,
-  operatorSessionValid,
-  parseCookie,
-  tokenMatches,
-} from '../security/operator-session.js';
 
 export function registerGrowthRoutes(
   app: FastifyInstance,
   rt: VyntheryxRuntime,
 ): void {
-  const isOperator = (req: { headers: Record<string, string | string[] | undefined> }) => {
-    const { apiToken, isProduction } = rt.config;
-    if (!apiToken) return !isProduction;
-    const header = String(req.headers.authorization || '');
-    if (header.startsWith('Bearer ') && tokenMatches(header.slice(7), apiToken)) return true;
-    return operatorSessionValid(
-      parseCookie(String(req.headers.cookie || ''), OPERATOR_COOKIE),
-      apiToken,
-    );
+  // VY-014: trust the global hook's resolved identity (primary admin
+  // AND named operator/admin accounts) instead of re-checking only
+  // the primary token / v1 session, which hid operator data from
+  // named accounts. Viewer stays non-operator for sensitive fields.
+  // No-token local dev keeps its previous loopback-operator behaviour.
+  const isOperator = (req: object) => {
+    const identity = (req as { operatorIdentity?: SessionIdentity }).operatorIdentity;
+    if (identity) return roleAtLeast(identity.role, 'operator');
+    const { apiToken, operatorAccounts, isProduction } = rt.config;
+    return !apiToken && operatorAccounts.length === 0 && !isProduction;
   };
 
   app.get('/api/v1/growth/overview', async (req) => {

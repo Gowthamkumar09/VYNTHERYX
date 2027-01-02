@@ -35,11 +35,9 @@ export function isBlockedIpAddress(address: string): boolean {
       (a === 203 && b === 0 && c === 113);
   }
   if (!net.isIPv6(ip)) return true;
-  // Expand :: so range checks see the real leading groups; unwrap
-  // IPv4-mapped/compatible forms (::ffff:127.0.0.1) to the IPv4 check.
+  // Normalize a dotted-quad tail (::ffff:127.0.0.1) to hex groups, then
+  // expand :: so range checks see the real leading groups.
   let addr = ip;
-  const mapped = addr.match(/^(?:::ffff:|::)(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isBlockedIpAddress(mapped[1]);
   if (addr.includes('.')) {
     const last = addr.slice(addr.lastIndexOf(':') + 1);
     if (net.isIPv4(last)) {
@@ -55,8 +53,16 @@ export function isBlockedIpAddress(address: string): boolean {
     : addr.split(':');
   const g = groups.map((x) => parseInt(x || '0', 16));
   if (g.length !== 8 || g.some((x) => Number.isNaN(x))) return true;
-  if (g.every((x) => x === 0)) return true; // :: unspecified
-  if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true; // ::1
+  // VY-001: IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96)
+  // forms embed an IPv4 address in the final 32 bits, in ANY spelling:
+  // dotted (::ffff:127.0.0.1), hex (::ffff:7f00:1), expanded
+  // (0:0:0:0:0:ffff:7f00:0001) or mixed case. Judge the embedded IPv4
+  // address by the IPv4 deny rules, never the IPv6 spelling. (This also
+  // covers :: and ::1, whose embedded forms are 0.0.0.0 / 0.0.0.1.)
+  if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0xffff || g[5] === 0)) {
+    const embedded = [g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff].join('.');
+    return isBlockedIpAddress(embedded);
+  }
   if (g[0] === 0x64 && g[1] === 0xff9b) return true; // NAT64 well-known prefix
   if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true; // 100::/64 discard
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
@@ -140,8 +146,7 @@ async function validatePublicWebUrl(
  * NOTE: this only validates; it does not pin. A caller that then hands
  * the URL to global fetch re-resolves and reopens the rebinding window.
  * Prefer fetchPublicUrl, whose default path dials only the validated
- * addresses. (failure-alert.ts still uses assert+fetch — known residual,
- * outside this slice.)
+ * addresses.
  */
 export async function assertPublicWebUrl(
   rawUrl: string,

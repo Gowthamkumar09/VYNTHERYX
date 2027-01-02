@@ -183,21 +183,69 @@ export function redactSecrets(
   return out;
 }
 
-/** Resolve rel inside root, rejecting traversal AND symlink escape. */
+/**
+ * Resolve rel inside root, rejecting traversal AND any symlink component
+ * (VY-007). The root itself is operator-configured, so it is realpath'd
+ * once; every component below it is lstat'd. lstat (not existsSync /
+ * statSync) sees dangling symlinks, whose target does not exist yet —
+ * existsSync returned false for them, the old helper returned the link
+ * path, and a later writeFileSync created the outside target. Symlinks
+ * are rejected outright, even ones pointing back inside the root: no
+ * legitimate repo/app path here is a symlink, and allowing "inside"
+ * links reopens chain/race escapes. A not-yet-existing tail (patch
+ * write to a new file in new dirs) is allowed only below the deepest
+ * existing, non-symlink ancestor. Callers must still re-validate
+ * immediately before writing after any mkdir (TOCTOU is narrowed, not
+ * eliminated — there is no portable openat2/O_NOFOLLOW-dir walk here).
+ */
 export function safeResolveWithin(rootDir: string, relPath: string): string {
-  assertRelativePath(relPath);
-  const root = fs.existsSync(rootDir) ? fs.realpathSync(rootDir) : path.resolve(rootDir);
-  const full = path.resolve(root, relPath);
-  if (full !== root && !full.startsWith(root + path.sep)) reject(`Path escapes workspace: ${relPath}`);
-  if (fs.existsSync(full)) {
-    const real = fs.realpathSync(full);
-    if (real !== root && !real.startsWith(root + path.sep)) reject(`Symlink escapes workspace: ${relPath}`);
-    return real;
+  // Absolute/drive/backslash forms are rejected outright; '.' and empty
+  // segments (./x, a//b) are dropped so canonicalisation cannot be used
+  // to smuggle a '..' past assertRelativePath, which still sees it.
+  if (typeof relPath !== 'string' || /^[/\\]/.test(relPath) || /^[A-Za-z]:/.test(relPath) || relPath.includes('\\')) {
+    assertRelativePath(relPath);
   }
-  // Non-existent target (patch write): nearest existing ancestor must stay inside.
-  let ancestor = path.dirname(full);
-  while (!fs.existsSync(ancestor) && ancestor !== root) ancestor = path.dirname(ancestor);
-  const realAncestor = fs.realpathSync(ancestor);
-  if (realAncestor !== root && !realAncestor.startsWith(root + path.sep)) reject(`Symlink escapes workspace: ${relPath}`);
+  const cleaned = relPath
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.')
+    .join('/');
+  assertRelativePath(cleaned);
+  let root: string;
+  try {
+    root = fs.realpathSync(rootDir);
+  } catch {
+    // Root does not exist yet (allowed for a pending write) — unless it
+    // is a dangling symlink, which a later mkdir/write would follow out.
+    let rootStat: fs.Stats | undefined;
+    try {
+      rootStat = fs.lstatSync(rootDir);
+    } catch {
+      rootStat = undefined;
+    }
+    if (rootStat?.isSymbolicLink()) {
+      reject(`Symlink escapes workspace: ${relPath}`);
+    }
+    root = path.resolve(rootDir);
+  }
+  const full = path.resolve(root, cleaned);
+  if (!full.startsWith(root + path.sep)) {
+    reject(`Path escapes workspace: ${relPath}`);
+  }
+  let current = root;
+  for (const segment of cleaned.split('/')) {
+    current = path.join(current, segment);
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') return full; // new tail below a real ancestor
+      if (code === 'ENOTDIR') reject(`Path escapes workspace: ${relPath}`);
+      throw err;
+    }
+    if (stat.isSymbolicLink()) {
+      reject(`Symlink escapes workspace: ${relPath}`);
+    }
+  }
   return full;
 }

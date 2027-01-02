@@ -98,6 +98,31 @@ import { recordSweep, sweepHistorySummary } from './sweep-history.js';
 import { loadScoutState, runIssueScout } from './issue-scout.js';
 import { formatFailureTrace } from './failure-traces.js';
 import { buildChildEnv } from '../security/child-env.js';
+import { safeResolveWithin } from '../security/validation.js';
+
+/**
+ * VY-006: every repo file read in this engine goes through
+ * safeResolveWithin first, so a symlink inside the repo (file, dir,
+ * dangling or nested) can never pull outside content into a prompt,
+ * guardrail, backup or commit. Unsafe/absent/non-file reads as ''.
+ */
+function readRepoFileOrEmpty(root: string, rel: string): string {
+  try {
+    const full = safeResolveWithin(root, rel);
+    if (!fs.lstatSync(full).isFile()) return '';
+    return fs.readFileSync(full, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function repoFileExists(root: string, rel: string): boolean {
+  try {
+    return fs.lstatSync(safeResolveWithin(root, rel)).isFile();
+  } catch {
+    return false;
+  }
+}
 import {
   fenceUntrustedContent,
   UNTRUSTED_CONTENT_RULE,
@@ -492,7 +517,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
           ...sharedMemory.openIssueTitles,
         ];
         const fileExists = (rel: string) =>
-          fs.existsSync(path.join(this.config.rootDir, rel));
+          repoFileExists(this.config.rootDir, rel);
         const gated = gateSelfProposals(
           (analysis.data.improvements ?? []) as SelfProposal[],
           { mainRepoFullName: mainRepo, existingTitles, fileExists, maxKept: remainingSlots },
@@ -537,7 +562,7 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
               ...sharedMemory.openIssueTitles,
             ],
             fileExists: (rel: string) =>
-              fs.existsSync(path.join(this.config.rootDir, rel)),
+              repoFileExists(this.config.rootDir, rel),
             maxKept: remainingSlots,
           },
         );
@@ -717,14 +742,9 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
         // Read existing target files for grounded editing
         const currentFiles: Record<string, string> = {};
         for (const rel of task.targetFiles.slice(0, 3)) {
-          const safeFull = path.resolve(targetRepoInfo.path, rel);
-          if (
-            safeFull.startsWith(path.resolve(targetRepoInfo.path) + path.sep) &&
-            fs.existsSync(safeFull) &&
-            !fs.statSync(safeFull).isDirectory()
-          ) {
-            currentFiles[rel] = fs.readFileSync(safeFull, 'utf8').slice(0, 10000);
-          }
+          // Confine before reading: targetFiles content enters the prompt.
+          const content = readRepoFileOrEmpty(targetRepoInfo.path, rel);
+          if (content) currentFiles[rel] = content.slice(0, 10000);
         }
 
         // Core-agent pre-review: guidance only. Guardrails, the Glimmer
@@ -958,9 +978,8 @@ Each targetFiles entry MUST be an existing file or a new test file under test/ i
               'apps/web/package.json',
               'packages/shared/package.json',
             ]
-              .map((rel) => path.resolve(targetRepoInfo.path, rel))
-              .filter((full) => fs.existsSync(full))
-              .map((full) => fs.readFileSync(full, 'utf8')),
+              .map((rel) => readRepoFileOrEmpty(targetRepoInfo.path, rel))
+              .filter(Boolean),
           );
           for (let attempt = 0; attempt < 2; attempt++) {
             if (attempt === 1) {
@@ -1035,13 +1054,13 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             features: patchFeatures(
               patchRes.data.files ?? [],
               new Map(
-                (patchRes.data.files ?? []).map((f) => {
-                  const full = path.resolve(targetRepoInfo.path, f.relativePath);
-                  return [
-                    f.relativePath,
-                    fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '',
-                  ] as [string, string];
-                }),
+                (patchRes.data.files ?? []).map(
+                  (f) =>
+                    [
+                      f.relativePath,
+                      readRepoFileOrEmpty(targetRepoInfo.path, f.relativePath),
+                    ] as [string, string],
+                ),
               ),
             ),
             guardrailOk: null,
@@ -1049,13 +1068,17 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             judge: null,
           };
           const validPatches = (patchRes.data.files ?? []).filter((f) => {
-            const safeFull = path.resolve(targetRepoInfo.path, f.relativePath);
-            if (!safeFull.startsWith(path.resolve(targetRepoInfo.path) + path.sep)) {
+            // Reject traversal and any symlink component before the
+            // previous-content read — and long before the write below.
+            try {
+              safeResolveWithin(targetRepoInfo.path, f.relativePath);
+            } catch {
               return false;
             }
-            const prev = fs.existsSync(safeFull)
-              ? fs.readFileSync(safeFull, 'utf8')
-              : '';
+            const prev = readRepoFileOrEmpty(
+              targetRepoInfo.path,
+              f.relativePath,
+            );
             return isSubstantiveChange(prev, f.content);
           });
 
@@ -1084,7 +1107,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             const newModule = validPatches.find(
               (f) =>
                 /^apps\/api\/src\/.+\.ts$/.test(f.relativePath) &&
-                !fs.existsSync(path.resolve(targetRepoInfo.path, f.relativePath)),
+                !repoFileExists(targetRepoInfo.path, f.relativePath),
             );
             if (newModule) {
               const generated = generateTestFile({
@@ -1111,13 +1134,10 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             category: task.category,
             allowedBareImports,
             previousFiles: Object.fromEntries(
-              validPatches.map((f) => {
-                const full = path.resolve(targetRepoInfo.path, f.relativePath);
-                return [
-                  f.relativePath,
-                  fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '',
-                ];
-              }),
+              validPatches.map((f) => [
+                f.relativePath,
+                readRepoFileOrEmpty(targetRepoInfo.path, f.relativePath),
+              ]),
             ),
           });
           if (attemptCtx) {
@@ -1126,13 +1146,13 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             attemptCtx.features = patchFeatures(
               validPatches,
               new Map(
-                validPatches.map((f) => {
-                  const full = path.resolve(targetRepoInfo.path, f.relativePath);
-                  return [
-                    f.relativePath,
-                    fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '',
-                  ] as [string, string];
-                }),
+                validPatches.map(
+                  (f) =>
+                    [
+                      f.relativePath,
+                      readRepoFileOrEmpty(targetRepoInfo.path, f.relativePath),
+                    ] as [string, string],
+                ),
               ),
             );
           }
@@ -1246,13 +1266,25 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
 
           changedRelPaths = [];
           for (const f of validPatches) {
-            const safeFull = path.resolve(targetRepoInfo.path, f.relativePath);
+            // Confine before the backup read AND again after mkdir,
+            // immediately before writing, so a symlink swapped in
+            // between cannot redirect the write outside the repo.
+            const safeFull = safeResolveWithin(
+              targetRepoInfo.path,
+              f.relativePath,
+            );
             backups.set(
-              safeFull,
-              fs.existsSync(safeFull) ? fs.readFileSync(safeFull, 'utf8') : null,
+              f.relativePath,
+              repoFileExists(targetRepoInfo.path, f.relativePath)
+                ? fs.readFileSync(safeFull, 'utf8')
+                : null,
             );
             fs.mkdirSync(path.dirname(safeFull), { recursive: true });
-            fs.writeFileSync(safeFull, f.content, 'utf8');
+            const writeTarget = safeResolveWithin(
+              targetRepoInfo.path,
+              f.relativePath,
+            );
+            fs.writeFileSync(writeTarget, f.content, 'utf8');
             changedRelPaths.push(f.relativePath);
           }
 
@@ -1359,9 +1391,19 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           });
           break;
            } catch (attemptErr) {
-            for (const [full, orig] of backups.entries()) {
+            for (const [rel, orig] of backups.entries()) {
+              // Re-confine: test/patch code ran since the write, so a
+              // path swapped for a symlink must not be followed now.
+              let full: string;
+              try {
+                full = safeResolveWithin(targetRepoInfo.path, rel);
+              } catch {
+                continue;
+              }
               if (orig === null) {
-                if (fs.existsSync(full)) fs.unlinkSync(full);
+                try {
+                  if (fs.lstatSync(full).isFile()) fs.unlinkSync(full);
+                } catch { /* already gone */ }
               } else {
                 fs.writeFileSync(full, orig, 'utf8');
               }
@@ -1440,15 +1482,10 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             // issue only with a relevant diff (website missions need a
             // real apps/web/ change). Otherwise the slice ships but the
             // issue stays open for the next run.
-            const closureFiles = changedRelPaths.map((rel) => {
-              const full = path.resolve(targetRepoInfo.path, rel);
-              return {
-                relativePath: rel,
-                content: fs.existsSync(full)
-                  ? fs.readFileSync(full, 'utf8')
-                  : '',
-              };
-            });
+            const closureFiles = changedRelPaths.map((rel) => ({
+              relativePath: rel,
+              content: readRepoFileOrEmpty(targetRepoInfo.path, rel),
+            }));
             const websiteTask = isWebsiteDesignTask({
               title: task.title,
               problem: task.problem,
@@ -1536,9 +1573,17 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
             testsFailed++;
           }
           // Rollback unverified files!
-          for (const [full, orig] of backups.entries()) {
+          for (const [rel, orig] of backups.entries()) {
+            let full: string;
+            try {
+              full = safeResolveWithin(targetRepoInfo.path, rel);
+            } catch {
+              continue; // swapped for a symlink: never follow it
+            }
             if (orig === null) {
-              if (fs.existsSync(full)) fs.unlinkSync(full);
+              try {
+                if (fs.lstatSync(full).isFile()) fs.unlinkSync(full);
+              } catch { /* already gone */ }
             } else {
               fs.writeFileSync(full, orig, 'utf8');
             }
@@ -1695,7 +1740,7 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           try {
             const improvement = continuousImprovement(readSweepHistory(this.config.reportsDir), finalMlHistory);
             const manifests = ['package.json', 'apps/api/package.json', 'apps/web/package.json', 'packages/shared/package.json']
-              .map((rel) => { try { return { path: rel, packageJsonText: fs.readFileSync(path.join(this.config.rootDir, rel), 'utf8') }; } catch { return null; } })
+              .map((rel) => { const text = readRepoFileOrEmpty(this.config.rootDir, rel); return text ? { path: rel, packageJsonText: text } : null; })
               .filter(Boolean) as Array<{ path: string; packageJsonText: string }>;
             const sbom = dependencySbomScan(manifests);
             const correction = selfCorrectionDecision([], 2);
@@ -1741,7 +1786,15 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           ]
             .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))
-            .filter((rel) => rel && !rel.startsWith('..'));
+            .filter((rel) => {
+              if (!rel || rel.startsWith('..')) return false;
+              try {
+                safeResolveWithin(this.config.rootDir, rel);
+                return true;
+              } catch {
+                return false;
+              }
+            });
           try {
             const commitRes = await this.ecosystem.commitPushAndVerify({
               workspaceId,
@@ -1859,7 +1912,15 @@ Produce exact, syntactically valid, tested file contents. Never make empty or co
           ]
             .filter((f) => fs.existsSync(f))
             .map((f) => path.relative(this.config.rootDir, f).replace(/\\/g, '/'))
-            .filter((rel) => rel && !rel.startsWith('..'));
+            .filter((rel) => {
+              if (!rel || rel.startsWith('..')) return false;
+              try {
+                safeResolveWithin(this.config.rootDir, rel);
+                return true;
+              } catch {
+                return false;
+              }
+            });
           const commitRes = await this.ecosystem.commitPushAndVerify({
             workspaceId,
             repoPath: this.config.rootDir,

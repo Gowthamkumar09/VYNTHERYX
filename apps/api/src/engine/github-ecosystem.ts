@@ -21,6 +21,7 @@ import {
   assertGithubToken,
   assertRelativePath,
   redactSecrets,
+  safeResolveWithin,
 } from '../security/validation.js';
 import {
   checkCompletionEvidence,
@@ -861,8 +862,24 @@ export class GithubEcosystemEngine {
       ) {
         throw new Error(`Security block: sensitive file cannot be staged (${rel})`);
       }
-      const full = path.resolve(repoPath, rel);
-      if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) continue;
+      // VY-008: never read through a symlink (incl. dangling/nested);
+      // a symlinked path in the scan set is a security block, not a skip,
+      // so it can never be staged/committed as a link to outside content.
+      let full: string;
+      try {
+        full = safeResolveWithin(repoPath, rel);
+      } catch {
+        throw new Error(
+          `Security block: symlinked or escaping file cannot be staged (${rel})`,
+        );
+      }
+      let stat: fs.Stats;
+      try {
+        stat = fs.lstatSync(full);
+      } catch {
+        continue; // genuinely absent: nothing to scan
+      }
+      if (!stat.isFile()) continue;
       const content = fs.readFileSync(full, 'utf8');
       for (const pat of SECRET_PATTERNS) {
         if (pat.test(content)) {

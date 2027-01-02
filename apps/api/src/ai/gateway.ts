@@ -1111,7 +1111,21 @@ export class ModelGateway {
     // is excluded next attempt so a different brain tries (fewer repeats
     // of the same mistake), with a stricter reminder naming the errors.
     const excluded: string[] = [];
-    let lastError: Error | null = null;
+    // VY-011: schema and provider failures are tracked separately so a
+    // later transport failure is never masked by a stale schema error
+    // (and vice versa) — the thrown error names the current failure
+    // first and carries the earlier one as cause/context.
+    let lastSchemaError: Error | null = null;
+    let lastProviderError: Error | null = null;
+    const combined = (current: Error, earlier: Error | null): Error => {
+      if (!earlier || earlier === current) return current;
+      const err = new Error(
+        `${current.message} (earlier attempt also failed: ${earlier.message.slice(0, 300)})`,
+        { cause: earlier },
+      );
+      (err as Error & { previousError?: Error }).previousError = earlier;
+      return err;
+    };
     for (let attempt = 0; attempt < 3; attempt++) {
       let res;
       try {
@@ -1121,22 +1135,21 @@ export class ModelGateway {
         maxTokens: attempt === 0 ? options.maxTokens : Math.min(options.maxTokens ?? 2048, 4096),
         messages: attempt === 0 ? options.messages : [
           ...options.messages,
-          { role: 'user', content: `Your previous reply was not valid JSON matching the schema (${lastError?.message.slice(0, 200)}). Reply ONLY with compact valid JSON matching the requested schema. No markdown fences, no commentary, keep every string short so the JSON is not truncated.` },
+          { role: 'user', content: `Your previous reply was not valid JSON matching the schema (${(lastSchemaError ?? lastProviderError)?.message.slice(0, 200)}). Reply ONLY with compact valid JSON matching the requested schema. No markdown fences, no commentary, keep every string short so the JSON is not truncated.` },
         ],
         });
       } catch (err) {
         // Provider-side JSON failure (Groq json_validate_failed), rate
         // limit and transient errors get bounded retries with backoff
-        // (#57); auth/no-credit/fatal never retry. Original error is
-        // preserved when retries exhaust.
-        const msg = err instanceof Error ? err.message : String(err);
-        const kind = classifyProviderError(msg);
+        // (#57); auth/no-credit/fatal never retry.
+        const current = err instanceof Error ? err : new Error(String(err));
+        const kind = classifyProviderError(current.message);
         if ((kind === 'json' || kind === 'rate_limit' || kind === 'transient') && attempt < 2) {
-          lastError = err instanceof Error ? err : new Error(msg);
+          lastProviderError = current;
           await this.sleepFn(Math.min(250 * 2 ** attempt, 1000));
           continue;
         }
-        throw lastError ?? err;
+        throw combined(current, lastSchemaError);
       }
       try {
         const data = extractJsonObject<T>(res.text);
@@ -1146,7 +1159,7 @@ export class ModelGateway {
         }
         return { data, raw: res, provider: res.provider };
       } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
+        lastSchemaError = err instanceof Error ? err : new Error(String(err));
         excluded.push(res.provider.id);
         // Single-provider setups still get one stricter retry on it.
         if (excluded.length > 0 && this.resolveProviderChain(options.providerId, excluded).length === 0) {
@@ -1155,7 +1168,9 @@ export class ModelGateway {
         }
       }
     }
-    throw lastError ?? new Error('Model did not return valid JSON');
+    if (lastSchemaError) throw combined(lastSchemaError, lastProviderError);
+    if (lastProviderError) throw lastProviderError;
+    throw new Error('Model did not return valid JSON');
   }
 
   async testProviderById(providerId: string): Promise<ProviderTestResult> {

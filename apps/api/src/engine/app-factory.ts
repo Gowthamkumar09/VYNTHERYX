@@ -11,6 +11,7 @@ import type { AppConfig } from '../config.js';
 import type { VyntheryxStore } from '../db/repositories.js';
 import type { AppRunner } from './app-runner.js';
 import { buildChildEnv } from '../security/child-env.js';
+import { safeResolveWithin } from '../security/validation.js';
 import { fenceOperatorInput, OPERATOR_INPUT_RULE } from '../security/prompt-fencing.js';
 import {
   collectLocalExistingApps,
@@ -79,11 +80,13 @@ function sanitizeSlug(raw: string): string {
 
 function safeResolveChildPath(rootDir: string, relPath: string): string {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  const resolved = path.resolve(rootDir, normalized);
-  if (!resolved.startsWith(path.resolve(rootDir) + path.sep)) {
+  // VY-008: lexical confinement was symlink-unsafe; delegate to the
+  // lstat-based helper (rejects file/dir/dangling/nested symlinks).
+  try {
+    return safeResolveWithin(rootDir, normalized);
+  } catch {
     throw new Error(`Unsafe generated file path rejected: ${relPath}`);
   }
-  return resolved;
 }
 
 function collectFilesByExt(
@@ -93,12 +96,20 @@ function collectFilesByExt(
 ): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
-    if (!fs.existsSync(dir)) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
       if (skipDirs.has(entry.name)) continue;
+      // Never collect through a symlink: collected files get compiled,
+      // syntax-checked or executed during verification.
+      if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (extRegex.test(entry.name)) out.push(full);
+      else if (entry.isFile() && extRegex.test(entry.name)) out.push(full);
     }
   };
   walk(rootDir);
@@ -114,8 +125,14 @@ export async function verifyNodeApplication(appRoot: string): Promise<{
   const buildLogs: string[] = [];
   let buildOk = true;
 
-  const pkgPath = path.join(appRoot, 'package.json');
-  if (!fs.existsSync(pkgPath)) {
+  let pkgPath = '';
+  try {
+    pkgPath = safeResolveWithin(appRoot, 'package.json');
+    if (!fs.lstatSync(pkgPath).isFile()) pkgPath = '';
+  } catch {
+    pkgPath = '';
+  }
+  if (!pkgPath) {
     buildOk = false;
     buildLogs.push('ERROR: package.json missing.');
   } else {
@@ -151,17 +168,28 @@ export async function verifyNodeApplication(appRoot: string): Promise<{
     }
   }
 
-  const testDir = path.join(appRoot, 'test');
+  let testDir = '';
+  try {
+    const resolvedTestDir = safeResolveWithin(appRoot, 'test');
+    if (fs.lstatSync(resolvedTestDir).isDirectory()) testDir = resolvedTestDir;
+  } catch {
+    testDir = '';
+  }
   let testOk = false;
   let testLog = '';
-  if (!fs.existsSync(testDir)) {
+  if (!testDir) {
     testOk = false;
     testLog = 'ERROR: test/ directory missing.';
   } else {
     const testFiles = fs
-      .readdirSync(testDir)
-      .filter((f) => f.endsWith('.test.mjs') || f.endsWith('.test.js'))
-      .map((f) => path.join(testDir, f));
+      .readdirSync(testDir, { withFileTypes: true })
+      .filter(
+        (e) =>
+          e.isFile() &&
+          !e.isSymbolicLink() &&
+          (e.name.endsWith('.test.mjs') || e.name.endsWith('.test.js')),
+      )
+      .map((e) => path.join(testDir, e.name));
     if (testFiles.length === 0) {
       testOk = false;
       testLog = 'ERROR: No *.test.mjs test files found inside test/.';
@@ -673,12 +701,27 @@ Mandatory files:
     const uniqueSlug = baseSlug;
 
     const appRoot = path.join(this.config.applicationsDir, uniqueSlug);
+    try {
+      if (fs.lstatSync(appRoot).isSymbolicLink()) {
+        throw new Error(`Unsafe generated app path rejected: ${uniqueSlug}`);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    }
     fs.mkdirSync(appRoot, { recursive: true });
+    if (fs.lstatSync(appRoot).isSymbolicLink()) {
+      throw new Error(`Unsafe generated app path rejected: ${uniqueSlug}`);
+    }
 
     for (const file of bp.files) {
       const target = safeResolveChildPath(appRoot, file.relativePath);
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, file.content, 'utf8');
+      // Re-confine after mkdir, immediately before writing.
+      fs.writeFileSync(
+        safeResolveChildPath(appRoot, file.relativePath),
+        file.content,
+        'utf8',
+      );
     }
 
     const installCmd =
@@ -725,29 +768,29 @@ Mandatory files:
       testCmd,
       cloneUrl: `https://github.com/${settings.githubOwner}/${uniqueSlug}.git`,
     });
-    fs.writeFileSync(path.join(appRoot, 'README.md'), readmeContent, 'utf8');
+    fs.writeFileSync(safeResolveChildPath(appRoot, 'README.md'), readmeContent, 'utf8');
     fs.writeFileSync(
-      path.join(appRoot, 'ARCHITECTURE.md'),
+      safeResolveChildPath(appRoot, 'ARCHITECTURE.md'),
       `# ${bp.name} Architecture\n\n- **Language:** ${resolvedLang}\n- **Modules:**\n${fileList.map((f) => `  - \`${f}\``).join('\n')}\n\n${bp.proposedSolution || bp.description}\n`,
       'utf8',
     );
     fs.writeFileSync(
-      path.join(appRoot, 'CONTRIBUTING.md'),
+      safeResolveChildPath(appRoot, 'CONTRIBUTING.md'),
       `# Contributing to ${bp.name}\n\nRun \`${testCmd}\` locally before opening any pull request against \`${githubRepo}\`.\n`,
       'utf8',
     );
     fs.writeFileSync(
-      path.join(appRoot, 'LICENSE'),
+      safeResolveChildPath(appRoot, 'LICENSE'),
       `MIT License\n\nCopyright (c) ${new Date().getFullYear()} ${settings.githubOwner}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n`,
       'utf8',
     );
     fs.writeFileSync(
-      path.join(appRoot, 'SECURITY.md'),
+      safeResolveChildPath(appRoot, 'SECURITY.md'),
       `# Security Policy\n\n- No hardcoded credentials or private tokens.\n- Report defects via GitHub Issues on ${githubRepo}.\n`,
       'utf8',
     );
 
-    const metaPath = path.join(appRoot, 'vyntheryx.meta.json');
+    const metaPath = safeResolveChildPath(appRoot, 'vyntheryx.meta.json');
     if (!fs.existsSync(metaPath)) {
       fs.writeFileSync(
         metaPath,
@@ -840,15 +883,23 @@ Mandatory files:
     if (!app || !fs.existsSync(app.rootPath)) return [];
     const results: Array<{ path: string; size: number }> = [];
     const walk = (dir: string) => {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
         if (entry.name === 'node_modules' || entry.name === '.git') continue;
+        // Symlinks are not listed (and never stat-followed, so a
+        // dangling link cannot crash or leak outside metadata).
+        if (entry.isSymbolicLink()) continue;
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
-        else {
-          const stat = fs.statSync(full);
+        else if (entry.isFile()) {
           results.push({
             path: path.relative(app.rootPath, full).replace(/\\/g, '/'),
-            size: stat.size,
+            size: fs.lstatSync(full).size,
           });
         }
       }
@@ -861,9 +912,13 @@ Mandatory files:
     const app = this.store.getApplication(appId);
     if (!app) throw new Error('Application not found.');
     const resolved = safeResolveChildPath(app.rootPath, relPath);
-    if (!fs.existsSync(resolved)) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(resolved);
+    } catch {
       throw new Error(`File not found: ${relPath}`);
     }
+    if (!stat.isFile()) throw new Error(`File not found: ${relPath}`);
     return fs.readFileSync(resolved, 'utf8');
   }
 }

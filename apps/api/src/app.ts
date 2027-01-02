@@ -530,11 +530,14 @@ export async function buildApp(
     }
     // Session endpoints validate/clear the token themselves.
     if (pathname === '/api/v1/auth/session' || pathname.startsWith('/api/v1/public/')) return;
-    if (isPublicReadOnly(req.method, pathname)) return;
     if (req.method === 'OPTIONS') return;
 
     const { apiToken, operatorAccounts } = runtime.config;
-    if (apiToken || operatorAccounts.length > 0) {
+    // RBAC (#135/#136): primary token = admin; named accounts carry
+    // viewer/operator/admin. Bearer or signed session resolves one
+    // identity; role checks below are the only widening/narrowing.
+    const resolveIdentity = (): SessionIdentity | null => {
+      if (!apiToken && operatorAccounts.length === 0) return null;
       const header = req.headers.authorization || '';
       const bearer = header.startsWith('Bearer ')
         ? header.slice('Bearer '.length)
@@ -546,19 +549,32 @@ export async function buildApp(
         cookie !== '' &&
         (req.method === 'GET' ||
           req.headers['x-vyntheryx-operator'] === '1');
-      // RBAC (#135/#136): primary token = admin; named accounts carry
-      // viewer/operator/admin. Bearer or signed session resolves one
-      // identity; role checks below are the only widening/narrowing.
-      let identity: SessionIdentity | null = null;
       if (bearer && apiToken && tokenMatches(bearer, apiToken)) {
-        identity = { account: 'operator', role: 'admin' };
-      } else if (bearer) {
+        return { account: 'operator', role: 'admin' };
+      }
+      if (bearer) {
         const acct = operatorAccounts.find((a) => tokenMatches(bearer, a.token));
-        if (acct) identity = { account: acct.name, role: acct.role };
+        if (acct) return { account: acct.name, role: acct.role };
       }
-      if (!identity && cookieOk) {
-        identity = operatorSessions.verifyIdentity(cookie, apiToken, operatorAccounts);
+      if (cookieOk) {
+        return operatorSessions.verifyIdentity(cookie, apiToken, operatorAccounts);
       }
+      return null;
+    };
+    if (isPublicReadOnly(req.method, pathname)) {
+      // Public reads stay public, but a presented operator credential
+      // still resolves identity (VY-014) so route-local checks can use
+      // req.operatorIdentity/roleAtLeast — named operator/admin
+      // accounts included — instead of primary-token-only re-checks.
+      const identity = resolveIdentity();
+      if (identity) {
+        (req as { operatorIdentity?: SessionIdentity }).operatorIdentity = identity;
+      }
+      return;
+    }
+
+    if (apiToken || operatorAccounts.length > 0) {
+      const identity = resolveIdentity();
       if (!identity) {
         auditLog.record({ event: 'auth_rejected', account: 'unknown', role: 'none', method: req.method, route: pathname, status: 401 });
         return reply.code(401).send({
@@ -726,7 +742,10 @@ export async function buildApp(
   app.delete('/api/v1/auth/session', async (req, reply) => {
     // Revoke server-side, not just clear the cookie: a copied cookie
     // stops working the moment the operator logs out.
-    operatorSessions.revoke(parseCookie(req.headers.cookie, OPERATOR_COOKIE));
+    operatorSessions.revoke(parseCookie(req.headers.cookie, OPERATOR_COOKIE), {
+      primaryToken: runtime.config.apiToken,
+      accounts: runtime.config.operatorAccounts,
+    });
     auditLog.record({ event: 'logout', account: 'operator', role: 'unknown', method: 'DELETE', route: '/api/v1/auth/session', status: 200 });
     const secure = runtime.config.isProduction || req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
     reply.header(

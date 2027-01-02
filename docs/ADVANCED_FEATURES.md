@@ -84,8 +84,11 @@ Master switch: `VYNTHERYX_ADVANCED=0` disables the pack.
 
 Multi-round debate (`POST /advanced/debate/multi-round`; replayed
 votes are deterministic unless the caller declares an LLM source),
-sandbox plan (`POST /advanced/sandbox/plan`; runner in
-`engine/next-level.ts` — process isolation only, secrets stripped,
+sandbox plan (`POST /advanced/sandbox/plan`, plan-only — nothing
+executes) and operator-only sandbox execution
+(`POST /advanced/sandbox/run`, wired to `runSandboxed` in
+`engine/next-level.ts` — allowlisted node/npm only, repo-confined
+cwd/entrypoint, process isolation only, secrets stripped,
 **no network isolation**, not a container/VM),
 visual QA (`POST /advanced/visual-qa`; evidence-based pass — empty or
 desktop-only checks fail, mobile + desktop screenshot evidence required —

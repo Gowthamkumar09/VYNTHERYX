@@ -50,3 +50,50 @@ test('registry: 25 valid agents, strays quarantined, no swallowed errors', () =>
 test('confineToAgentDir blocks traversal', () => {
   assert.throws(() => confineToAgentDir('/tmp/agent', '../../etc/passwd'), /escapes/);
 });
+test('confineToAgentDir rejects symlink file, dir, dangling and nested links (VY-008)', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vyn-agent-root-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'vyn-agent-out-'));
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src', 'agent.mjs'), 'export const runAgent = () => ({});\n');
+  fs.writeFileSync(path.join(outside, 'evil.mjs'), 'export const runAgent = () => ({});\n');
+  fs.mkdirSync(path.join(outside, 'dir'));
+  fs.writeFileSync(path.join(outside, 'dir', 'agent.mjs'), 'x');
+  fs.symlinkSync(path.join(outside, 'evil.mjs'), path.join(root, 'src', 'linked.mjs'));
+  fs.symlinkSync(path.join(outside, 'dir'), path.join(root, 'linked-dir'));
+  fs.symlinkSync(path.join(outside, 'missing.mjs'), path.join(root, 'src', 'dangling.mjs'));
+  fs.symlinkSync(path.join(outside, 'dir'), path.join(root, 'src', 'nested-link'));
+
+  for (const rel of [
+    'src/linked.mjs',
+    'linked-dir/agent.mjs',
+    'src/dangling.mjs',
+    'src/nested-link/agent.mjs',
+    '/etc/passwd',
+  ]) {
+    assert.throws(() => confineToAgentDir(root, rel), /escapes/, rel);
+  }
+  assert.equal(
+    fs.readFileSync(confineToAgentDir(root, 'src/agent.mjs'), 'utf8').includes('runAgent'),
+    true,
+  );
+});
+
+test('discovery rejects a symlinked entrypoint and a symlinked agent dir (VY-008)', () => {
+  const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vyn-agents-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'vyn-agents-out-'));
+  // Agent whose entrypoint is a symlink to outside code.
+  const dir = path.join(agentsDir, 'testing-agent');
+  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(valid));
+  fs.writeFileSync(path.join(outside, 'evil.mjs'), 'export const runAgent = () => ({});\n');
+  fs.symlinkSync(path.join(outside, 'evil.mjs'), path.join(dir, 'src', 'agent.mjs'));
+  // Whole agent directory is a symlink.
+  const realAgent = path.join(outside, 'real-agent');
+  fs.mkdirSync(realAgent);
+  fs.symlinkSync(realAgent, path.join(agentsDir, 'linked-agent'));
+
+  const { agents, errors } = discoverAgentsWithErrors(agentsDir);
+  assert.equal(agents.length, 0);
+  assert.ok(errors.some((e) => e.includes('testing-agent')), errors.join('; '));
+  assert.ok(errors.some((e) => e.includes('linked-agent')), errors.join('; '));
+});

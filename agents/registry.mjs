@@ -20,12 +20,56 @@ export const QUARANTINED_FOLDERS = [
 ];
 export const EXPECTED_REGISTERED_AGENTS = 25;
 
-/** Resolve `rel` inside `dir`, throwing on traversal outside it. */
+/**
+ * Resolve `rel` inside `dir`, throwing on traversal or any symlink
+ * component (VY-008). Mirrors safeResolveWithin in the API: the agent
+ * dir itself is realpath'd once, then every component below it is
+ * lstat'd, so file/dir/dangling/nested symlinks are rejected before a
+ * manifest read, dynamic import or test execution follows them.
+ */
 export function confineToAgentDir(dir, rel, label = 'entrypoint') {
-  const root = path.resolve(dir);
-  const full = path.resolve(root, rel);
-  if (full !== root && !full.startsWith(root + path.sep)) {
+  const rawRel = String(rel ?? '');
+  if (!rawRel || rawRel.startsWith('/') || rawRel.includes('\\')) {
     throw new Error(`Agent ${label} escapes its directory: ${rel}`);
+  }
+  const relPath = rawRel
+    .split('/')
+    .filter((s) => s !== '' && s !== '.')
+    .join('/');
+  if (!relPath || relPath.split('/').some((s) => s === '..')) {
+    throw new Error(`Agent ${label} escapes its directory: ${rel}`);
+  }
+  let root;
+  try {
+    root = fs.realpathSync(dir);
+  } catch {
+    let rootStat;
+    try { rootStat = fs.lstatSync(dir); } catch { rootStat = undefined; }
+    if (rootStat?.isSymbolicLink()) {
+      throw new Error(`Agent ${label} escapes its directory: ${rel}`);
+    }
+    root = path.resolve(dir);
+  }
+  const full = path.resolve(root, relPath);
+  if (!full.startsWith(root + path.sep)) {
+    throw new Error(`Agent ${label} escapes its directory: ${rel}`);
+  }
+  let current = root;
+  for (const segment of relPath.split('/')) {
+    current = path.join(current, segment);
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (err) {
+      if (err.code === 'ENOENT') return full;
+      if (err.code === 'ENOTDIR') {
+        throw new Error(`Agent ${label} escapes its directory: ${rel}`);
+      }
+      throw err;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Agent ${label} escapes its directory: ${rel} (symlink)`);
+    }
   }
   return full;
 }
@@ -38,11 +82,22 @@ export function discoverAgentsWithErrors(agentsDir = AGENTS_ROOT) {
   if (!fs.existsSync(agentsDir)) return { agents: [], errors };
   const discovered = [];
   for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name.startsWith('.')) {
+    if (entry.name.startsWith('_') || entry.name.startsWith('.')) {
       continue;
     }
+    if (entry.isSymbolicLink()) {
+      errors.push(`agents/${entry.name}: symlinked agent directory rejected`);
+      continue;
+    }
+    if (!entry.isDirectory()) continue;
     const dir = path.join(agentsDir, entry.name);
-    const manifestPath = path.join(dir, 'manifest.json');
+    let manifestPath;
+    try {
+      manifestPath = confineToAgentDir(dir, 'manifest.json', 'manifest');
+    } catch (err) {
+      errors.push(`agents/${entry.name}: invalid manifest: ${err.message}`);
+      continue;
+    }
     if (!fs.existsSync(manifestPath)) {
       if (!QUARANTINED_FOLDERS.includes(entry.name)) {
         errors.push(`agents/${entry.name}: no manifest.json and not in quarantine list`);
