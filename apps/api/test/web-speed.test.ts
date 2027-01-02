@@ -76,10 +76,9 @@ describe('web speed: static cache policy', () => {
       assert.equal(index.statusCode, 200);
       assert.equal(index.headers['cache-control'], 'no-cache');
 
+      // Unknown page is a real 404, not a soft-404 homepage duplicate.
       const spa = await app.inject({ method: 'GET', url: '/mission-control' });
-      assert.equal(spa.statusCode, 200);
-      assert.match(spa.body, /VYNTHERYX/);
-      assert.equal(spa.headers['cache-control'], 'no-cache');
+      assert.equal(spa.statusCode, 404);
 
       const favicon = await app.inject({ method: 'GET', url: '/favicon.svg' });
       assert.equal(favicon.headers['cache-control'], 'public, max-age=86400');

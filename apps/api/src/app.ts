@@ -455,6 +455,23 @@ export async function buildApp(
   // in a cookie; 30-day life, survives refresh/browser/host restart;
   // logout revokes in-process + clears cookie) + per-IP rate limits.
   const operatorSessions = new OperatorSessionStore();
+  // Route patterns for unknown-API 404 (auth must not mask routing).
+  const knownApiRoutes: Array<{ method: string; segments: string[] }> = [];
+  app.addHook('onRoute', (route) => {
+    const methods = Array.isArray(route.method) ? route.method : [route.method];
+    for (const method of methods) {
+      knownApiRoutes.push({ method, segments: route.url.split('/').filter(Boolean) });
+    }
+  });
+  const isKnownApiRoute = (method: string, pathname: string): boolean => {
+    const parts = pathname.split('/').filter(Boolean);
+    return knownApiRoutes.some(
+      (r) =>
+        (r.method === method || (method === 'HEAD' && r.method === 'GET')) &&
+        r.segments.length === parts.length &&
+        r.segments.every((seg, i) => seg.startsWith(':') || seg === '*' || seg === parts[i]),
+    );
+  };
   const authFailureLimiter = new RateLimiter(10, 15 * 60 * 1000);
   const apiWriteLimiter = new RateLimiter(240, 60 * 1000);
   const apiReadLimiter = new RateLimiter(1200, 60 * 1000);
@@ -503,10 +520,7 @@ export async function buildApp(
     }
     if (!pathname.startsWith('/api/v1/')) return;
     // Unknown API route is 404, not 401: auth must not mask routing.
-    if (
-      req.method !== 'OPTIONS' &&
-      !app.hasRoute({ method: req.method, url: pathname })
-    ) {
+    if (req.method !== 'OPTIONS' && !isKnownApiRoute(req.method, pathname)) {
       return reply.code(404).send({ code: 'NOT_FOUND', error: 'API route not found' });
     }
     // Session endpoints validate/clear the token themselves.
