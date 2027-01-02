@@ -284,12 +284,9 @@ export class GithubEcosystemEngine {
     }>
   > {
     repoFullName = assertGithubFullName(repoFullName).fullName;
-    const res = await fetch(
-      `https://api.github.com/repos/${repoFullName}/issues?state=${state}&per_page=50`,
-      { headers: this.headers(token) },
-    );
-    if (!res.ok) return [];
-    const data = (await res.json()) as Array<{
+    // Paginate: a single page truncates counts once issues+PRs exceed it
+    // (closed count showed 35 vs real 50). Cap pages to bound API use.
+    const all: Array<{
       number: number;
       title: string;
       body: string | null;
@@ -297,8 +294,19 @@ export class GithubEcosystemEngine {
       html_url: string;
       labels: Array<{ name: string }>;
       pull_request?: unknown;
-    }>;
-    return data
+    }> = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const res = await fetch(
+        `https://api.github.com/repos/${repoFullName}/issues?state=${state}&per_page=100&page=${page}`,
+        { headers: this.headers(token) },
+      );
+      if (!res.ok) break;
+      const data = (await res.json()) as typeof all;
+      if (!Array.isArray(data) || data.length === 0) break;
+      all.push(...data);
+      if (data.length < 100) break;
+    }
+    return all
       .filter((i) => !i.pull_request)
       .map((i) => ({ ...i, body: i.body || '' }));
   }

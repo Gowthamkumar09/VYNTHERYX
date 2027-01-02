@@ -502,6 +502,13 @@ export async function buildApp(
       });
     }
     if (!pathname.startsWith('/api/v1/')) return;
+    // Unknown API route is 404, not 401: auth must not mask routing.
+    if (
+      req.method !== 'OPTIONS' &&
+      !app.hasRoute({ method: req.method, url: pathname })
+    ) {
+      return reply.code(404).send({ code: 'NOT_FOUND', error: 'API route not found' });
+    }
     // Session endpoints validate/clear the token themselves.
     if (pathname === '/api/v1/auth/session' || pathname.startsWith('/api/v1/public/')) return;
     if (isPublicReadOnly(req.method, pathname)) return;
@@ -790,11 +797,28 @@ export async function buildApp(
       },
     });
     app.setNotFoundHandler((req, reply) => {
-      if ((canonicalPathname(req.url) ?? '').startsWith('/api/')) {
+      const pathname = canonicalPathname(req.url) ?? '';
+      if (pathname.startsWith('/api/')) {
         return reply.code(404).send({ error: 'API route not found' });
       }
+      // Clean URLs serve their real static page; unknown paths are a
+      // real 404, not a soft-404 duplicate of the homepage (SEO).
+      const cleanPage = pathname.replace(/^\//, '').replace(/\/$/, '');
+      const staticPages = [
+        'about', 'agents', 'architecture', 'creator', 'evidence-gate',
+        'faq', 'features', 'issue-scout', 'limits', 'use-cases',
+      ];
       reply.header('Cache-Control', 'no-cache');
-      return reply.sendFile('index.html');
+      if (staticPages.includes(cleanPage)) {
+        return reply.sendFile(`${cleanPage}.html`);
+      }
+      if (pathname === '/' || pathname === '') {
+        return reply.sendFile('index.html');
+      }
+      return reply
+        .code(404)
+        .header('Content-Type', 'text/html; charset=utf-8')
+        .send('<!doctype html><title>404 — VYNTHERYX</title><h1>404</h1><p>Page not found. <a href="/">VYNTHERYX home</a></p>');
     });
   }
 

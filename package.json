@@ -1,6 +1,7 @@
 {
   "name": "vyntheryx",
   "version": "2.0.0",
+  "license": "MIT",
   "private": true,
   "description": "VYNTHERYX — Autonomous Cognitive Intelligence Platform, ThinkSpace & Multi-Agent Orchestrator",
   "workspaces": [
