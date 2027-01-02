@@ -273,7 +273,7 @@ export function App() {
   };
 
   return (
-    <div className="h-screen w-full max-w-full overflow-hidden flex bg-[#07090F] text-slate-100">
+    <div data-section={section} className="h-screen w-full max-w-full overflow-hidden flex flex-col bg-white text-black">
       {/* Keyboard/screen-reader skip link (a11y #99): visually hidden
           until focused, jumps past the sidebar navigation. */}
       <a
@@ -282,6 +282,20 @@ export function App() {
       >
         {t('skipToMain')}
       </a>
+      <header className="vy-topnav">
+        <button type="button" className="lg:hidden p-2 -ml-2" onClick={() => setMobileNavOpen(true)} aria-label="Open menu"><Menu className="w-5 h-5" /></button>
+        <button type="button" onClick={() => setSection('overview')} aria-label="VYNTHERYX home" className="bg-transparent border-0 cursor-pointer p-0"><VyntheryxLogo size={28} /></button>
+        <nav aria-label="Primary">
+          <button type="button" onClick={() => setSection('overview')}>Overview</button>
+          <button type="button" onClick={() => setSection('workforce')}>Agents</button>
+          <a href="/evidence-gate.html">Proof</a>
+          <a href="https://github.com/Gowthamkumar09/VYNTHERYX#readme" target="_blank" rel="noreferrer">Docs</a>
+          <a href="/limits.html">Pricing</a>
+        </nav>
+        <button type="button" className="vy-signin" onClick={() => setShowPublicGuide(true)}>Sign in</button>
+        <button type="button" className="vy-getstarted" onClick={() => publicView ? setShowPublicGuide(true) : setSection('missions')}>Get started</button>
+      </header>
+      <div className="flex flex-1 min-h-0 w-full">
       <Sidebar
         activeSection={section}
         onSelectSection={setSection}
@@ -297,22 +311,11 @@ export function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        <header className="lg:hidden h-14 px-4 border-b border-slate-800/80 bg-[#0A0E17] flex items-center justify-between shrink-0">
-          <button type="button"
-            onClick={() => setMobileNavOpen(true)}
-            className="p-2 -ml-2 rounded-lg text-slate-300 hover:text-white"
-            aria-label="Open menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <VyntheryxLogo size={26} />
-          <div className="w-8" />
-        </header>
 
         {publicView && bootstrapStatus === 'ready' && (
-          <div className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-4 py-2 border-b border-slate-200 bg-white text-xs text-slate-500 flex items-center justify-between gap-3 shrink-0">
             <span>Public read-only view — login or guest demo with guided missions. Operator controls stay locked.</span>
-            <span className="flex gap-2 shrink-0"><button type="button" onClick={() => setShowPublicGuide(true)} className="px-3 py-1 rounded-full bg-[#00e5a0] text-black font-bold cursor-pointer">Login / Guide</button><button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-amber-400/50 cursor-pointer">Operator unlock</button></span>
+            <span className="flex gap-2 shrink-0"><button type="button" onClick={() => setShowPublicGuide(true)} className="px-3 py-1 rounded-full bg-[#00e5a0] text-black font-bold cursor-pointer">Login / Guide</button><button type="button" onClick={() => setShowUnlock(true)} className="px-3 py-1 rounded-full border border-slate-300 cursor-pointer">Operator unlock</button></span>
           </div>
         )}
         <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto">
@@ -519,6 +522,7 @@ export function App() {
         </main>
       </div>
 
+      </div>
       {showPublicGuide && <Suspense fallback={null}><PublicLoginGuide onClose={() => setShowPublicGuide(false)} /></Suspense>}
       {showUnlock && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setShowUnlock(false)}>

@@ -264,3 +264,92 @@ tbody tr:hover{background:rgba(0,229,160,.05)}
   .vy-hero-title{font-size:clamp(2.2rem,11.2vw,3.2rem);overflow-wrap:normal;word-break:keep-all}
   .vy-hero::before{width:170px;height:170px;right:-8%;top:4%;opacity:.75}
 }
+
+/* White premium (2027-01-02, Muse help, operator reference):
+   pure white on white everywhere, black type, blue-purple only
+   as the Proven gradient. Overrides every dark layer above. */
+:root{--vy-bg:#fff;--vy-surface:#fff;--vy-elevated:#fff;--vy-border:#e7e9ee;--vy-mint:#2563eb;--vy-text:#0a0a0a;--vy-muted:#5b6472}
+html{background:#fff}
+body{background:#fff!important;color:#0a0a0a;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+::selection{background:#dbeafe;color:#0a0a0a}
+:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+main{background:#fff}
+main h1,main h2,main h3{color:#0a0a0a;text-transform:none}
+main h1{font-size:clamp(1.7rem,3.4vw,2.6rem);letter-spacing:-.03em}
+[class*="bg-[#"],[class*="bg-slate-"],[class*="bg-zinc-"],[class*="bg-neutral-"],[class*="bg-gray-"]{background-color:#fff!important}
+[class*="bg-black/"]{background-color:rgba(10,10,10,.45)!important}
+[class*="border-slate"],[class*="border-white"],[class*="border-zinc"]{border-color:#e7e9ee!important}
+[class*="text-white"],[class*="text-slate-1"],[class*="text-slate-2"]{color:#0a0a0a!important}
+[class*="text-slate-3"],[class*="text-slate-4"],[class*="text-slate-5"],[class*="text-slate-6"]{color:#5b6472!important}
+[class*="text-cyan"],[class*="text-violet"],[class*="text-blue"],[class*="text-purple"],[class*="text-indigo"]{color:#2563eb!important}
+[class*="text-emerald"],[class*="text-green"]{color:#059669!important}
+[class*="text-amber"],[class*="text-yellow"],[class*="text-orange"]{color:#b45309!important}
+[class*="text-red"],[class*="text-rose"]{color:#dc2626!important}
+[class*="bg-cyan-500/"],[class*="bg-violet-500/"],[class*="bg-emerald-500/"],[class*="bg-blue-500/"],[class*="bg-purple-500/"],[class*="bg-amber-500/"],[class*="bg-red-500/"]{background-color:#f4f6fb!important}
+[class~="bg-cyan-500"],[class~="bg-emerald-500"],[class~="bg-violet-500"],[class~="bg-blue-500"]{background-color:#0a0a0a!important;color:#fff!important}
+[class*="border-cyan"],[class*="border-violet"],[class*="border-emerald"],[class*="border-amber"],[class*="border-red"]{border-color:#e7e9ee!important}
+[class*="from-"],[class*="via-"],[class*="to-"]{--tw-gradient-from:#fff!important;--tw-gradient-to:#fff!important;--tw-gradient-stops:#fff,#fff!important}
+aside>div,header{background:rgba(255,255,255,.92)!important;backdrop-filter:blur(18px);border-color:#e7e9ee!important;color:#0a0a0a}
+nav button{color:#3f4756}
+nav button:hover{color:#0a0a0a!important;background:#f4f6fb!important}
+input,select,textarea{background:#fff!important;color:#0a0a0a!important;border:1px solid #dfe3ea!important}
+input:focus,select:focus,textarea:focus{border-color:#2563eb!important;outline:2px solid rgba(37,99,235,.25)!important}
+a{color:#0a0a0a}a:hover{color:#2563eb}
+button:hover{border-color:#c9d4e8}
+main [class*="rounded-2xl"],main [class*="rounded-3xl"],main [class*="rounded-xl"]{border:1px solid #e7e9ee;background:#fff;box-shadow:0 10px 34px rgba(15,23,42,.06)}
+@media(hover:hover){main [class*="rounded-2xl"]:hover,main [class*="rounded-3xl"]:hover{border-color:#c9d4e8;transform:none}}
+table{color:#0a0a0a}th{color:#7a8494!important}td,th{border-bottom:1px solid #eef0f4}tbody tr:hover{background:#f8fafc}
+pre,code{background:#f8fafc;color:#0a0a0a}
+::-webkit-scrollbar-thumb{background:#d4dae4}::-webkit-scrollbar-thumb:hover{background:#b9c3d4}
+.vy-grid-bg{background-color:#fff;background-image:radial-gradient(rgba(15,23,42,.10) 1px,transparent 1.4px);background-size:26px 26px}
+.vy-glass{background:rgba(255,255,255,.92);border:1px solid #e7e9ee}
+.vy-flow-canvas{background:radial-gradient(rgba(15,23,42,.14) 1px,transparent 1.4px),#fff;background-size:22px 22px,auto}
+.vy-hero{background:#fff;border-color:#e7e9ee;box-shadow:0 18px 60px rgba(15,23,42,.07)}
+.vy-hero::before,.vy-hero::after{display:none}
+.vy-ring-text{fill:#0a0a0a}.vy-ring-core{color:#0a0a0a;text-shadow:none}.vy-ring-orbit{stroke:rgba(37,99,235,.4)}
+.vy-pill-cta{background:#0a0a0a;color:#fff;border-color:#0a0a0a}
+.vy-pill-cta:hover{background:#2563eb;border-color:#2563eb;color:#fff}
+.vy-pill-ghost{color:#0a0a0a;border-color:#dfe3ea;background:#fff}
+.vy-pill-ghost:hover{border-color:#2563eb;color:#2563eb}
+/* Landing (reference image) */
+.vy-topnav{height:64px;display:flex;align-items:center;gap:28px;padding:0 28px;background:rgba(255,255,255,.94);border-bottom:1px solid #eceef2;flex:none;z-index:40}
+.vy-topnav nav{display:flex;gap:30px;margin-inline:auto}
+.vy-topnav nav button,.vy-topnav nav a{font-size:14px;color:#111;background:none;border:0;cursor:pointer;text-decoration:none;min-height:44px}
+.vy-topnav nav button:hover,.vy-topnav nav a:hover{color:#2563eb}
+.vy-signin{font-size:14px;background:none;border:0;cursor:pointer;color:#111}
+.vy-getstarted{background:#0a0a0a;color:#fff;border:0;border-radius:999px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer}
+.vy-getstarted:hover{background:#2563eb}
+.vy-landing{position:relative;text-align:center;padding:64px 20px 10px;background:radial-gradient(720px 420px at 18% 38%,rgba(147,197,253,.28),transparent 65%),radial-gradient(760px 460px at 84% 42%,rgba(196,181,253,.30),transparent 65%),#fff;border:0!important;box-shadow:none!important}
+.vy-landing-pill{display:inline-flex;align-items:center;gap:8px;border:1px solid #e2e6ee;background:#fff;border-radius:999px;padding:7px 16px;font-size:13px;color:#111;box-shadow:0 4px 18px rgba(15,23,42,.05)}
+.vy-landing-pill i{width:7px;height:7px;border-radius:50%;background:#3b82f6;display:block}
+.vy-landing h1{font-size:clamp(2.7rem,6.2vw,4.9rem);line-height:1.02;letter-spacing:-.04em;font-weight:750;margin:26px auto 0;max-width:900px;text-transform:none}
+.vy-proven{background:linear-gradient(92deg,#2563eb,#7c3aed);-webkit-background-clip:text;background-clip:text;color:transparent}
+.vy-landing-sub{max-width:700px;margin:24px auto 0;color:#4b5565;font-size:17px;line-height:1.6}
+.vy-landing-sub strong{color:#0a0a0a}
+.vy-landing-cta{display:flex;gap:26px;justify-content:center;align-items:center;margin-top:30px;flex-wrap:wrap}
+.vy-proof-card{max-width:980px;margin:52px auto 0;text-align:left;background:#fff;border:1px solid #e7e9ee;border-radius:18px;box-shadow:0 30px 80px rgba(15,23,42,.13);overflow:hidden}
+.vy-proof-bar{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid #eef0f4;font-size:12px;color:#5b6472}
+.vy-proof-bar b{color:#0a0a0a}
+.vy-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.vy-proof-grid{display:grid;grid-template-columns:190px 1fr 240px;min-height:340px}
+.vy-proof-side{border-right:1px solid #eef0f4;padding:18px;font-size:12px;color:#3f4756}
+.vy-agent-dots{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:12px 0}
+.vy-agent-dots span{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#334155}
+.vy-proof-main{padding:20px;min-width:0}
+.vy-proof-main h3{font-size:17px;margin:0}
+.vy-diff{margin-top:16px;border:1px solid #e7e9ee;border-radius:12px;overflow:hidden;font-family:ui-monospace,monospace;font-size:12px}
+.vy-diff div{padding:8px 12px;white-space:pre-wrap;word-break:break-word}
+.vy-diff .del{background:#fff1f2}.vy-diff .add{background:#ecfdf5}
+.vy-proof-checks{border-left:1px solid #eef0f4;padding:18px;display:flex;flex-direction:column;gap:12px}
+.vy-check{border:1px solid #e7e9ee;border-radius:12px;padding:13px;font-size:12px;color:#5b6472}
+.vy-check b{color:#0a0a0a;display:block;font-size:13px;margin-bottom:3px}
+.vy-proof-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid #eef0f4;font-size:12px;color:#3f4756}
+.vy-features{display:grid;grid-template-columns:repeat(3,1fr);max-width:980px;margin:0 auto;text-align:center}
+.vy-features>div{padding:34px 22px}
+.vy-features>div+div{border-left:1px solid #eceef2}
+.vy-features h3{margin:12px 0 6px;font-size:16px}
+.vy-features p{margin:0;color:#5b6472;font-size:13px}
+@media(max-width:900px){.vy-topnav nav{display:none}.vy-topnav{padding:0 16px;gap:14px}.vy-signin{margin-left:auto}.vy-proof-grid{grid-template-columns:1fr}.vy-proof-side,.vy-proof-checks{border:0;border-top:1px solid #eef0f4}.vy-features{grid-template-columns:1fr}.vy-features>div+div{border-left:0;border-top:1px solid #eceef2}.vy-landing{padding-top:42px}.vy-landing h1{font-size:clamp(2.35rem,11vw,3.4rem)}}
+
+@media(min-width:1024px){[data-section="overview"] aside{display:none}}
+@media(max-width:900px){.vy-signin{display:none}.vy-getstarted{margin-left:auto;white-space:nowrap;padding:9px 16px}.vy-topnav>button:nth-of-type(2){max-width:185px;overflow:hidden}}

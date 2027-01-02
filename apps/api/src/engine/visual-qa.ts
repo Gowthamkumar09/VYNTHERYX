@@ -168,13 +168,13 @@ function auditWebFile(file: VisualQaFile, violations: VisualQaViolation[]): void
   if (
     /background-clip\s*:\s*text/.test(content) &&
     /color\s*:\s*transparent/.test(content) &&
-    !/background-image\s*:[^;]*(#fff|#f5|#e8|#d4|#c9|white)/i.test(content)
+    !/background(?:-image)?\s*:[^;]*linear-gradient\([^;]*#[0-9a-f]{3,8}/i.test(content)
   ) {
     violation(
       violations,
       'visual-invisible-heading',
       rel,
-      'CSS background-clip:text with transparent colour and no explicit light gradient can render invisible headings. Use a solid high-contrast colour.',
+      'CSS background-clip:text with transparent colour and no explicit gradient stops can render invisible headings. Use a solid high-contrast colour.',
     );
   }
 

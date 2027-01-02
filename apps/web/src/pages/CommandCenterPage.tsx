@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { NavSection } from '../components/BrandLogo';
-import { RotatingRing } from '../components/RotatingRing';
 import { ProviderSetupBanner } from '../components/ProviderSetupBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { api, type HealthResponse, type WorkspaceMetricsResponse } from '../lib/api';
@@ -71,46 +70,35 @@ export function CommandCenterPage({
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
-      <section className="vy-hero p-6 sm:p-10">
-        <div className="relative z-10 flex flex-col-reverse items-start gap-8 md:flex-row md:items-center md:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3 text-[11px] font-mono uppercase tracking-[0.25em] text-slate-300">
-              <span className="vy-asterisk" aria-hidden="true">✳</span>
-              Autonomous Intelligence · Infinite Engineering
+      <section className="vy-landing">
+        <span className="vy-landing-pill"><i />25-agent autonomous AI software engineering</span>
+        <h1>Software built by<br />25 agents. <span className="vy-proven">Proven</span>,<br />not promised.</h1>
+        <p className="vy-landing-sub">VYNTHERYX is an autonomous engineering organisation that ships real code — every task ends with a diff, passing tests, and a hashed build. <strong>No fake-done.</strong></p>
+        <div className="vy-landing-cta">
+          <button type="button" onClick={() => onNavigate('missions')} className="vy-pill-cta">See it work <ArrowUpRight className="w-4 h-4" /></button>
+          <a href="/evidence-gate.html" className="text-sm font-medium">Watch the proof &rsaquo;</a>
+        </div>
+        <div className="vy-proof-card">
+          <div className="vy-proof-bar"><span className="vy-dot" style={{background:'#fca5a5'}} /><span className="vy-dot" style={{background:'#fcd34d'}} /><span className="vy-dot" style={{background:'#6ee7b7'}} /><span style={{marginInline:'auto'}}>vyntheryx / evidence-gate / <b>main</b></span><span>{health?.status === 'ok' ? '● All checks passed' : '○ Checking…'}</span></div>
+          <div className="vy-proof-grid">
+            <div className="vy-proof-side"><strong>AGENTS</strong><div>{m?.agents ?? 25} active</div><div className="vy-agent-dots">{Array.from({length:20},(_,i)=>(<span key={i} style={{background:['#dbeafe','#ede9fe','#fef3c7','#dcfce7','#fce7f3'][i%5]}}>A{i+1}</span>))}</div><div>Planner<br/>Architect<br/>Coder<br/>Test Writer<br/>Reviewer<br/>Security<br/>DevOps<br/>Docs<br/>+ 16 more</div></div>
+            <div className="vy-proof-main"><h3>Evidence gate — nothing ships without proof</h3><p className="text-xs text-slate-500 mt-1">Real diff · passing tests · hashed build · verified commit</p>
+              <div className="vy-diff"><div>apps/api/src/security/operator-session.ts</div><div className="del">- auth gate skipped absolute-form URLs</div><div className="add">+ canonical pathname parsed, bypass blocked</div><div className="add">+ raw-socket regression tests: anonymous = 401</div><div>// verified: tests passing</div></div>
+              <div className="flex flex-wrap gap-2 mt-4"><span className="px-3 py-1.5 rounded-full border text-xs">API <StatusBadge status={health?.status === 'ok' ? 'ready' : 'error'} size="xs" /></span><span className="px-3 py-1.5 rounded-full border text-xs font-mono">{health?.toolsCount ?? 6} Tools · {m?.agents ?? 25} Agents</span></div>
             </div>
-            <h1 className="vy-hero-title font-display text-white mt-4">
-              VYNTHERYX
-              <span className="block vy-mint">25 Agents.</span>
-              <span className="block">One Org.</span>
-            </h1>
-            <p className="text-sm text-slate-300 mt-4 max-w-xl leading-relaxed">
-              {metricsData?.workspace.name || 'VYNTHERYX Control Center'}
-              {metricsData?.workspace.description
-                ? ` — ${metricsData.workspace.description}`
-                : ' — agents plan, debate, patch and verify. Fake-done is blocked; only tested code ships.'}
-            </p>
-            <div className="flex flex-wrap items-center gap-3 mt-6">
-              <button type="button" onClick={() => onNavigate('missions')} className="vy-pill-cta">
-                Launch a mission <ArrowUpRight className="w-4 h-4" />
-              </button>
-              <button type="button" onClick={() => onNavigate('workforce')} className="vy-pill-ghost">
-                Meet the workforce
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 mt-6">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/20 text-xs bg-black/40">
-                <span className="text-slate-400 font-mono">API</span>
-                <StatusBadge status={health?.status === 'ok' ? 'ready' : 'error'} size="xs" />
-              </div>
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/20 text-xs bg-black/40">
-                <Wrench className="w-3.5 h-3.5 text-emerald-300" />
-                <span className="font-mono text-slate-100">
-                  {health?.toolsCount ?? 6} Tools · {m?.agents ?? 25} Agents
-                </span>
-              </div>
+            <div className="vy-proof-checks"><span className="text-[11px] tracking-widest text-slate-500">VERIFICATION</span>
+              <div className="vy-check"><b>✓ Real diff</b>Every change reviewable</div>
+              <div className="vy-check"><b>✓ Passing tests</b>{persisted ? `${persisted.totalTestsPassed} passed in daily reports` : 'CI green, or it did not happen'}</div>
+              <div className="vy-check"><b># Hashed build</b>Immutable. Reproducible. Traceable.</div>
+              <button type="button" onClick={() => onNavigate('history')} className="vy-getstarted">View proof →</button>
             </div>
           </div>
-          <RotatingRing />
+          <div className="vy-proof-foot"><span>● No fake-done. Nothing ships without proof.</span><span>Diff · Tests · Build hash — all required</span></div>
+        </div>
+        <div className="vy-features">
+          <div><div aria-hidden="true">&lt;/&gt;</div><h3>Real diff</h3><p>Every change reviewable.</p></div>
+          <div><div aria-hidden="true">✓</div><h3>Passing tests</h3><p>CI green, or it didn’t happen.</p></div>
+          <div><div aria-hidden="true">#</div><h3>Hashed build</h3><p>Immutable. Reproducible. Traceable.</p></div>
         </div>
       </section>
 

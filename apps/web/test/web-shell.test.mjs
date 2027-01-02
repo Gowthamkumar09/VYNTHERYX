@@ -32,7 +32,7 @@ test('index.html has no executable inline script (strict CSP compatible)', () =>
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), 'executable inline script would break CSP');
 });
 
-test('futuristic hero keeps rotating ring + reduced motion', () => {
+test('white premium hero keeps proof card + reduced motion', () => {
   const ring = read('src/components/RotatingRing.tsx');
   assert.match(ring, /VYNTHERYX ✳ INFINITE ENGINEERING/);
   assert.match(ring, /aria-hidden/);
@@ -40,8 +40,10 @@ test('futuristic hero keeps rotating ring + reduced motion', () => {
   assert.match(css, /@keyframes vy-spin/);
   assert.match(css, /prefers-reduced-motion[\s\S]*vy-ring-spin \{ animation: none/);
   const cc = read('src/pages/CommandCenterPage.tsx');
-  assert.match(cc, /RotatingRing/);
-  assert.match(cc, /Launch a mission/);
+  assert.match(cc, /Software built by/);
+  assert.match(cc, /vy-proven/);
+  assert.match(cc, /See it work/);
+  assert.match(cc, /No fake-done/);
 });
 
 test('run-all agent tests cannot silently time out or swallow errors', () => {
