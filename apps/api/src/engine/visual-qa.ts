@@ -179,9 +179,12 @@ function auditWebFile(file: VisualQaFile, violations: VisualQaViolation[]): void
   }
 
   // Same-class foreground/background collisions (white-on-white etc.).
+  // Per class-list only: text-white in one element and bg-white in a
+  // later element is not a collision.
+  const classLists = content.match(/className=(?:"[^"]*"|\{`[^`]*`\})/g) ?? [];
   if (
-    /(text-white[^"']*bg-white|bg-white[^"']*text-white|text-black[^"']*bg-black|bg-black[^"']*text-black|text-slate-9\d\d[^"']*bg-\[#0|bg-\[#0[^"']*text-slate-9\d\d)/.test(
-      content,
+    classLists.some((cls) =>
+      /((?<!hover:)text-white[^"']*(?<!hover:)\bbg-white\b|(?<!hover:)\bbg-white\b[^"']*(?<!hover:)text-white|(?<!hover:)text-black[^"']*(?<!hover:)\bbg-black\b|(?<!hover:)\bbg-black\b[^"']*(?<!hover:)text-black|text-slate-9\d\d[^"']*bg-\[#0|bg-\[#0[^"']*text-slate-9\d\d)/.test(cls),
     )
   ) {
     violation(
@@ -197,7 +200,7 @@ function auditWebFile(file: VisualQaFile, violations: VisualQaViolation[]): void
   for (const line of content.split('\n')) {
     if (/<svg|canvas/i.test(line)) continue;
     const fixed = line.match(
-      /\b(?:min-)?w-\[(\d{3,})px\]|(?:^|[;{\s])(?:min-)?width\s*:\s*(\d{3,})px/,
+      /(?<![-\w])(?:min-)?w-\[(\d{3,})px\]|(?:^|[;{\s])(?:min-)?width\s*:\s*(\d{3,})px/,
     );
     const px = Number(fixed?.[1] ?? fixed?.[2] ?? 0);
     if (px >= 430 && !/max-w-full|max-width\s*:\s*100%|overflow-x-(auto|scroll)/.test(line)) {
