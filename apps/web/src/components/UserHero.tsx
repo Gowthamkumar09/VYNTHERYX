@@ -473,7 +473,7 @@ function Login({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => vo
     try {
       const r = await fetch("/api/v1/public/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-VYNTHERYX-Public": "1" }, body: JSON.stringify({ email, password }) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "Sign-in failed");
+      if (!r.ok) throw new Error((d.error || "Sign-in failed") + " — if you registered before a redeploy, free-host accounts reset; tap Get Started to create it again.");
       onPlatform();
     } catch (err) { setNotice(err instanceof Error ? err.message : "Sign-in failed"); }
     finally { setBusy(false); }
@@ -577,7 +577,7 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
   );
   const strength = useMemo(() => {
     let s = 0;
-    if (password.length >= 8) s++;
+    if (password.length >= 10) s++;
     if (password.length >= 12) s++;
     if (/[A-Z]/.test(password) && /[a-z]/.test(password)) s++;
     if (/\d/.test(password) && /[^A-Za-z0-9]/.test(password)) s++;
@@ -591,7 +591,7 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
     if (!name.trim()) e.name = "Enter your full name.";
     if (!emailOk(email)) e.email = "Enter a valid work email.";
     if (!workspace.trim()) e.workspace = "Name your workspace.";
-    if (password.length < 8) e.password = "Use at least 8 characters.";
+    if (password.length < 10) e.password = "Use at least 10 characters.";
     setErrors(e);
     if (Object.keys(e).length) { setNotice(""); return; }
     setBusy(true);
@@ -651,7 +651,7 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
             vyntheryx.app/w/{slug}
           </p>
           <Field label="Password" error={errors.password}>
-            <PasswordInput value={password} onChange={setPassword} placeholder="8+ characters" autoComplete="new-password" />
+            <PasswordInput value={password} onChange={setPassword} placeholder="10+ characters" autoComplete="new-password" />
           </Field>
           <div aria-live="polite">
             <div className="flex gap-1.5" aria-hidden="true">
