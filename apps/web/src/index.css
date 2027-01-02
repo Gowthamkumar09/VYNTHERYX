@@ -353,3 +353,11 @@ pre,code{background:#f8fafc;color:#0a0a0a}
 
 @media(min-width:1024px){[data-section="overview"] aside{display:none}}
 @media(max-width:900px){.vy-signin{display:none}.vy-getstarted{margin-left:auto;white-space:nowrap;padding:9px 16px}.vy-topnav>button:nth-of-type(2){max-width:185px;overflow:hidden}}
+
+/* Alignment fix (2027-01-02): one logo only (top nav), nav items on one baseline */
+.vy-topnav{align-items:center}
+.vy-topnav nav{align-items:center;height:64px}
+.vy-topnav nav button,.vy-topnav nav a{display:inline-flex;align-items:center;height:44px;padding:0;line-height:1}
+.vy-signin,.vy-getstarted{display:inline-flex;align-items:center;height:40px;line-height:1}
+.vy-topnav>button{display:inline-flex;align-items:center}
+@media(max-width:900px){.vy-signin{display:none!important}.vy-topnav>button:nth-of-type(2){max-width:none;overflow:visible;transform:scale(.84);transform-origin:left center;margin-right:-28px}}

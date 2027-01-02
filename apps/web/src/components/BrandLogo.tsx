@@ -64,8 +64,8 @@ export function VyntheryxLogo({
       </svg>
       {showWordmark && (
         <div
-          className="flex flex-1 flex-col items-center text-center leading-none"
-          style={{ paddingRight: size }}
+          className="flex flex-col items-start text-left leading-none"
+          
         >
           <span
             className="whitespace-nowrap pl-[0.32em] text-[19px] tracking-[0.32em] text-black"

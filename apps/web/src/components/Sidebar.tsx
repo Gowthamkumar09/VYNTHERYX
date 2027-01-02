@@ -22,7 +22,7 @@ import {
   Target,
   X,
 } from 'lucide-react';
-import { type NavSection, VyntheryxLogo } from './BrandLogo';
+import type { NavSection } from './BrandLogo';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -109,8 +109,7 @@ export function Sidebar({
 }: SidebarProps) {
   const content = (
     <div className="flex flex-col h-full w-64 bg-[#0A0E17] border-r border-slate-800/80 select-none">
-      <div className="relative h-14 px-4 flex items-center justify-center border-b border-slate-800/80 shrink-0">
-        <VyntheryxLogo size={36} />
+      <div className="relative h-10 px-4 flex items-center justify-end border-b border-slate-800/80 shrink-0 lg:hidden">
         <button type="button"
           onClick={onCloseMobile}
           className="lg:hidden absolute right-3 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60"
