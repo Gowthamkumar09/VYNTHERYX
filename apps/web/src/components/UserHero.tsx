@@ -109,7 +109,7 @@ function Header({
     <header
       data-safe-area-sticky-top
       style={{ top: "var(--safe-area-inset-top)" }}
-      className={`sticky z-40 px-4 pt-4 transition-all duration-500 sm:px-8 sm:pt-6 ${scrolled ? "border-b border-white/40 bg-white/55 shadow-[0_8px_32px_rgba(16,18,22,.08)] backdrop-blur-2xl backdrop-saturate-150" : "border-b border-transparent"}`}
+      className={`sticky z-40 px-4 pt-4 transition-all duration-500 sm:px-8 sm:pt-6 ${scrolled ? "border-b border-white/70 bg-white/40 shadow-[inset_0_1px_0_rgba(255,255,255,.95),0_16px_44px_rgba(16,18,22,.14)] backdrop-blur-[32px] backdrop-saturate-[1.8]" : "border-b border-transparent"}`}
     >
       <div className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-[var(--lime-deep)] transition-transform duration-150" style={{ transform: `scaleX(${progress})` }} aria-hidden="true" />
       <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-2 sm:gap-3">
