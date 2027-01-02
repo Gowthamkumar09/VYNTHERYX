@@ -461,3 +461,42 @@ canvas.vy-orbit-sphere{aspect-ratio:1/1;height:auto}
 
 html,body{overflow-x:clip}
 .vy-orbit-hero{overflow-x:clip}
+
+/* Auth panels (2027-01-02, Muse help): Welcome back / Create workspace,
+   card left under nav, lime circle submit, real auth only. */
+.vy-auth-overlay{position:fixed;inset:0;z-index:55;background:rgba(244,244,245,.55);backdrop-filter:blur(3px);overflow-y:auto}
+.vy-auth-card{position:relative;width:min(440px,92vw);margin:104px 0 40px 4.5vw;background:#fff;border:1px solid #eceef2;border-radius:28px;box-shadow:0 40px 90px rgba(15,23,42,.16);padding:34px 36px 40px;color:#0a0a0a}
+.vy-auth-close{position:absolute;right:18px;top:14px;background:none;border:0;color:#8a8f98;cursor:pointer;font-size:15px}
+.vy-auth-eyebrow{display:flex;align-items:center;gap:10px;font-size:11px;letter-spacing:.22em;color:#6b7280;font-weight:650;margin:0 0 14px}
+.vy-auth-eyebrow span{width:18px;height:3px;background:#cdea45;border-radius:2px}
+.vy-auth-card h2{font-size:44px;line-height:1.04;letter-spacing:-.035em;font-weight:800;margin:0}
+.vy-auth-card h2 i{font-style:normal;color:#a3d635}
+.vy-auth-sub{color:#3f4756;font-size:15px;line-height:1.5;margin:14px 0 22px}
+.vy-auth-card label{display:block;font-size:13px;font-weight:650;margin:0 0 14px}
+.vy-auth-card input,.vy-auth-card textarea{display:block;width:100%;margin-top:7px;padding:14px 16px;border:1px solid #dfe3e8;border-radius:14px;background:#fff;color:#0a0a0a;font-size:15px;box-sizing:border-box}
+.vy-auth-card input:focus{outline:2px solid #dcf763;border-color:#a3d635}
+.vy-auth-pw{position:relative;display:block}
+.vy-auth-pw button{position:absolute;right:12px;top:50%;transform:translateY(-38%);background:none;border:0;color:#6b7280;cursor:pointer;font-size:12px}
+.vy-auth-circle{position:absolute;right:-64px;bottom:-34px;width:168px;height:168px;border-radius:50%;background:#dcf763;color:#0a0a0a;border:0;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:transform .25s ease,background .25s ease}
+.vy-auth-circle:hover{background:#cdea45;transform:scale(1.04)}
+.vy-auth-circle:disabled{opacity:.6}
+.vy-auth-switch{font-size:13px;color:#6b7280;margin:22px 0 0;max-width:270px;line-height:1.7}
+.vy-auth-switch button{background:none;border:0;padding:0;color:#0a0a0a;font-weight:700;cursor:pointer;text-decoration:underline;font-size:13px}
+.vy-auth-hint{font-size:11px;color:#8a8f98;line-height:1.5;margin:12px 0 0;max-width:300px}
+.vy-auth-error{background:#fef2f2;color:#b91c1c;border-radius:12px;padding:10px 14px;font-size:13px}
+.vy-auth-guest{margin-top:14px;padding:12px 20px;border-radius:14px}
+.vy-auth-signed{display:flex;flex-direction:column;gap:12px}
+.vy-auth-row{display:flex;justify-content:space-between;gap:12px;align-items:center;font-size:14px}
+.vy-auth-row button{background:none;border:0;color:#b91c1c;cursor:pointer}
+.vy-auth-mission{border:1px solid #eceef2;border-radius:16px;padding:16px;font-size:13px}
+.vy-auth-guide{display:grid;gap:10px}
+.vy-auth-guide h3{font-size:13px;margin:0 0 4px}
+.vy-auth-guide p{font-size:12px;color:#5b6472;margin:0;line-height:1.55}
+@media(max-width:900px){
+  .vy-auth-card{margin:92px auto 90px;padding:28px 24px 36px}
+  .vy-auth-card h2{font-size:36px}
+  .vy-auth-circle{right:6px;bottom:-72px;width:138px;height:138px}
+}
+@media(prefers-reduced-motion:reduce){.vy-auth-circle{transition:none}}
+
+.vy-auth-card input,.vy-auth-card textarea{border-radius:14px!important}

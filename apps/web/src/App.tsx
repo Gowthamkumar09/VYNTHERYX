@@ -145,6 +145,7 @@ export function App() {
   const [publicView, setPublicView] = useState(false);
   const [showUnlock, setShowUnlock] = useState(false);
   const [showPublicGuide, setShowPublicGuide] = useState(false);
+  const [authMode, setAuthMode] = useState<'login'|'register'>('login');
 
   const refreshBootstrap = async () => {
     setBootstrapStatus('loading');
@@ -292,8 +293,8 @@ export function App() {
           <a href="/features.html">Insights</a>
           <a href="https://github.com/Gowthamkumar09/VYNTHERYX" target="_blank" rel="noreferrer">Contact</a>
         </nav>
-        <button type="button" className="vy-signin" onClick={() => setShowPublicGuide(true)}>Login</button>
-        <button type="button" className="vy-getstarted" onClick={() => { setSection('missions'); window.setTimeout(() => setSection('overview'), 3000); }}>Get Started <span aria-hidden="true">→</span></button>
+        <button type="button" className="vy-signin" onClick={() => { setAuthMode('login'); setShowPublicGuide(true); }}>Login</button>
+        <button type="button" className="vy-getstarted" onClick={() => { setAuthMode('register'); setShowPublicGuide(true); }}>Get Started <span aria-hidden="true">→</span></button>
       </header>
       <div className="flex flex-1 min-h-0 w-full">
       <Sidebar
@@ -523,7 +524,7 @@ export function App() {
       </div>
 
       </div>
-      {showPublicGuide && <Suspense fallback={null}><PublicLoginGuide onClose={() => setShowPublicGuide(false)} /></Suspense>}
+      {showPublicGuide && <Suspense fallback={null}><PublicLoginGuide initialMode={authMode} onClose={() => setShowPublicGuide(false)} onAuthSuccess={() => { setShowPublicGuide(false); setSection('missions'); window.setTimeout(() => setSection('overview'), 3000); }} /></Suspense>}
       {showUnlock && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setShowUnlock(false)}>
           <form onSubmit={handleSubmitToken} onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3">
