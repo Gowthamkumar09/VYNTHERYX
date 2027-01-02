@@ -1,4 +1,4 @@
-import { readFile, unlink, access } from 'node:fs/promises';
+import { readFile, unlink, access, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateManifest } from '../../_shared/validate-manifest.mjs';
@@ -69,7 +69,12 @@ export async function loadManifest(manifestPath, { allowedDir } = {}) {
   }
 
   const cached = manifestCache.get(resolved);
-  if (cached) return cached;
+  if (cached) {
+    try {
+      const st = await stat(resolved);
+      if (st.mtimeMs === cached.mtimeMs) return cached.value;
+    } catch { /* missing/unreadable: fall through to read, which errors honestly */ }
+  }
 
   // Helper to read, parse and validate a manifest file
   const readAndValidate = async (filePath) => {
@@ -90,7 +95,8 @@ export async function loadManifest(manifestPath, { allowedDir } = {}) {
 
   try {
     const parsed = await readAndValidate(resolved);
-    manifestCache.set(resolved, parsed);
+    const st = await stat(resolved).catch(() => null);
+    manifestCache.set(resolved, { value: parsed, mtimeMs: st?.mtimeMs ?? null });
     return parsed;
   } catch (originalError) {
     // Only a *.cache.json file may be deleted as corrupted cache.
@@ -106,7 +112,8 @@ export async function loadManifest(manifestPath, { allowedDir } = {}) {
         await access(fallbackPath);
         const fallbackParsed = await readAndValidate(fallbackPath);
         // Cache under the fallback (original) path for future calls.
-        manifestCache.set(fallbackPath, fallbackParsed);
+        const fst = await stat(fallbackPath).catch(() => null);
+        manifestCache.set(fallbackPath, { value: fallbackParsed, mtimeMs: fst?.mtimeMs ?? null });
         return fallbackParsed;
       } catch (fallbackError) {
         // If fallback also fails, surface the original parsing error for clarity.

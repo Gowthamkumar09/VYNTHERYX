@@ -292,10 +292,15 @@ export async function buildApp(
   // Restore encrypted operator state before serving: a free-host restart
   // wipes SQLite, the GitHub-issue vault is the durable copy. Bounded so
   // a GitHub outage cannot hang startup; failure is reported in status.
-  await Promise.race([
-    runtime.stateVault.hydrate(),
-    new Promise((resolve) => setTimeout(resolve, 8000)),
-  ]);
+  let hydrateTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      runtime.stateVault.hydrate(),
+      new Promise((resolve) => { hydrateTimer = setTimeout(resolve, 8000); }),
+    ]);
+  } finally {
+    if (hydrateTimer) clearTimeout(hydrateTimer);
+  }
   const app = Fastify({
     // Structured JSON logging is ours (observability.ts): one line per
     // request with route template + request id, never query/IP/auth.
@@ -615,7 +620,11 @@ export async function buildApp(
       return reply.code(400).send({
         code: 'VALIDATION_ERROR',
         error: 'Validation failed',
-        details: err.issues,
+        details: err.issues.map((i) => ({
+          code: i.code,
+          path: i.path,
+          message: redactSecrets(i.message),
+        })),
       });
     }
     if (err instanceof ProviderNotConfiguredError) {

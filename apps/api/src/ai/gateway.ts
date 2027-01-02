@@ -1125,9 +1125,17 @@ export class ModelGateway {
         ],
         });
       } catch (err) {
-        // Never substitute schema-invalid JSON from an earlier attempt:
-        // downstream code trusts the schema. Surface the failure; callers
-        // that can tolerate missing fields define explicit defaults.
+        // Provider-side JSON failure (Groq json_validate_failed), rate
+        // limit and transient errors get bounded retries with backoff
+        // (#57); auth/no-credit/fatal never retry. Original error is
+        // preserved when retries exhaust.
+        const msg = err instanceof Error ? err.message : String(err);
+        const kind = classifyProviderError(msg);
+        if ((kind === 'json' || kind === 'rate_limit' || kind === 'transient') && attempt < 2) {
+          lastError = err instanceof Error ? err : new Error(msg);
+          await this.sleepFn(Math.min(250 * 2 ** attempt, 1000));
+          continue;
+        }
         throw lastError ?? err;
       }
       try {

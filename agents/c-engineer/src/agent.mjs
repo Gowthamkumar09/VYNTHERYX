@@ -123,6 +123,9 @@ export function auditCSource(code) {
 
 export async function runAgent(input = {}) {
   if (input.sourceFile) validateSourceFilename(input.sourceFile);
+  if (input.sourceFile && !fs.existsSync(input.sourceFile)) {
+    return { status: 'failed', compiled: false, error: `C source file not found: ${input.sourceFile}`, audit: auditCSource('') };
+  }
   if (input.sourceFile && fs.existsSync(input.sourceFile)) {
     const code = fs.readFileSync(input.sourceFile, 'utf8');
     const audit = auditCSource(code);

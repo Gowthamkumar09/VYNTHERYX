@@ -75,6 +75,11 @@ export function computeNextIstRun(
   return `${targetParts.dateIst} ${String(hourIst).padStart(2, '0')}:${String(minuteIst).padStart(2, '0')} IST (Asia/Kolkata)`;
 }
 
+/** Actions is the engine there; in-process scheduler must not double-run. */
+export function schedulerDuplicationBlocked(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.GITHUB_ACTIONS === 'true' && env.VYNTHERYX_ALLOW_SCHEDULER_IN_ACTIONS !== '1';
+}
+
 export class DailyAutonomousScheduler {
   private timer: NodeJS.Timeout | null = null;
   private workerBusy = false;
@@ -123,6 +128,10 @@ export class DailyAutonomousScheduler {
 
   start(): void {
     if (this.timer) return;
+    if (schedulerDuplicationBlocked()) {
+      console.log('[scheduler] in-process scheduler blocked in GitHub Actions (duplication guard); Actions workflows are the engine.');
+      return;
+    }
     if (!this.config.scheduler.enabled) {
       console.log(
         '[scheduler] in-process scheduler disabled (set VYNTHERYX_SCHEDULER=1 on a 24/7 host to enable); GitHub Actions remains the engine.',

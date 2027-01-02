@@ -69,7 +69,11 @@ for (const name of entries) {
     }
     continue;
   }
-  if (testFiles.length === 0) continue;
+  if (testFiles.length === 0) {
+    console.log(`FAIL agents/${name}: registered agent has no test files`);
+    failures += 1;
+    continue;
+  }
   suites += 1;
   files += testFiles.length;
   console.log(`\n=== agents/${name} (${testFiles.join(', ')}) ===`);
