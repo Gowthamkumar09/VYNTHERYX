@@ -285,15 +285,15 @@ export function App() {
       <header className="vy-topnav">
         <button type="button" className="lg:hidden p-2 -ml-2" onClick={() => setMobileNavOpen(true)} aria-label="Open menu"><Menu className="w-5 h-5" /></button>
         <button type="button" onClick={() => setSection('overview')} aria-label="VYNTHERYX home" className="bg-transparent border-0 cursor-pointer p-0"><VyntheryxLogo size={28} /></button>
-        <nav aria-label="Primary">
-          <button type="button" onClick={() => setSection('overview')}>Overview</button>
+        <nav aria-label="Primary" className="vy-pillnav">
+          <button type="button" onClick={() => setSection('overview')}>Platform</button>
           <button type="button" onClick={() => setSection('workforce')}>Agents</button>
-          <a href="/evidence-gate.html">Proof</a>
-          <a href="https://github.com/Gowthamkumar09/VYNTHERYX#readme" target="_blank" rel="noreferrer">Docs</a>
-          <a href="/limits.html">Pricing</a>
+          <a href="/about.html">About</a>
+          <a href="/features.html">Insights</a>
+          <a href="https://github.com/Gowthamkumar09/VYNTHERYX" target="_blank" rel="noreferrer">Contact</a>
         </nav>
-        <button type="button" className="vy-signin" onClick={() => setShowPublicGuide(true)}>Sign in</button>
-        <button type="button" className="vy-getstarted" onClick={() => publicView ? setShowPublicGuide(true) : setSection('missions')}>Get started</button>
+        <button type="button" className="vy-signin" onClick={() => setShowPublicGuide(true)}>Login</button>
+        <button type="button" className="vy-getstarted" onClick={() => publicView ? setShowPublicGuide(true) : setSection('missions')}>Get Started <span aria-hidden="true">→</span></button>
       </header>
       <div className="flex flex-1 min-h-0 w-full">
       <Sidebar

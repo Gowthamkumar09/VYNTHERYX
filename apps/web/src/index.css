@@ -361,3 +361,44 @@ pre,code{background:#f8fafc;color:#0a0a0a}
 .vy-signin,.vy-getstarted{display:inline-flex;align-items:center;height:40px;line-height:1}
 .vy-topnav>button{display:inline-flex;align-items:center}
 @media(max-width:900px){.vy-signin{display:none!important}.vy-topnav>button:nth-of-type(2){max-width:none;overflow:visible;transform:scale(.84);transform-origin:left center;margin-right:-28px}}
+
+/* Orbit hero (2027-01-02, Muse help, operator reference): white,
+   pill nav, huge VYNTHERYX. type, lime/silver sphere, proof circle. */
+.vy-topnav{height:76px;border-bottom:0;padding:0 34px}
+.vy-pillnav{background:#f4f4f5;border-radius:14px;padding:6px 14px;gap:8px!important;margin-inline:auto}
+.vy-pillnav button,.vy-pillnav a{padding:0 20px!important;border-radius:10px;font-weight:550}
+.vy-pillnav button:hover,.vy-pillnav a:hover{background:#fff;color:#0a0a0a!important}
+.vy-getstarted{background:#f4f4f5;color:#0a0a0a;border-radius:14px;padding:0 24px;height:52px;font-weight:600}
+.vy-getstarted:hover{background:#d9f99d;color:#0a0a0a}
+.vy-signin{font-weight:550}
+.vy-orbit-hero{position:relative;background:#fff;border:0!important;box-shadow:none!important;padding:26px 10px 8px;overflow:hidden;text-align:left}
+.vy-orbit-title{font-size:clamp(3.2rem,10.4vw,10rem);line-height:1.02;letter-spacing:-.055em;font-weight:850;text-align:center;margin:18px 0 0;background:linear-gradient(180deg,#05070c 55%,#6b7280);-webkit-background-clip:text;background-clip:text;color:transparent;white-space:nowrap}
+.vy-orbit-stage{position:relative;min-height:600px;margin-top:-34px;background:linear-gradient(180deg,#fff,#f4f4f5 22%,#f7f7f8);border-radius:28px}
+.vy-orbit-sphere{position:absolute;left:50%;top:6px;transform:translateX(-50%);width:min(680px,92vw);height:auto;filter:drop-shadow(0 34px 44px rgba(90,110,20,.20))}
+.vy-orbit-left{position:absolute;left:34px;top:64px;z-index:2}
+.vy-orbit-left p{color:#8a8f98;font-size:14px;line-height:1.45;margin:12px 0 0}
+.vy-orbit-avatars{display:flex;align-items:center}
+.vy-orbit-avatars span{width:42px;height:42px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center;font-size:11px;font-weight:800;margin-left:-10px;background:#e7f6b8;color:#3f6212}
+.vy-orbit-avatars span:first-child{margin-left:0;background:#dbeafe;color:#1e3a8a}
+.vy-orbit-avatars span:nth-child(2){background:#ede9fe;color:#5b21b6}
+.vy-orbit-avatars strong{font-size:34px;margin-left:16px;letter-spacing:-.03em}
+.vy-orbit-right{position:absolute;right:38px;top:78px;z-index:2;display:flex;flex-direction:column;gap:16px;text-align:right;color:#8a8f98;font-size:15px}
+.vy-orbit-right i{font-style:normal;color:#b6bac2;margin-left:12px}
+.vy-orbit-copy{position:absolute;left:38px;bottom:44px;z-index:2;max-width:360px;font-size:23px;line-height:1.32;letter-spacing:-.02em;color:#111}
+.vy-proof-circle{position:absolute;right:44px;bottom:38px;z-index:2;width:196px;height:196px;border-radius:50%;background:#dcf763;color:#0a0a0a;display:flex;align-items:center;justify-content:center;gap:10px;font-size:19px;font-weight:650;text-decoration:none;transition:transform .25s ease,background .25s ease}
+.vy-proof-circle:hover{background:#cdea45;color:#0a0a0a;transform:scale(1.04)}
+.vy-orbit-hero .vy-landing-cta{margin:18px 0 6px}
+.vy-orbit-hero .vy-proof-card{margin-top:34px}
+@media(max-width:900px){
+  .vy-topnav{padding:0 14px;height:66px}
+  .vy-orbit-title{font-size:11.2vw;margin-top:8px}
+  .vy-orbit-stage{min-height:560px;margin-top:-18px;border-radius:20px}
+  .vy-orbit-sphere{width:118vw;max-width:none;top:74px}
+  .vy-orbit-left{left:18px;top:22px}.vy-orbit-left p{font-size:12px}
+  .vy-orbit-avatars span{width:34px;height:34px}.vy-orbit-avatars strong{font-size:26px}
+  .vy-orbit-right{right:18px;top:26px;font-size:12px;gap:9px}
+  .vy-orbit-copy{left:20px;bottom:132px;text-shadow:0 1px 12px #fff,0 0 4px #fff;font-size:18px;max-width:270px}
+  .vy-proof-circle{width:118px;height:118px;right:20px;bottom:22px;font-size:15px}
+}
+@media(prefers-reduced-motion:reduce){.vy-proof-circle{transition:none}}
+canvas.vy-orbit-sphere{aspect-ratio:1/1;height:auto}

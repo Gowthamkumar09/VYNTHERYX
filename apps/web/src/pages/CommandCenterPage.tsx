@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { NavSection } from '../components/BrandLogo';
+import { OrbitSphere } from '../components/OrbitSphere';
 import { ProviderSetupBanner } from '../components/ProviderSetupBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { api, type HealthResponse, type WorkspaceMetricsResponse } from '../lib/api';
@@ -70,13 +71,25 @@ export function CommandCenterPage({
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
-      <section className="vy-landing">
-        <span className="vy-landing-pill"><i />25-agent autonomous AI software engineering</span>
-        <h1>Software built by<br />25 agents. <span className="vy-proven">Proven</span>,<br />not promised.</h1>
-        <p className="vy-landing-sub">VYNTHERYX is an autonomous engineering organisation that ships real code — every task ends with a diff, passing tests, and a hashed build. <strong>No fake-done.</strong></p>
+      <section className="vy-orbit-hero">
+        <h1 className="vy-orbit-title">VYNTHERYX.</h1>
+        <div className="vy-orbit-stage">
+          <div className="vy-orbit-left">
+            <div className="vy-orbit-avatars" aria-hidden="true"><span>A1</span><span>A2</span><span>A3</span><strong>{m?.agents ?? 25}+</strong></div>
+            <p>Autonomous agents<br />online</p>
+          </div>
+          <OrbitSphere />
+          <div className="vy-orbit-right">
+            <span>Autonomous <i>/01</i></span>
+            <span>25 Agents <i>/02</i></span>
+            <span>Proven builds <i>/03</i></span>
+          </div>
+          <p className="vy-orbit-copy">The autonomous AI software engineering organisation that ships proven code.<br /><strong>No fake-done.</strong></p>
+          <a className="vy-proof-circle" href="/evidence-gate.html"><span aria-hidden="true">▶</span> See proof</a>
+        </div>
         <div className="vy-landing-cta">
           <button type="button" onClick={() => onNavigate('missions')} className="vy-pill-cta">See it work <ArrowUpRight className="w-4 h-4" /></button>
-          <a href="/evidence-gate.html" className="text-sm font-medium">Watch the proof &rsaquo;</a>
+          <span className="text-sm" style={{color:'#5b6472'}}>{health?.status === 'ok' ? '● Live — all checks passed' : '○ Checking live status…'}</span>
         </div>
         <div className="vy-proof-card">
           <div className="vy-proof-bar"><span className="vy-dot" style={{background:'#fca5a5'}} /><span className="vy-dot" style={{background:'#fcd34d'}} /><span className="vy-dot" style={{background:'#6ee7b7'}} /><span style={{marginInline:'auto'}}>vyntheryx / evidence-gate / <b>main</b></span><span>{health?.status === 'ok' ? '● All checks passed' : '○ Checking…'}</span></div>
