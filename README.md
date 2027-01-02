@@ -2,9 +2,13 @@
 
 ## ▶ Try VYNTHERYX live: [https://vyntheryx.onrender.com](https://vyntheryx.onrender.com)
 
-**Open the live website to try it:** <https://vyntheryx.onrender.com> — public read-only dashboard and guided public login; operator controls stay authenticated.
+**Open the live website to try it:** <https://vyntheryx.onrender.com> — no account needed to look around (public read-only dashboard); optional guided public login only for your own saved demo missions; operator controls stay authenticated.
 
-> Renamed from VYNTRIX to **VYNTHERYX** on 2026-12-24 (name collision with existing AI companies). Legacy `VYNTRIX_*` env vars still work as fallbacks; rename secrets to `VYNTHERYX_*` when convenient. Historical daily reports keep the old name.
+![VYNTHERYX live dashboard](apps/web/public/og.svg)
+
+> **Last daily run proof:** [2027-01-02 report](reports/daily-engineering-2027-01-02.md) — honest result 0/10 shipped that day (guardrails blocked weak patches; sweep 25/25 clean). Daily reports for every day are in [`reports/`](reports/); a 0 is reported as 0, never hidden.
+
+> Renamed from VYNTRIX to **VYNTHERYX** on 2026-12-24 (name collision with existing AI companies). Legacy `VYNTRIX_*` env vars still work as fallbacks only when the `VYNTHERYX_*` name is unset (new name always wins); rename secrets to `VYNTHERYX_*` — legacy fallback removal is planned for **2027-03-01**. Historical daily reports keep the old name.
 
 
 **VYNTHERYX is an autonomous AI software engineering organisation** — 25 specialist
@@ -25,12 +29,15 @@ claims match the code, a runnable example, and a LICENSE.
 - **How it works:** a daily autonomous run proposes work security-first from open
   issues, then fills remaining slots with global problem discovery. A patch closes an
   issue only when its tests actually run and pass — no verified test, no merge claim.
-- **Honest status:** the daily loop, quality gate, dedupe guard and generated-repo
-  publishing are live and shipping verified fixes (2026-12-26 run: 1 verified
-  commit + a new generated app repo). The ML predictor below is collecting data
+- **Honest status (updated 2027-01-02):** the daily loop is alive — latest
+  report [2027-01-02](reports/daily-engineering-2027-01-02.md) shipped 0/10
+  (guardrails blocked weak patches) with the 25-agent sweep 25/25 clean.
+  Generated-repo publishing last added a repo on 2026-12-28; since then the
+  loop has been issue-driven on this repo, so no new generated repos is
+  expected, not a silent stop. The ML predictor below is collecting data
   and is **not trained yet** — see the honest limits in that section.
 
-## How VYNTHERYX improves itself (2026-12-26)
+## How VYNTHERYX improves itself
 
 - **Self-improve engine:** 2 of the 10 daily slots are reserved for VYNTHERYX
   proposing new features for *itself* (the other 8 stay issue-driven,
@@ -62,9 +69,9 @@ claims match the code, a runnable example, and a LICENSE.
   `[daily +mm:ss]` progress logs; unfinished tasks are deferred and named
   in the report, not silently dropped.
 - **Test wiring:** root `npm test` runs the API suite plus every
-  registered agent's tests (26 suites), so a bot-written test actually runs
+  registered agent's tests (25 agent suites + 1 shared `_shared` suite = 26 suites; there are exactly 25 agents), so a bot-written test actually runs
   before its patch can verify.
-- **Advanced feature pack (2026-12-26, `ef7cc32`):** ten new systems,
+- **Advanced feature pack (added 2026-12-26, `ef7cc32`):** ten new systems,
   explained in depth below. Deterministic-first, per-feature opt-outs
   plus a master switch, honest v1 limits in
   [`docs/ADVANCED_FEATURES.md`](docs/ADVANCED_FEATURES.md).
@@ -88,7 +95,7 @@ claims match the code, a runnable example, and a LICENSE.
    opinion, and agent debate + voting decides — with a security veto that
    can never be outvoted.
 6. **Verify:** auto-generated contract tests cover brand-new modules, then
-   the full suite runs (API tests + 26 agent suites + web shell tests; exact count grows, see CI). Failure
+   the full suite runs (API tests + 25 agent suites + 1 shared suite + web shell tests; exact test count grows, see CI). Failure
    feeds the real output back for one repair retry; self-healing CI
    diagnosis explains the failure class.
 7. **Ship or stay honest:** verified patches commit; generated apps get
@@ -98,7 +105,7 @@ claims match the code, a runnable example, and a LICENSE.
 8. **Learn:** every attempt is logged for the ML patch predictor
    (not trained until 200+ real attempts) and failure memory.
 
-### The 10 advanced features (2026-12-26)
+### The 10 advanced features (added 2026-12-26)
 
 | # | Feature | How it works |
 |---|---|---|
@@ -111,12 +118,15 @@ claims match the code, a runnable example, and a LICENSE.
 | 7 | Mission Control | Goal → plan → operator Approve & Queue → daily execution. Feature status is public read-only; planning/approval is operator-only. |
 | 8 | Multi-repo manager | Health scoring across the owner's repositories, archived separated, worst-first attention list. |
 | 9 | Smart provider router | Complexity-based model ordering inside the free-first fallback; explicit provider choice and circuit breaker still win; small tasks are token-capped. |
-| 10 | Release manager | Semver bump + grouped changelog/release-notes drafts. Publishing always needs operator approval. |
+| 10 | Release manager | Semver bump + grouped changelog/release-notes drafts. Publishing always needs operator approval. Honest status: no GitHub release/tag has been cut yet — drafts only so far. |
 
 ### Public view vs operator control
 
 Visitors to https://vyntheryx.onrender.com see a **public read-only
-view**: agents, counters and advanced-feature status, no token prompt.
+view** with no account and no token prompt: agents, counters and
+advanced-feature status. The optional guided public login (guest/account)
+only saves your own isolated demo-mission plans — it grants no operator
+access, code execution or publishing.
 Every write/control endpoint and sensitive read (providers, memory,
 settings, files, Mission Control planning) requires the operator token —
 verified: a write attempt without a token returns 401. Nobody else can
@@ -178,7 +188,7 @@ Real agents live under [`agents/`](agents/).
 
 *For a deeper dive into security practices, see the project's [SECURITY.md](SECURITY.md) file.*
 
-## Next-level features (2026-12-26, voice skipped by owner choice)
+## Next-level features (added 2026-12-26, voice skipped by owner choice)
 
 Nine more systems on top of the 10 advanced features — deterministic-first,
 bounded, draft/advisory by default, nothing posts or publishes without
@@ -186,7 +196,7 @@ operator approval, and guardrails + executed tests still decide what ships:
 
 1. **Multi-round agent debate** — up to 3 rounds / 15 calls, voters see prior
    dissent; security veto can never be outvoted.
-2. **Sandbox execution** — allowlisted `node`/`npm` only, secrets stripped
+2. **Restricted process runner (not a true sandbox)** — allowlisted `node`/`npm` only, secrets stripped
    from env, timeout + output cap. Honest limit: process isolation only,
    NOT a container/VM and **no network isolation** — sandboxed code can
    still reach the network. Never run untrusted code in it.
@@ -197,7 +207,7 @@ operator approval, and guardrails + executed tests still decide what ships:
    evidence-based mobile+desktop check analysis. Honest limit: no
    headless-browser pixel diff in CI; human screenshot is final word.
 4. **Dependency upgrade bot** — risk-ranked upgrade plan, one package at a
-   time, sandbox tests, rollback on failure; majors need operator approval.
+   time, restricted-runner tests, rollback on failure; majors need operator approval.
 5. **Issue auto-triage** — labels, priority, suggested agent and duplicate
    detection as a draft; posting requires approval.
 6. **Observability dashboard** — traces, agent success rate, provider
@@ -216,7 +226,9 @@ Opt out with `VYNTHERYX_NEXT_LEVEL=0` or per-feature env vars in
 
 ## Repositories Created by VYNTHERYX
 
-Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish. Note: `applications/` in this repo holds 21 application folders (including unpublished, archived and near-duplicate old versions); only the published generated repos are listed below, one row per slug.
+Every repository below was built, tested and published autonomously by VYNTHERYX. This table updates itself on each successful daily publish; last publish was 2026-12-28.
+
+**Dedupe honesty:** early runs (2026-12-22 to 2026-12-26) published near-duplicates before the dedupe guard was hardened — `stridekv-sdk`/`stridekv-python-sdk`, `demographic-bias-auditor`/`demographic-bias-t2i-evaluator`, `worldshop-realtime-editor`/`worldshop-scene-editing`. They are kept listed, not hidden, and no new generated repo has been published since 2026-12-28. Cleanup/archiving of the duplicates is a pending owner decision; nothing is deleted silently. `applications/` in this repo holds 21 application folders (including unpublished, archived and near-duplicate old versions); only the published generated repos are listed below, one row per slug.
 
 <!-- VYNTHERYX:GENERATED-REPOS:START -->
 | Repository | What it does | Created |
