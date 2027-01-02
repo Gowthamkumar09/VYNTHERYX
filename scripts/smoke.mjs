@@ -107,7 +107,7 @@ async function runChecks(base, { token, local }) {
     `status=${missions.status}`,
   );
 
-  const anonWrite = await get(base, '/api/v1/advanced/missions', {
+  const anonWrite = await get(base, '/api/v1/advanced/missions/smoke-nonexistent/approve', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ goal: 'smoke must not create this' }),
