@@ -77,7 +77,7 @@ export function computeNextIstRun(
 
 /** Actions is the engine there; in-process scheduler must not double-run. */
 export function schedulerDuplicationBlocked(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GITHUB_ACTIONS === 'true' && env.VYNTHERYX_ALLOW_SCHEDULER_IN_ACTIONS !== '1';
+  return env.GITHUB_ACTIONS === 'true' && !env.NODE_TEST_CONTEXT && env.VYNTHERYX_ALLOW_SCHEDULER_IN_ACTIONS !== '1';
 }
 
 export class DailyAutonomousScheduler {
