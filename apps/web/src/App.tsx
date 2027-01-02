@@ -288,7 +288,7 @@ export function App() {
         <button type="button" className="lg:hidden p-2 -ml-2" onClick={() => setMobileNavOpen(true)} aria-label="Open menu"><Menu className="w-5 h-5" /></button>
         <button type="button" onClick={() => setSection('overview')} aria-label="VYNTHERYX home" className="vy-home-logo bg-transparent border-0 cursor-pointer p-0"><VyntheryxLogo size={28} /></button>
         <nav aria-label="Primary" className="vy-pillnav">
-          <button type="button" onClick={() => setSection('overview')}>Platform</button>
+          <button type="button" onClick={() => setSection('missions')}>Platform</button>
           <button type="button" onClick={() => setSection('workforce')}>Agents</button>
           <a href="/about.html">About</a>
           <a href="/features.html">Insights</a>
@@ -324,7 +324,7 @@ export function App() {
           <ErrorBoundary>
           <Suspense fallback={<div className="h-full flex items-center justify-center text-xs font-mono text-slate-400 p-6">Loading section…</div>}>
           {section === 'overview' ? (
-            <UserHero onPlatform={() => setSection('missions')} />
+            <UserHero onPlatform={() => setSection('missions')} onAgents={() => setSection('workforce')} />
           ) : bootstrapStatus === 'loading' ? (
             <div className="h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-slate-400 p-6 text-center">
               <span>Initializing VYNTHERYX Core...</span>
@@ -521,7 +521,7 @@ export function App() {
       </div>
 
       </div>
-      {showPublicGuide && <Suspense fallback={null}><PublicLoginGuide initialMode={authMode} onClose={() => setShowPublicGuide(false)} onAuthSuccess={() => { setShowPublicGuide(false); setSection('missions'); window.setTimeout(() => setSection('overview'), 3000); }} /></Suspense>}
+      {showPublicGuide && <Suspense fallback={null}><PublicLoginGuide initialMode={authMode} onClose={() => setShowPublicGuide(false)} onAuthSuccess={() => { setShowPublicGuide(false); setSection('missions'); }} /></Suspense>}
       {showUnlock && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setShowUnlock(false)}>
           <form onSubmit={handleSubmitToken} onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0C1018] p-5 space-y-3">

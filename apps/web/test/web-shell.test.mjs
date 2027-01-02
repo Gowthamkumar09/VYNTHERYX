@@ -229,3 +229,20 @@ test('site name signals consistently say VYNTHERYX, not the host', () => {
     assert.match(p, /name="application-name" content="VYNTHERYX"/, page);
   }
 });
+
+test('hero options all work: no dead nav/auth buttons', () => {
+  const hero = read('src/components/UserHero.tsx');
+  // Platform/Agents open the live app; About/Insights/Contact real pages.
+  assert.match(hero, /onPlatform/);
+  assert.match(hero, /onAgents/);
+  assert.match(hero, /About: "\/about\.html"/);
+  assert.match(hero, /Insights: "\/features\.html"/);
+  assert.match(hero, /Contact: "https:\/\/github\.com\/Gowthamkumar09\/VYNTHERYX"/);
+  assert.match(hero, /href="\/evidence-gate\.html"[\s\S]{0,200}See proof/);
+  // Login/register are real forms (Enter submits) redirecting to Platform.
+  assert.match(hero, /<form onSubmit=/);
+  assert.match(hero, /type="submit"/);
+  const app = read('src/App.tsx');
+  assert.match(app, /onPlatform=\{\(\) => setSection\('missions'\)\} onAgents=\{\(\) => setSection\('workforce'\)\}/);
+  assert.doesNotMatch(app, /setTimeout\(\(\) => setSection\('overview'\)/);
+});

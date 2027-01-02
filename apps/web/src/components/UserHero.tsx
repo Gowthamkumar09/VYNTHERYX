@@ -44,11 +44,12 @@ function Orb({ className = "", tilt = 0 }: { className?: string; tilt?: number }
 }
 
 function Header({
-  view, go, goSection,
+  view, go, onPlatform, onAgents,
 }: {
   view: View;
   go: (v: View) => void;
-  goSection: (id: string) => void;
+  onPlatform: () => void;
+  onAgents: () => void;
 }) {
   const [activeNav, setActiveNav] = useState("");
   const [scrolled, setScrolled] = useState(false);
@@ -68,21 +69,47 @@ function Header({
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => { window.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); };
   }, []);
-  const navBtn = (n: string, cls: string) => (
-    <button
-      key={n}
-      onClick={() => { setActiveNav(n); goSection(n.toLowerCase()); }}
-      aria-current={activeNav === n ? "true" : undefined}
-      className={`${cls} ${activeNav === n ? "bg-white shadow-sm" : ""}`}
-    >
-      {n}
-    </button>
-  );
+  // Every option goes somewhere real (same destinations as dashboard topnav):
+  // Platform/Agents open the live app, About/Insights the public pages,
+  // Contact the GitHub repo. No scroll-only or dead buttons.
+  const NAV_HREF: Record<string, string> = {
+    About: "/about.html",
+    Insights: "/features.html",
+    Contact: "https://github.com/Gowthamkumar09/VYNTHERYX",
+  };
+  const navBtn = (n: string, cls: string) => {
+    const className = `${cls} text-center ${activeNav === n ? "bg-white shadow-sm" : ""}`;
+    if (n === "Platform" || n === "Agents") {
+      return (
+        <button
+          key={n}
+          onClick={() => { setActiveNav(n); (n === "Platform" ? onPlatform : onAgents)(); }}
+          aria-current={activeNav === n ? "true" : undefined}
+          className={className}
+        >
+          {n}
+        </button>
+      );
+    }
+    const external = NAV_HREF[n].startsWith("http");
+    return (
+      <a
+        key={n}
+        href={NAV_HREF[n]}
+        {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+        onClick={() => setActiveNav(n)}
+        aria-current={activeNav === n ? "true" : undefined}
+        className={className}
+      >
+        {n}
+      </a>
+    );
+  };
   return (
     <header
       data-safe-area-sticky-top
       style={{ top: "var(--safe-area-inset-top)" }}
-      className={`sticky z-40 px-4 pt-4 transition-all duration-500 sm:px-8 sm:pt-6 ${scrolled ? "bg-white/70 backdrop-blur-xl" : ""}`}
+      className={`sticky z-40 px-4 pt-4 transition-all duration-500 sm:px-8 sm:pt-6 ${scrolled ? "border-b border-white/40 bg-white/55 shadow-[0_8px_32px_rgba(16,18,22,.08)] backdrop-blur-2xl backdrop-saturate-150" : "border-b border-transparent"}`}
     >
       <div className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-[var(--lime-deep)] transition-transform duration-150" style={{ transform: `scaleX(${progress})` }} aria-hidden="true" />
       <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-2 sm:gap-3">
@@ -267,15 +294,16 @@ function Home({ go, goSection }: { go: (v: View) => void; goSection: (id: string
 
             {/* bottom-right lime circle */}
             <div className="relative z-20 col-span-2 mt-8 flex justify-end self-end sm:col-span-1 sm:mt-0">
-              <button
-                onClick={() => goSection("proof")}
+              <a
+                href="/evidence-gate.html"
+                aria-label="See proof — evidence gate"
                 className="group grid h-36 w-36 shrink-0 place-items-center rounded-full bg-[var(--lime)] text-[15px] font-semibold transition duration-300 hover:scale-105 hover:bg-[var(--ink)] hover:text-[var(--lime)] sm:h-44 sm:w-44 lg:h-52 lg:w-52"
               >
                 <span className="flex items-center gap-2">
                   <Play className="h-4 w-4 fill-current transition-transform group-hover:scale-125" />
                   See proof
                 </span>
-              </button>
+              </a>
             </div>
           </div>
         </div>
@@ -289,13 +317,15 @@ function Home({ go, goSection }: { go: (v: View) => void; goSection: (id: string
         </div>
         <ul className="mt-10 divide-y divide-[var(--line)] border-y border-[var(--line)]">
           {PROOF.map((p) => (
-            <li key={p.issue} className="group flex flex-wrap items-center gap-x-5 gap-y-1 py-5 transition hover:bg-[var(--mist)] sm:px-4">
+            <li key={p.issue}>
+              <a href={`https://github.com/Gowthamkumar09/VYNTHERYX/issues/${p.issue.replace("Issue #", "")}`} target="_blank" rel="noopener noreferrer" className="group flex flex-wrap items-center gap-x-5 gap-y-1 py-5 transition hover:bg-[var(--mist)] sm:px-4">
               <span className={`mono rounded-full px-3 py-1 text-[11px] font-medium ${p.status === "DONE" ? "bg-[var(--lime)]" : "bg-[var(--mist2)] text-[var(--muted)]"}`}>
                 {p.status}
               </span>
               <span className="min-w-0 flex-1 text-lg font-medium tracking-tight [overflow-wrap:anywhere] sm:text-xl">{p.title}</span>
               <span className="mono text-sm text-[var(--muted)]">{p.issue}</span>
               {p.status === "DONE" && <Check className="h-5 w-5 text-[var(--lime-deep)]" />}
+              </a>
             </li>
           ))}
         </ul>
@@ -430,19 +460,23 @@ function Login({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => vo
   const [remember, setRemember] = useState(true);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const submit = async () => {
+    if (busy) return;
     const e: typeof errors = {};
     if (!emailOk(email)) e.email = "Enter a valid email address.";
     if (!password) e.password = "Enter your password.";
     setErrors(e);
     if (Object.keys(e).length) { setNotice(""); return; }
+    setBusy(true);
     try {
       const r = await fetch("/api/v1/public/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-VYNTHERYX-Public": "1" }, body: JSON.stringify({ email, password }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Sign-in failed");
       onPlatform();
     } catch (err) { setNotice(err instanceof Error ? err.message : "Sign-in failed"); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -454,7 +488,7 @@ function Login({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => vo
         <p className="mono text-xs text-[var(--muted)]">25+ AUTONOMOUS AGENTS ONLINE</p>
       }
     >
-      <div className="relative rounded-[2rem] bg-white p-6 shadow-[0_24px_70px_rgba(16,18,22,.10)] sm:p-9">
+      <form onSubmit={(ev) => { ev.preventDefault(); void submit(); }} className="relative rounded-[2rem] bg-white p-6 shadow-[0_24px_70px_rgba(16,18,22,.10)] sm:p-9">
         <h2 className="text-2xl font-bold tracking-tight">Login</h2>
         <div className="mt-6 grid gap-4">
           <Field label="Email" error={errors.email}>
@@ -478,7 +512,7 @@ function Login({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => vo
             </button>
             <button
               type="button"
-              onClick={() => setNotice(emailOk(email) ? "Design preview — password reset email is not connected yet." : "Enter your email above first, then tap Forgot password.")}
+              onClick={() => setNotice(emailOk(email) ? "Password reset email is not connected yet — create a new account with Get Started, or contact via GitHub (Contact above)." : "Enter your email above first, then tap Forgot password.")}
               className="text-sm font-medium underline underline-offset-4 hover:opacity-60"
             >
               Forgot password?
@@ -488,12 +522,13 @@ function Login({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => vo
         </div>
 
         <button
-          onClick={submit}
-          className="group absolute -bottom-9 right-6 grid h-[104px] w-[104px] place-items-center rounded-full bg-[var(--lime)] text-sm font-bold shadow-lg transition hover:scale-105 hover:bg-[var(--ink)] hover:text-[var(--lime)] sm:-right-8 sm:bottom-10 sm:h-32 sm:w-32"
+          type="submit"
+          disabled={busy}
+          className="group absolute -bottom-9 right-6 grid h-[104px] w-[104px] place-items-center rounded-full bg-[var(--lime)] text-sm font-bold shadow-lg transition hover:scale-105 hover:bg-[var(--ink)] hover:text-[var(--lime)] disabled:opacity-60 sm:-right-8 sm:bottom-10 sm:h-32 sm:w-32"
         >
           <span className="flex flex-col items-center gap-1">
             <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
-            Sign in
+            {busy ? "Signing in…" : "Sign in"}
           </span>
         </button>
 
@@ -501,13 +536,13 @@ function Login({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => vo
           <span className="h-px flex-1 bg-[var(--line)]" /> OR CONTINUE WITH <span className="h-px flex-1 bg-[var(--line)]" />
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 pr-28 sm:pr-24">
-          <button
+          <button type="button"
             onClick={() => setNotice("Design preview — Google sign-in is not connected yet.")}
             className="flex items-center justify-center gap-2 rounded-2xl border border-[var(--line)] py-3.5 font-semibold transition hover:border-[var(--ink)]"
           >
             <span className="display text-lg" aria-hidden="true">G</span> Google
           </button>
-          <button
+          <button type="button"
             onClick={() => setNotice("Design preview — GitHub sign-in is not connected yet.")}
             className="flex items-center justify-center gap-2 rounded-2xl border border-[var(--line)] py-3.5 font-semibold transition hover:border-[var(--ink)]"
           >
@@ -516,11 +551,11 @@ function Login({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => vo
         </div>
         <p className="mt-7 pr-28 text-sm text-[var(--muted)] sm:pr-24">
           New to VYNTHERYX?{" "}
-          <button onClick={() => go("signup")} className="font-semibold text-[var(--ink)] underline underline-offset-4">
+          <button type="button" onClick={() => go("signup")} className="font-semibold text-[var(--ink)] underline underline-offset-4">
             Get Started
           </button>
         </p>
-      </div>
+      </form>
     </AuthShell>
   );
 }
@@ -534,6 +569,7 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const slug = useMemo(
     () => workspace.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "your-workspace",
@@ -550,6 +586,7 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
   const strengthLabel = ["", "Weak", "Okay", "Strong", "Excellent"][strength];
 
   const submit = async () => {
+    if (busy) return;
     const e: Record<string, string> = {};
     if (!name.trim()) e.name = "Enter your full name.";
     if (!emailOk(email)) e.email = "Enter a valid work email.";
@@ -557,12 +594,14 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
     if (password.length < 8) e.password = "Use at least 8 characters.";
     setErrors(e);
     if (Object.keys(e).length) { setNotice(""); return; }
+    setBusy(true);
     try {
       const r = await fetch("/api/v1/public/register", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-VYNTHERYX-Public": "1" }, body: JSON.stringify({ email, name: name.trim() || workspace.trim(), password }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Account creation failed");
       onPlatform();
     } catch (err) { setNotice(err instanceof Error ? err.message : "Account creation failed"); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -593,7 +632,7 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
         </ul>
       }
     >
-      <div className="relative rounded-[2rem] bg-white p-6 shadow-[0_24px_70px_rgba(16,18,22,.10)] sm:p-9">
+      <form onSubmit={(ev) => { ev.preventDefault(); void submit(); }} className="relative rounded-[2rem] bg-white p-6 shadow-[0_24px_70px_rgba(16,18,22,.10)] sm:p-9">
         <h2 className="text-2xl font-bold tracking-tight">Get Started</h2>
         <div className="mt-6 grid gap-4">
           <Field label="Full name" error={errors.name}>
@@ -628,29 +667,30 @@ function Signup({ go, onPlatform }: { go: (v: View) => void; onPlatform: () => v
         </div>
 
         <button
-          onClick={submit}
-          className="group absolute -bottom-9 right-6 grid h-[104px] w-[104px] place-items-center rounded-full bg-[var(--lime)] px-3 text-center text-sm font-bold leading-tight shadow-lg transition hover:scale-105 hover:bg-[var(--ink)] hover:text-[var(--lime)] sm:-right-8 sm:bottom-10 sm:h-32 sm:w-32"
+          type="submit"
+          disabled={busy}
+          className="group absolute -bottom-9 right-6 grid h-[104px] w-[104px] place-items-center rounded-full bg-[var(--lime)] px-3 text-center text-sm font-bold leading-tight shadow-lg transition hover:scale-105 hover:bg-[var(--ink)] hover:text-[var(--lime)] disabled:opacity-60 sm:-right-8 sm:bottom-10 sm:h-32 sm:w-32"
         >
           <span className="flex flex-col items-center gap-1">
-            Create account
+            {busy ? "Creating…" : "Create account"}
             <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
           </span>
         </button>
 
         <p className="mt-7 pr-28 text-sm text-[var(--muted)] sm:pr-24">
           Already have a workspace?{" "}
-          <button onClick={() => go("login")} className="font-semibold text-[var(--ink)] underline underline-offset-4">
+          <button type="button" onClick={() => go("login")} className="font-semibold text-[var(--ink)] underline underline-offset-4">
             Login
           </button>
         </p>
-      </div>
+      </form>
     </AuthShell>
   );
 }
 
 /* ---------------- app ---------------- */
 
-export function UserHero({ onPlatform }: { onPlatform: () => void }) {
+export function UserHero({ onPlatform, onAgents }: { onPlatform: () => void; onAgents: () => void }) {
   const [view, setView] = useState<View>("home");
 
   const go = (v: View) => {
@@ -672,7 +712,7 @@ export function UserHero({ onPlatform }: { onPlatform: () => void }) {
       className="vy-user-hero min-h-screen overflow-x-clip bg-white"
       style={{ boxSizing: "border-box", paddingTop: "var(--safe-area-inset-top)" }}
     >
-      <Header view={view} go={go} goSection={goSection} />
+      <Header view={view} go={go} onPlatform={onPlatform} onAgents={onAgents} />
       {view === "home" && <Home go={go} goSection={goSection} />}
       {view === "login" && <Login go={go} onPlatform={onPlatform} />}
       {view === "signup" && <Signup go={go} onPlatform={onPlatform} />}
