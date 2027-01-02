@@ -4,6 +4,7 @@ import {
   Play, Zap, ShieldCheck, Rocket,
 } from "lucide-react";
 import orbImg from "../assets/orb";
+import logoImg from "../assets/logo";
 
 type View = "home" | "login" | "signup";
 
@@ -95,7 +96,7 @@ function Header({
           className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--lime)] transition hover:bg-[var(--ink)] hover:text-[var(--lime)] lg:hidden"
           aria-label="VYNTHERYX home"
         >
-          <span className="display text-lg">V.</span>
+          <img src={logoImg} alt="" className="h-full w-full rounded-full object-cover" />
         </button>
 
         <div className="flex shrink-0 items-center gap-3 sm:gap-5">

@@ -1,3 +1,5 @@
+import logoImg from '../assets/logo';
+
 export type NavSection =
   | 'overview'
   | 'global_intel'
@@ -29,39 +31,7 @@ export function VyntheryxLogo({
 }) {
   return (
     <div className="flex w-full items-center select-none" aria-label="VYNTHERYX — Infinite Engineering">
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="shrink-0 "
-        role="img"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="vy-obsidian" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#17181c" />
-            <stop offset="52%" stopColor="#050506" />
-            <stop offset="100%" stopColor="#101014" />
-          </linearGradient>
-          <linearGradient id="vy-platinum" x1="14" y1="12" x2="32" y2="52" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#ffffff" />
-            <stop offset="55%" stopColor="#c9ccd4" />
-            <stop offset="100%" stopColor="#7e828d" />
-          </linearGradient>
-          <linearGradient id="vy-mint" x1="50" y1="12" x2="32" y2="52" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#93c5fd" />
-            <stop offset="52%" stopColor="#2563eb" />
-            <stop offset="100%" stopColor="#7c3aed" />
-          </linearGradient>
-        </defs>
-        <path d="M13 14 L27.2 14 L32 34.5 L28.6 43.5 Z" fill="url(#vy-platinum)" />
-        <path d="M51 14 L39.5 14 L32 34.5 L35.4 43.5 Z" fill="url(#vy-mint)" />
-        <path d="M28.6 43.5 L32 34.5 L35.4 43.5 L32 51 Z" fill="none" />
-        <path d="M32 39.2 L34.6 43.5 L32 47.8 L29.4 43.5 Z" fill="#2563eb" />
-        <path d="M32 39.2 L34.6 43.5 L32 43.5 Z" fill="#eafff6" />
-      </svg>
+      <img src={logoImg} alt="" width={size} height={size} className="shrink-0 rounded-[22%]" aria-hidden="true" />
       {showWordmark && (
         <div
           className="flex flex-col items-start text-left leading-none"

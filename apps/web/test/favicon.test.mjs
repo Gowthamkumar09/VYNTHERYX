@@ -20,6 +20,6 @@ test('homepage favicon: 96x96 PNG + ICO declared, no SVG icon link', () => {
 
 test('icon generator emits the 96x96 PNG the homepage declares', () => {
   const gen = read('scripts/generate-icons.mjs');
-  assert.match(gen, /'favicon-96x96\.png': png\(96\)/);
+  assert.match(gen, /'favicon-96x96\.png': png\('96'\)/);
   assert.match(gen, /'favicon\.ico': ico\(\[16, 32, 48\]\)/);
 });
