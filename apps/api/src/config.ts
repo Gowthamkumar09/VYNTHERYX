@@ -187,6 +187,9 @@ export interface AppConfig {
     huggingfaceApiKey?: string;
     huggingfaceBaseUrl?: string;
     huggingfaceModel?: string;
+    metaApiKey?: string;
+    metaBaseUrl?: string;
+    metaModel?: string;
     anthropicApiKey: string;
     ollamaBaseUrl: string;
   };
@@ -343,6 +346,15 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         process.env.HUGGINGFACE_BASE_URL || 'https://router.huggingface.co/v1',
       huggingfaceModel:
         process.env.HUGGINGFACE_MODEL || 'meta-llama/Llama-3.3-70B-Instruct',
+      // Meta Model API (OpenAI-compatible). META_API_KEY is the name used
+      // in Render/GitHub here; MODEL_API_KEY is Meta's documented alias.
+      // Default model is Standard mode (not used to train Meta models);
+      // *-contributor models are cheaper but grant training rights, so
+      // they are only used when META_MODEL explicitly selects one.
+      metaApiKey:
+        (process.env.META_API_KEY || '').trim() || (process.env.MODEL_API_KEY || '').trim() || '',
+      metaBaseUrl: process.env.META_BASE_URL || 'https://api.meta.ai/v1',
+      metaModel: process.env.META_MODEL || 'muse-spark-1.3',
       anthropicApiKey: (process.env.ANTHROPIC_API_KEY || '').trim() || '',
       ollamaBaseUrl: process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434',
     },

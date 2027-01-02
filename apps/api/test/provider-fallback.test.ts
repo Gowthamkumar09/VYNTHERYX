@@ -12,7 +12,7 @@ const allKeys: AppConfig['envProviders'] = {
   groqApiKey: 'k1', groqBaseUrl: 'https://api.groq.com/openai/v1', groqModel: 'm-groq',
   geminiApiKey: 'k2', openaiApiKey: 'k3', openaiBaseUrl: 'https://api.openai.com/v1',
   cerebrasApiKey: 'k4', mistralApiKey: 'k5', openrouterApiKey: 'k6',
-  togetherApiKey: 'k7', sambanovaApiKey: 'k8', huggingfaceApiKey: 'k9',
+  togetherApiKey: 'k7', sambanovaApiKey: 'k8', huggingfaceApiKey: 'k9', metaApiKey: 'k10',
   anthropicApiKey: '', ollamaBaseUrl: 'http://127.0.0.1:11434',
 };
 
@@ -59,13 +59,13 @@ function gatewayWith(
 
 const msg = [{ role: 'user' as const, content: 'hi' }];
 
-describe('9-provider fallback chain', () => {
-  it('orders free-first: Groq, Gemini, OpenRouter, Cerebras, Mistral, Together, SambaNova, HuggingFace, OpenAI', () => {
+describe('10-provider fallback chain', () => {
+  it('orders free-first: Groq, Gemini, OpenRouter, Cerebras, Mistral, Together, SambaNova, HuggingFace, Meta, OpenAI', () => {
     const calls: string[] = [];
     const gw = gatewayWith({}, calls);
     assert.deepEqual(
       gw.getEnvironmentProviders().map((p) => p.id),
-      ['env_groq', 'env_gemini', 'env_openrouter', 'env_cerebras', 'env_mistral', 'env_together', 'env_sambanova', 'env_huggingface', 'env_openai'],
+      ['env_groq', 'env_gemini', 'env_openrouter', 'env_cerebras', 'env_mistral', 'env_together', 'env_sambanova', 'env_huggingface', 'env_meta', 'env_openai'],
     );
   });
 
@@ -117,7 +117,7 @@ describe('9-provider fallback chain', () => {
       env_groq: '{"name":"x"}',
       env_gemini: down, env_openai: down, env_cerebras: down,
       env_mistral: down, env_openrouter: down, env_together: down,
-      env_sambanova: down, env_huggingface: down,
+      env_sambanova: down, env_huggingface: down, env_meta: down,
     }, calls);
     await assert.rejects(
       gw.generateJson<{ name: string }>({
@@ -185,7 +185,7 @@ describe('circuit breaker, timeout, free OpenRouter default', () => {
     const calls: string[] = [];
     const config = loadConfig({
       dbPath: ':memory:',
-      envProviders: { ...allKeys, geminiApiKey: '', openaiApiKey: '', cerebrasApiKey: '', mistralApiKey: '', openrouterApiKey: '', togetherApiKey: '', sambanovaApiKey: '', huggingfaceApiKey: '' },
+      envProviders: { ...allKeys, geminiApiKey: '', openaiApiKey: '', cerebrasApiKey: '', mistralApiKey: '', openrouterApiKey: '', togetherApiKey: '', sambanovaApiKey: '', huggingfaceApiKey: '', metaApiKey: '' },
     });
     const dbProviders = [
       { id: 'prv_default', name: 'DB Default', type: 'openai', baseUrl: 'https://example.invalid/v1', apiKey: 'k-db1', defaultModel: 'm1', isDefault: true, source: 'database' },
@@ -217,7 +217,7 @@ describe('circuit breaker, timeout, free OpenRouter default', () => {
     const gw = gatewayWith(
       { env_groq: new Error('429 rate limit reached') },
       calls,
-      { ...allKeys, geminiApiKey: '', openaiApiKey: '', cerebrasApiKey: '', mistralApiKey: '', openrouterApiKey: '', togetherApiKey: '', sambanovaApiKey: '', huggingfaceApiKey: '' },
+      { ...allKeys, geminiApiKey: '', openaiApiKey: '', cerebrasApiKey: '', mistralApiKey: '', openrouterApiKey: '', togetherApiKey: '', sambanovaApiKey: '', huggingfaceApiKey: '', metaApiKey: '' },
     );
     await assert.rejects(gw.generate({ messages: msg }), /All AI providers failed/);
     await assert.rejects(
@@ -226,6 +226,37 @@ describe('circuit breaker, timeout, free OpenRouter default', () => {
     );
     await assert.rejects(gw.generate({ messages: msg }), /Soonest retry in ~\d+s/);
     assert.deepEqual(calls, ['env_groq']);
+  });
+
+  it('defaults Meta to the Model API base URL and Standard-mode model', () => {
+    const gw = gatewayWith({}, []);
+    const meta = gw.getEnvironmentProviders().find((p) => p.id === 'env_meta');
+    assert.equal(meta?.name, 'Meta Model API (.env)');
+    assert.equal(meta?.type, 'openai');
+    assert.equal(meta?.baseUrl, 'https://api.meta.ai/v1');
+    assert.equal(meta?.defaultModel, 'muse-spark-1.3');
+    // Pay-as-you-go: after every free fallback, before OpenAI/Anthropic.
+    const ids = gw.getEnvironmentProviders().map((p) => p.id);
+    assert.ok(ids.indexOf('env_meta') > ids.indexOf('env_huggingface'));
+    assert.ok(ids.indexOf('env_meta') < ids.indexOf('env_openai'));
+  });
+
+  it('reads META_API_KEY (and MODEL_API_KEY alias) from the environment', () => {
+    const prevMeta = process.env.META_API_KEY;
+    const prevModel = process.env.MODEL_API_KEY;
+    try {
+      delete process.env.META_API_KEY;
+      process.env.MODEL_API_KEY = 'alias-key';
+      assert.equal(loadConfig({ dbPath: ':memory:' }).envProviders.metaApiKey, 'alias-key');
+      process.env.META_API_KEY = 'primary-key';
+      const cfg = loadConfig({ dbPath: ':memory:' });
+      assert.equal(cfg.envProviders.metaApiKey, 'primary-key');
+      assert.equal(cfg.envProviders.metaBaseUrl, 'https://api.meta.ai/v1');
+      assert.equal(cfg.envProviders.metaModel, 'muse-spark-1.3');
+    } finally {
+      if (prevMeta === undefined) delete process.env.META_API_KEY; else process.env.META_API_KEY = prevMeta;
+      if (prevModel === undefined) delete process.env.MODEL_API_KEY; else process.env.MODEL_API_KEY = prevModel;
+    }
   });
 
   it('defaults OpenRouter to the free-models router slug', () => {

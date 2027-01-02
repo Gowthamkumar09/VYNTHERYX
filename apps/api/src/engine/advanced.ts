@@ -957,12 +957,14 @@ export function routeProvider(params: {
     'env_together',
     'env_sambanova',
     'env_huggingface',
+    'env_meta',
     'env_openai',
     'env_anthropic',
   ];
   const strongFirst = [
     'env_groq',
     'env_gemini',
+    'env_meta',
     'env_openai',
     'env_anthropic',
     'env_openrouter',

@@ -424,6 +424,8 @@ const MODEL_COST_RATES: Array<[RegExp, number, number]> = [
   [/mistral.*small/i, 0.1, 0.3],
   [/mistral|mixtral/i, 0.7, 0.7],
   [/qwen/i, 0.2, 0.6],
+  [/muse-spark.*contributor/i, 0.1, 0.2],
+  [/muse-spark/i, 1.25, 4.25],
   [/openrouter\/free|:free$/i, 0, 0],
 ];
 export function estimateCallCostUsd(
@@ -550,7 +552,19 @@ export class ModelGateway {
     for (const [id, name, apiKey, baseUrl, defaultModel] of compat) {
       if (apiKey) list.push({ id, name, type: 'openai', baseUrl, apiKey, defaultModel, source: 'environment' });
     }
-    // Paid/no-credit-prone providers last: free tiers first.
+    // Paid/no-credit-prone providers last: free tiers first. Meta Model
+    // API is pay-as-you-go, so it sits here, not with the free fallbacks.
+    if (this.config.envProviders.metaApiKey) {
+      list.push({
+        id: 'env_meta',
+        name: 'Meta Model API (.env)',
+        type: 'openai',
+        baseUrl: this.config.envProviders.metaBaseUrl || 'https://api.meta.ai/v1',
+        apiKey: this.config.envProviders.metaApiKey,
+        defaultModel: this.config.envProviders.metaModel || 'muse-spark-1.3',
+        source: 'environment',
+      });
+    }
     if (this.config.envProviders.openaiApiKey) {
       list.push({
         id: 'env_openai',
