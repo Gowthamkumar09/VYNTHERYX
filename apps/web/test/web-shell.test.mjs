@@ -209,3 +209,19 @@ test('SEO identity: exact GitHub username Gowthamkumar09, expanded public pages'
   assert.match(read('index.html'), /\/use-cases\.html/);
   assert.match(read('index.html'), /\/limits\.html/);
 });
+
+test('site name signals consistently say VYNTHERYX, not the host', () => {
+  const html = read('index.html');
+  assert.match(html, /<title>VYNTHERYX —/);
+  assert.match(html, /property="og:site_name" content="VYNTHERYX"/);
+  assert.match(html, /name="application-name" content="VYNTHERYX"/);
+  assert.match(html, /"@type":"WebSite"[^}]*"name":"VYNTHERYX","alternateName":\["Vyntheryx","vyntheryx\.onrender\.com"\]/);
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  assert.equal(manifest.name, 'VYNTHERYX');
+  assert.equal(manifest.short_name, 'VYNTHERYX');
+  for (const page of ['about','agents','architecture','creator','evidence-gate','faq','features','issue-scout','limits','use-cases']) {
+    const p = read(`public/${page}.html`);
+    assert.match(p, /property="og:site_name" content="VYNTHERYX"/, page);
+    assert.match(p, /name="application-name" content="VYNTHERYX"/, page);
+  }
+});
