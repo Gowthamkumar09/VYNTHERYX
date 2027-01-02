@@ -44,6 +44,15 @@ export interface PatchGuardrailContext {
   humanScreenshotApproved?: boolean;
   /** Mechanically produced completion evidence (see below). */
   completionEvidence?: CompletionEvidence;
+  /**
+   * Bare package names that really exist in this repo's package.json
+   * files (dependencies + devDependencies). When supplied, a patch
+   * importing any other package is rejected before typecheck: on
+   * 2027-01-01 mission #52 imported `express` into the Fastify API,
+   * which is not installed, so the whole attempt died at typecheck.
+   * When omitted the check is skipped (callers without repo access).
+   */
+  allowedBareImports?: string[];
   /** Advisory only: an agent/judge approval can never satisfy evidence. */
   agentApproved?: boolean;
   judgeScore?: number | null;
@@ -277,6 +286,68 @@ function isSelfAssertingTest(content: string): boolean {
   );
 }
 
+
+/** Package root of a bare specifier: `@fastify/cors/x` -> `@fastify/cors`, `zod/v4` -> `zod`. */
+export function bareImportRoot(specifier: string): string {
+  const parts = specifier.split('/');
+  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+}
+
+/**
+ * Allowed bare imports from real package.json texts (root + workspaces).
+ * Unparseable files are ignored, never guessed.
+ */
+export function collectAllowedBareImports(
+  packageJsonTexts: string[],
+): string[] {
+  const allowed = new Set<string>();
+  for (const text of packageJsonTexts) {
+    try {
+      const pkg = JSON.parse(text) as Record<string, unknown>;
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+        const deps = pkg[field];
+        if (deps && typeof deps === 'object') {
+          for (const name of Object.keys(deps)) allowed.add(name);
+        }
+      }
+    } catch {
+      // A broken package.json proves nothing; skip it.
+    }
+  }
+  return [...allowed].sort();
+}
+
+const BARE_IMPORT_RES: RegExp[] = [
+  /^\s*import\s+(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]/gm,
+  /^\s*export\s+[^'"]*?\sfrom\s+['"]([^'"]+)['"]/gm,
+  /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+];
+
+/** Bare package specifiers imported by a source file (no relative/node:). */
+export function bareImportsIn(content: string): string[] {
+  const specs = new Set<string>();
+  for (const re of BARE_IMPORT_RES) {
+    for (const m of content.matchAll(re)) {
+      const spec = m[1];
+      if (
+        !spec ||
+        spec.startsWith('.') ||
+        spec.startsWith('/') ||
+        spec.startsWith('#') ||
+        spec.startsWith('node:') ||
+        spec.includes(' ') ||
+        spec.includes('${') ||
+        /\.(css|scss|sass|less)$/.test(spec)
+      ) {
+        continue;
+      }
+      specs.add(spec);
+    }
+  }
+  return [...specs];
+}
+
 export function checkPatchGuardrails(
   files: PatchFile[],
   context?: PatchGuardrailContext,
@@ -346,6 +417,36 @@ export function checkPatchGuardrails(
         message:
           'Autonomous patches must not modify .github/workflows/*; propose the exact lines for a human to apply.',
       });
+    }
+
+
+    // 5a. Unknown imports: importing a package that is not in any
+    //     package.json cannot typecheck or run (#52 imported express
+    //     into the Fastify API). Reject before typecheck with the
+    //     exact fix, instead of burning the attempt on a tsc error.
+    //     Scoped to the workspaces whose package.json files the engine
+    //     supplies; generated applications/agents keep their own deps.
+    if (
+      context?.allowedBareImports &&
+      /^(apps\/(api|web)|packages\/[^/]+)\//.test(rel) &&
+      /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(rel)
+    ) {
+      const allowed = new Set(context.allowedBareImports);
+      for (const spec of bareImportsIn(content)) {
+        const root = bareImportRoot(spec);
+        if (!allowed.has(root)) {
+          violations.push({
+            rule: 'unknown-import',
+            path: rel,
+            message:
+              `Imports '${spec}' but '${root}' is not a dependency in any ` +
+              'package.json, so it cannot typecheck or run. Remove that ' +
+              'import and use an already-installed package or a node: ' +
+              'builtin (this API is Fastify, not Express); do not add a ' +
+              'new dependency in an autonomous patch.',
+          });
+        }
+      }
     }
 
     // 6. Mock-only / self-asserting tests: asserting a locally defined
@@ -554,4 +655,54 @@ export function formatGuardrailViolations(result: GuardrailResult): string {
   return result.violations
     .map((v) => `[${v.rule}] ${v.path}: ${v.message}`)
     .join('; ');
+}
+
+const REPAIR_INSTRUCTIONS: Record<string, string> = {
+  'unknown-import':
+    'Remove every import of a package that is not already in package.json; rewrite that part with an installed package or a node: builtin. Do not add dependencies.',
+  'secret-logging':
+    'Delete any console.* call that prints an env/secret/token value or part of one. If a status line is needed, log only the key name and a boolean present/absent, with a constant mask such as "***".',
+  'destructive-diff':
+    'Do NOT re-emit the shortened file. Either return that file with at least 70% of its original lines preserved verbatim, or drop it from the patch and ship a different small slice (one small new module plus an executed test).',
+  'large-file-rewrite':
+    'Do NOT return a re-authored version of the large file. Preserve at least 85% of its lines verbatim, or drop it and pick a smaller slice in a small file.',
+  'no-relevant-diff':
+    'The patch MUST change at least one real implementation file (not only tests/docs/reports). Keep any good test, but add the smallest implementation change in the real code path the task describes; a tests-only patch will be rejected again.',
+  'website-mission-no-web-diff':
+    'The patch MUST change a real apps/web/ file; tests/docs alone cannot ship a website mission.',
+  'unexecuted-test-file':
+    'Move tests to an executed location only: apps/api/test/*.test.ts, agents/<agent>/test/*.test.mjs, or apps/web/test/*.test.mjs. No helper modules under a test/ folder.',
+  'self-asserting-test':
+    'Rewrite the test to import the real code under test and assert its actual behaviour; asserting mock/literal values defined in the test proves nothing.',
+  'oversized-patch':
+    `Split the patch: at most ${SMALL_SLICE_LIMITS.maxFiles} files and about ${SMALL_SLICE_LIMITS.maxDiffLines} changed lines. Ship one verified slice now.`,
+  'unbounded-cache':
+    'Bound the cache: declare maxEntries and a TTL/eviction rule (see createBoundedCache).',
+  'arbitrary-file-read':
+    'Restrict file reads to an allowed directory (resolve + startsWith(root + path.sep)) and never return raw contents to untrusted callers.',
+  'workflow-file':
+    'Remove .github/workflows/* from the patch; workflow changes are proposed for a human to apply.',
+};
+
+/**
+ * Exact repair feedback for a guardrail rejection. The old generic
+ * "retry with a smaller slice" told the model nothing about the shape
+ * that was actually rejected, so missions repeated it (2027-01-02:
+ * #52 secret-logging, #55 destructive-diff, #60 tests-only). Each
+ * violated rule now states the precise shape the retry must have.
+ */
+export function guardrailRepairFeedback(result: GuardrailResult): string {
+  const instructions = [
+    ...new Set(
+      result.violations
+        .map((v) => REPAIR_INSTRUCTIONS[v.rule])
+        .filter((x): x is string => Boolean(x)),
+    ),
+  ];
+  return [
+    `Patch guardrails rejected: ${formatGuardrailViolations(result)}`,
+    'Fix EVERY item below in the retry; repeating the same shape will be rejected again:',
+    ...instructions.map((i) => `- ${i}`),
+    SMALL_SLICE_PROMPT_CONTRACT,
+  ].join('\n');
 }

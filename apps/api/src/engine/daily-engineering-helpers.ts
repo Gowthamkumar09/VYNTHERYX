@@ -228,15 +228,71 @@ export function canStartWithMissionReserve(
  * inside its time cap and enough run budget remains, so one slow
  * failing task cannot consume the whole run (run #17 task 1).
  */
+export const REPAIR_MIN_RUN_REMAINING_MS = 150_000;
+
+export interface RepairRetryDecision {
+  retry: boolean;
+  /** Why: 'ok', the task itself ate its cap, or the run budget is nearly gone. */
+  reason: 'ok' | 'task-cap' | 'run-budget';
+  capMs: number;
+  runRemainingMs: number;
+  /** Honest, ready-to-report explanation; empty when retry is allowed. */
+  message: string;
+}
+
+/**
+ * Repair-retry decision with the real reason. Reports kept saying
+ * "task already used 01:33 (cap 03:30)" as if the cap fired, when the
+ * task was inside its cap and the RUN budget was what ran out
+ * (#41 on 2027-01-01, #45 on 2027-01-02) — misleading diagnosis that
+ * hides the actual fix (run budget / task ordering).
+ */
+export function repairRetryDecision(params: {
+  taskElapsedMs: number;
+  runElapsedMs: number;
+  budgetMs: number;
+  taskIsMission: boolean;
+}): RepairRetryDecision {
+  const capMs = params.taskIsMission
+    ? MISSION_TASK_CAP_MS
+    : NON_MISSION_TASK_CAP_MS;
+  const runRemainingMs = params.budgetMs - params.runElapsedMs;
+  if (params.taskElapsedMs > capMs) {
+    return {
+      retry: false,
+      reason: 'task-cap',
+      capMs,
+      runRemainingMs,
+      message:
+        `Repair retry denied (task cap): patch work already used ` +
+        `${formatElapsed(params.taskElapsedMs)} (cap ${formatElapsed(capMs)}); ` +
+        'deferring instead of eating the run budget.',
+    };
+  }
+  if (runRemainingMs < REPAIR_MIN_RUN_REMAINING_MS) {
+    return {
+      retry: false,
+      reason: 'run-budget',
+      capMs,
+      runRemainingMs,
+      message:
+        `Repair retry denied (run budget): only ` +
+        `${formatElapsed(Math.max(0, runRemainingMs))} of run budget remains ` +
+        `(need ${formatElapsed(REPAIR_MIN_RUN_REMAINING_MS)}); task used ` +
+        `${formatElapsed(params.taskElapsedMs)}, within its ` +
+        `${formatElapsed(capMs)} cap. Deferring to the next engine run.`,
+    };
+  }
+  return { retry: true, reason: 'ok', capMs, runRemainingMs, message: '' };
+}
+
 export function shouldRepairRetry(params: {
   taskElapsedMs: number;
   runElapsedMs: number;
   budgetMs: number;
   taskIsMission: boolean;
 }): boolean {
-  const cap = params.taskIsMission ? MISSION_TASK_CAP_MS : NON_MISSION_TASK_CAP_MS;
-  return params.taskElapsedMs <= cap &&
-    params.budgetMs - params.runElapsedMs >= 150_000;
+  return repairRetryDecision(params).retry;
 }
 
 /**
