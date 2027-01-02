@@ -8,7 +8,7 @@ export function PublicLoginGuide({ onClose }: { onClose: () => void }) {
   const [guide, setGuide] = useState<Guide[]>([]);
   const [user, setUser] = useState<any>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
-  const [mode, setMode] = useState<'guest'|'login'|'register'>('guest');
+  const [mode, setMode] = useState<'guest'|'login'|'register'>('login');
   const [email, setEmail] = useState(''); const [name, setName] = useState(''); const [password, setPassword] = useState('');
   const [title, setTitle] = useState(''); const [goal, setGoal] = useState('');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
@@ -43,16 +43,16 @@ export function PublicLoginGuide({ onClose }: { onClose: () => void }) {
 
   return <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 p-4" onClick={onClose}>
     <div className="mx-auto my-6 w-full max-w-3xl rounded-3xl border border-emerald-400/30 bg-[#0C1018] p-5 text-slate-100" onClick={e => e.stopPropagation()}>
-      <div className="flex items-start justify-between gap-4"><div><h2 className="text-xl font-bold">Use VYNTHERYX</h2><p className="text-xs text-slate-400">Guided public demo. No operator access, no GitHub writes, no code execution.</p></div><button onClick={onClose} className="text-slate-400">✕</button></div>
+      <div className="flex items-start justify-between gap-4"><div><h2 className="text-xl font-bold">Login to VYNTHERYX</h2><p className="text-xs text-slate-400">Guided public demo. No operator access, no GitHub writes, no code execution.</p></div><button onClick={onClose} className="text-slate-400">✕</button></div>
       {error && <p className="mt-3 rounded-xl bg-red-500/10 p-3 text-xs text-red-200">{error}</p>}
       {!user ? <div className="mt-5 space-y-3">
-        <div className="flex gap-2">{(['guest','login','register'] as const).map(m => <button key={m} onClick={() => setMode(m)} className={`rounded-full px-4 py-2 text-xs capitalize ${mode===m?'bg-[#00e5a0] text-black font-bold':'border border-slate-700'}`}>{m === 'guest' ? 'Continue as guest' : m}</button>)}</div>
+        <div className="flex gap-2">{(['login','register','guest'] as const).map(m => <button key={m} onClick={() => setMode(m)} className={`rounded-full px-4 py-2 text-xs capitalize ${mode===m?'bg-[#00e5a0] text-black font-bold':'border border-slate-700'}`}>{m === 'guest' ? 'Continue as guest' : m}</button>)}</div>
         {mode !== 'guest' && <div className="grid gap-2 sm:grid-cols-2">
           {mode === 'register' && <input value={name} onChange={e=>setName(e.target.value)} placeholder="Name" className="rounded-xl border border-slate-700 bg-black/40 p-3 text-sm"/>}
-          <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="Email" type="email" autoComplete="email" className="rounded-xl border border-slate-700 bg-black/40 p-3 text-sm"/>
-          <input value={password} onChange={e=>setPassword(e.target.value)} placeholder="Password (10+ characters)" type="password" autoComplete={mode==='register'?'new-password':'current-password'} className="rounded-xl border border-slate-700 bg-black/40 p-3 text-sm"/>
+          <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="Login ID (email)" aria-label="Login ID" type="email" autoComplete="email" className="rounded-xl border border-slate-700 bg-black/40 p-3 text-sm"/>
+          <input value={password} onChange={e=>setPassword(e.target.value)} placeholder="Password" aria-label="Password" type="password" autoComplete={mode==='register'?'new-password':'current-password'} className="rounded-xl border border-slate-700 bg-black/40 p-3 text-sm"/>
         </div>}
-        <button disabled={busy} onClick={auth} className="rounded-xl bg-[#00e5a0] px-5 py-3 text-sm font-bold text-black disabled:opacity-50">{busy?'Please wait…':mode==='guest'?'Start guided demo':mode==='login'?'Login':'Create account'}</button>
+        <button disabled={busy} onClick={auth} className="vy-login-submit rounded-xl px-5 py-3 text-sm font-bold disabled:opacity-50">{busy?'Please wait…':mode==='guest'?'Start guided demo':mode==='login'?'Login':'Create account'}</button>
         <p className="text-[11px] text-slate-500">Do not reuse an important password. Free-host account data can reset after restart/redeploy.</p>
       </div> : <div className="mt-5 space-y-4">
         <div className="flex justify-between rounded-2xl border border-slate-700 p-3 text-sm"><span>Signed in as <b>{user.name}</b> ({user.kind})</span><button onClick={async()=>{await call('/api/v1/public/session',undefined,'DELETE');setUser(null);setMissions([]);}} className="text-red-300">Logout</button></div>

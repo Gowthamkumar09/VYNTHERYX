@@ -284,7 +284,7 @@ export function App() {
       </a>
       <header className="vy-topnav">
         <button type="button" className="lg:hidden p-2 -ml-2" onClick={() => setMobileNavOpen(true)} aria-label="Open menu"><Menu className="w-5 h-5" /></button>
-        <button type="button" onClick={() => setSection('overview')} aria-label="VYNTHERYX home" className="bg-transparent border-0 cursor-pointer p-0"><VyntheryxLogo size={28} /></button>
+        <button type="button" onClick={() => setSection('overview')} aria-label="VYNTHERYX home" className="vy-home-logo bg-transparent border-0 cursor-pointer p-0"><VyntheryxLogo size={28} /></button>
         <nav aria-label="Primary" className="vy-pillnav">
           <button type="button" onClick={() => setSection('overview')}>Platform</button>
           <button type="button" onClick={() => setSection('workforce')}>Agents</button>
@@ -293,7 +293,7 @@ export function App() {
           <a href="https://github.com/Gowthamkumar09/VYNTHERYX" target="_blank" rel="noreferrer">Contact</a>
         </nav>
         <button type="button" className="vy-signin" onClick={() => setShowPublicGuide(true)}>Login</button>
-        <button type="button" className="vy-getstarted" onClick={() => publicView ? setShowPublicGuide(true) : setSection('missions')}>Get Started <span aria-hidden="true">→</span></button>
+        <button type="button" className="vy-getstarted" onClick={() => { setSection('missions'); window.setTimeout(() => setSection('overview'), 3000); }}>Get Started <span aria-hidden="true">→</span></button>
       </header>
       <div className="flex flex-1 min-h-0 w-full">
       <Sidebar
