@@ -500,3 +500,10 @@ html,body{overflow-x:clip}
 @media(prefers-reduced-motion:reduce){.vy-auth-circle{transition:none}}
 
 .vy-auth-card input,.vy-auth-card textarea{border-radius:14px!important}
+/* Title fully visible at any viewport */
+.vy-orbit-hero{overflow:visible;overflow-x:clip;padding-top:30px}
+.vy-orbit-title{font-size:min(13.2vw,248px);line-height:1.06;transform:none;margin-top:10px;padding-top:.06em}
+@media(max-width:900px){.vy-orbit-title{font-size:13vw}.vy-orbit-hero{padding-top:18px}}
+
+.vy-orbit-title{font-size:min(14vw,262px)}
+@media(max-width:900px){.vy-orbit-title{font-size:13.6vw}}

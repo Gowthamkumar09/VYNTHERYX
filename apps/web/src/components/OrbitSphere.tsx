@@ -25,14 +25,16 @@ float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float fbm(vec3 p){float v=0.,a=.55;for(int i=0;i<4;i++){v+=a*noise(p);p=p*2.13+vec3(3.7);a*=.5;}return v;}
 float sdTorus(vec3 p,vec2 q){vec2 d=vec2(length(p.xz)-q.x,p.y);return length(d)-q.y;}
 float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float sdCapsule(vec3 p,vec3 a,vec3 b,float r){vec3 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h)-r;}
 vec3 body(vec3 p){return rotY(t*.32+1.2)*rotX(.20)*rotZ(-.06)*p;}
 float map(vec3 p,out float mat){
   vec3 q=body(p);
-  float disp=.07*(fbm(q*1.35)-.5)+.03*sin(4.*q.y+t*.5);
+  float disp=.11*(fbm(q*1.15)-.5)+.03*sin(4.*q.y+t*.5);
   float sphere=length(q)-(1.0+disp);
-  vec3 b=rotZ(-.10)*rotX(.12)*(p+vec3(0.,.04,0.));
-  b.y*=1.45;
-  float band=sdTorus(b,vec2(1.02,.20));
+  float band=sdCapsule(p,vec3(-1.08,.34,.30),vec3(-.25,.50,.82),.128);
+  band=smin(band,sdCapsule(p,vec3(-.25,.50,.82),vec3(.74,.26,.68),.138),.16);
+  band=smin(band,sdCapsule(p,vec3(.74,.26,.68),vec3(.50,-.50,.80),.115),.16);
+  band=smin(band,sdCapsule(p,vec3(.50,-.50,.80),vec3(.20,-1.08,.34),.092),.14);
   float d=smin(sphere,band,.14);
   mat = band<sphere+.02?1.:0.;
   vec3 w1=rotZ(-.20)*rotX(.66)*p;
@@ -64,7 +66,7 @@ void main(){
   float spec2=pow(max(dot(reflect(-light2,n),view),0.),40.);
   float fres=pow(1.-max(dot(n,view),0.),3.);
   vec3 q=body(p);
-  float patch=smoothstep(.45,.59,fbm(q*1.05+vec3(7.3)));
+  float patch=smoothstep(.43,.57,fbm(q*.88+vec3(2.1,5.4,1.3)));
   float vein=smoothstep(.82,.99,1.-abs(2.*fbm(q*2.6)-1.))*.55;
   vec3 lime=mix(vec3(.55,.72,.06),vec3(.88,.98,.38),diff);
   lime+=vein*vec3(.30,.34,.05)+fres*vec3(.45,.60,.08);
